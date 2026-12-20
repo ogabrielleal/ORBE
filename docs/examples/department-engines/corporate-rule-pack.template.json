@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "requirements": [
+    {
+      "code": "DOCUMENT_CODE",
+      "description": "Document name and legal/administrative requirement.",
+      "required": true,
+      "dueOffsetDays": 5
+    }
+  ]
+}

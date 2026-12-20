@@ -1,0 +1,349 @@
+openapi: 3.1.0
+info:
+  title: ORBE ERP API
+  version: 0.4.0
+  description: Contrato inicial dos módulos de fundação, identidade, CRM, contratos, onboarding e carteira.
+servers:
+  - url: http://localhost:3001/api/v1
+security:
+  - bearerAuth: []
+paths:
+  /admin/platform/tenants:
+    get:
+      summary: Listar escritórios parceiros (platform-admin)
+      responses:
+        '200': { description: Lista de tenants }
+        '403': { description: Sem privilégio global }
+    post:
+      summary: Provisionar tenant e administrador inicial
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slug, legalName, ownerUserId]
+              properties:
+                slug: { type: string, minLength: 3, maxLength: 60 }
+                legalName: { type: string }
+                tradeName: { type: string }
+                cnpj: { type: string, pattern: '^[A-Z0-9]{12}[0-9]{2}$' }
+                deploymentMode: { type: string, enum: [shared, dedicated] }
+                deploymentKey: { type: string }
+                ownerUserId: { type: string, format: uuid }
+                ownerRole: { type: string, enum: [partner-admin, partner-operator] }
+      responses:
+        '201': { description: Tenant provisionado }
+        '403': { description: Sem privilégio global }
+  /admin/platform/tenants/{id}/status:
+    patch:
+      summary: Alterar status do tenant
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [status], properties: { status: { type: string, enum: [active, suspended, closed] } } }
+      responses:
+        '200': { description: Status atualizado }
+  /admin/platform/support-grants:
+    post:
+      summary: Conceder acesso temporário de suporte
+      responses:
+        '201': { description: Concessão registrada; expiração máxima de 30 dias }
+        '403': { description: Sem privilégio global }
+  /identity/invitations/accept:
+    post:
+      summary: Aceitar convite após autenticação e verificação de e-mail
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tenantId, token]
+              properties:
+                tenantId: { type: string, format: uuid }
+                token: { type: string, minLength: 64, maxLength: 64 }
+      responses:
+        '200': { description: Membership criada e papel atribuído }
+        '403': { description: E-mail autenticado não corresponde ao convite }
+        '404': { description: Convite inválido ou expirado }
+  /tenants/current/crm/leads:
+    get: { summary: Listar leads, responses: { '200': { description: Lista paginada (limite atual 200) } } }
+    post: { summary: Criar lead, responses: { '201': { description: Lead criado } } }
+  /tenants/current/crm/opportunities:
+    get: { summary: Listar oportunidades, responses: { '200': { description: Oportunidades } } }
+    post: { summary: Criar oportunidade, responses: { '201': { description: Oportunidade criada } } }
+  /tenants/current/crm/opportunities/{id}/convert:
+    post:
+      summary: Converter oportunidade ganha em conta, contrato rascunho e projeto de onboarding
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '201': { description: Conta, contrato e projeto criados em transação }
+        '409': { description: Oportunidade não está ganha }
+  /tenants/current/contracts:
+    get: { summary: Listar contratos, responses: { '200': { description: Contratos } } }
+    post: { summary: Criar contrato em rascunho, responses: { '201': { description: Contrato criado } } }
+  /tenants/current/contracts/{id}:
+    patch:
+      summary: Atualizar contrato; ativação exige assinatura, serviço e CNPJ coberto
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Contrato atualizado }
+        '409': { description: Requisitos de ativação não atendidos }
+  /tenants/current/onboarding/projects:
+    get: { summary: Listar projetos, responses: { '200': { description: Projetos e progresso do checklist } } }
+    post: { summary: Criar projeto e instanciar checklist padrão, responses: { '201': { description: Projeto criado } } }
+  /tenants/current/onboarding/projects/{id}/go-live:
+    post:
+      summary: Solicitar Go-live; exige etapa piloto e checklists/lotes concluídos
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '201': { description: Solicitação de aprovação criada }
+        '409': { description: Pendências bloqueiam Go-live }
+  /tenants/current/memberships:
+    get: { summary: Listar membros, papéis e departamentos, responses: { '200': { description: Membros do tenant } } }
+  /tenants/current/memberships/invitations:
+    post: { summary: Criar convite com token de uso único, responses: { '201': { description: Convite criado; token retornado uma única vez } } }
+  /tenants/current/settings:
+    get: { summary: Consultar configurações, branding e limites, responses: { '200': { description: Configurações do tenant } } }
+    patch: { summary: Atualizar configurações e branding, responses: { '200': { description: Configurações atualizadas } } }
+  /tenants/current/portal/processes:
+    get:
+      summary: Listar processos publicados para solicitações do portal
+      responses:
+        '200': { description: Processos e versões publicados }
+  /tenants/current/portal/intake:
+    get:
+      summary: Listar solicitações e protocolos do parceiro
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100 }
+      responses:
+        '200': { description: Solicitações e tarefas vinculadas }
+    post:
+      summary: Registrar solicitação do parceiro e criar tarefa de triagem
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, maxLength: 120 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [establishmentId, departmentCode, serviceCode, subject]
+              properties:
+                establishmentId: { type: string, format: uuid }
+                departmentCode: { type: string, enum: [FISCAL, ACCOUNTING, PAYROLL, CORPORATE, GENERAL] }
+                serviceCode: { type: string }
+                competence: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }
+                subject: { type: string, minLength: 3, maxLength: 180 }
+                description: { type: string, maxLength: 4000 }
+                priority: { type: string, enum: [low, normal, high, critical] }
+                documentIds: { type: array, items: { type: string, format: uuid } }
+      responses:
+        '201': { description: Protocolo e tarefa criados }
+        '403': { description: Serviço não coberto por contrato ativo }
+        '409': { description: Chave idempotente já utilizada ou conflito de escopo }
+  /tenants/current/portal/notifications:
+    get:
+      summary: Listar notificações in-app do usuário
+      responses:
+        '200': { description: Caixa de notificações }
+  /tenants/current/portal/notifications/{id}/read:
+    post:
+      summary: Marcar notificação como lida
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Notificação atualizada }
+  /tenants/current/documents:
+    get:
+      summary: Listar documentos do tenant
+      responses:
+        '200': { description: Metadados documentais }
+    post:
+      summary: Enviar documento codificado em base64 (limite 10 MB)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fileName, mediaType, base64]
+              properties:
+                fileName: { type: string, maxLength: 180 }
+                mediaType: { type: string }
+                base64: { type: string, description: Conteúdo base64; máximo 10 MB decodificado }
+                classification: { type: string, enum: [internal, confidential, sensitive] }
+                retentionUntil: { type: string, format: date }
+      responses:
+        '201': { description: Documento armazenado e registrado }
+        '413': { description: Arquivo excede limite }
+  /tenants/current/documents/{id}/download:
+    get:
+      summary: Baixar documento autorizado
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Binário do documento }
+  /tenants/current/workflow/tasks:
+    get:
+      summary: Consultar fila operacional
+      parameters:
+        - in: query
+          name: status
+          schema: { type: string }
+        - in: query
+          name: establishmentId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: competence
+          schema: { type: string }
+      responses:
+        '200': { description: Tarefas da carteira }
+  /tenants/current/workflow/tasks/{id}:
+    get:
+      summary: Consultar tarefa, checklist, comentários, histórico e documentos
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Detalhe da tarefa }
+  /tenants/current/workflow/tasks/{id}/transitions:
+    post:
+      summary: Solicitar transição de estado validada pela máquina de workflow
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [toStatus]
+              properties:
+                toStatus: { type: string }
+                reason: { type: string }
+      responses:
+        '200': { description: Status alterado e histórico registrado }
+        '409': { description: Transição inválida, dependência ou checklist pendente }
+  /tenants/current/workflow/tasks/{id}/comments:
+    post:
+      summary: Adicionar comentário visível ao parceiro
+      responses:
+        '201': { description: Comentário registrado }
+  /tenants/current/workflow/tasks/{id}/assignments:
+    post:
+      summary: Atribuir executor, revisor, aprovador ou observador
+      responses:
+        '201': { description: Atribuição registrada }
+  /tenants/current/workflow/tasks/{id}/dependencies:
+    post:
+      summary: Criar dependência entre tarefas sem permitir ciclos
+      responses:
+        '201': { description: Dependência registrada }
+  /tenants/current/workflow/deliveries:
+    get:
+      summary: Listar pacotes de entrega
+      responses:
+        '200': { description: Pacotes de entrega }
+    post:
+      summary: Criar pacote de entrega com documentos de tarefas aprovadas
+      responses:
+        '201': { description: Pacote publicado }
+  /tenants/current/workflow/deliveries/{id}/acknowledge:
+    post:
+      summary: Confirmar recebimento e concluir tarefas entregues
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Entrega confirmada }
+
+  /tenants/current/documents/{id}/link/{workItemId}:
+    post:
+      summary: Vincular documento a tarefa do mesmo tenant e departamento
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: workItemId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '201': { description: Documento vinculado }
+  /tenants/current/workflow/tasks/{taskId}/checklist/{itemId}:
+    patch:
+      summary: Atualizar item de checklist da tarefa
+      parameters:
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: itemId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [pending, completed, not_applicable] }
+                notes: { type: string }
+      responses:
+        '200': { description: Item de checklist atualizado }
+  /tenants/current/workflow/approvals/{id}/decision:
+    post:
+      summary: Aprovar ou rejeitar aprovação pendente
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approved, rejected] }
+                notes: { type: string }
+      responses:
+        '200': { description: Decisão registrada }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

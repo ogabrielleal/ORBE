@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "currency": "BRL",
+  "rules": [
+    {
+      "code": "RULE_CODE_TO_BE_VALIDATED",
+      "method": "PERCENTAGE",
+      "description": "Replace with the exact legal formula and source.",
+      "rateBps": 0
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+node_modules/
+.pnpm-store/
+.next/
+dist/
+coverage/
+.env
+.env.*
+**/.env.local
+!.env.example
+*.log
+.DS_Store
+.vscode/
+.idea/
+.tmp/
+
+# Local document storage
+var/
+
+**/var/documents/
+
+# Encrypted database and object-storage backups
+backups/
+*.tar.gz.enc

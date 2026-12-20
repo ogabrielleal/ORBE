@@ -1,0 +1,102 @@
+openapi: 3.1.0
+info:
+  title: ORBE ERP Technology, Integrations and Intelligence API
+  version: 0.7.0
+  description: Platform-admin-only APIs for modules 18-22. All routes require a verified OIDC bearer token and core.is_platform_admin().
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+paths:
+  /platform/technology/dashboard:
+    get: { summary: F overview dashboard, responses: { '200': { description: Aggregated indicators } } }
+  /platform/technology/itsm/tickets/{id}/history:
+    get: { summary: Read ticket history from existing D ITSM module, responses: { '200': { description: Ticket history } } }
+  /platform/technology/itsm/sla-policies:
+    get: { summary: List ITSM SLA policies, responses: { '200': { description: SLA policies } } }
+    post: { summary: Create ITSM SLA policy, responses: { '201': { description: Created } } }
+  /platform/technology/itsm/maintenance-windows:
+    get: { summary: List maintenance windows, responses: { '200': { description: Maintenance windows } } }
+    post: { summary: Schedule maintenance window, responses: { '201': { description: Created } } }
+  /platform/technology/itsm/tickets/{id}/history:
+    get: { summary: Read history from existing ITSM ticket, parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }], responses: { '200': { description: Ticket history } } }
+  /platform/technology/integrations/providers:
+    get: { summary: List available provider definitions, responses: { '200': { description: Providers and adapter readiness } } }
+  /platform/technology/integrations/connections:
+    get: { summary: List integration connections, responses: { '200': { description: Connections } } }
+    post: { summary: Create integration connection using a secret-manager reference, responses: { '201': { description: Created } } }
+  /platform/technology/integrations/connections/{id}/status:
+    post: { summary: Activate, pause or revoke connection, responses: { '200': { description: Updated } } }
+  /platform/technology/integrations/connections/{id}/mappings:
+    post: { summary: Create a versioned field mapping, responses: { '201': { description: Created } } }
+  /platform/technology/integrations/mappings/{id}/publish:
+    post: { summary: Publish mapping version, responses: { '200': { description: Published } } }
+  /platform/technology/integrations/connections/{id}/runs:
+    post: { summary: Queue idempotent integration run, responses: { '202': { description: Queued } } }
+  /platform/technology/integrations/runs:
+    get: { summary: List integration runs, responses: { '200': { description: Runs } } }
+  /platform/technology/integrations/runs/{id}/retry:
+    post: { summary: Retry failed or dead-letter run, responses: { '202': { description: Requeued } } }
+  /platform/technology/integrations/runs/{id}/result:
+    post: { summary: Record adapter result, responses: { '200': { description: Updated result } } }
+  /platform/technology/integrations/webhooks/{id}/status:
+    post: { summary: Pause, activate or revoke webhook endpoint, responses: { '200': { description: Updated } } }
+  /platform/technology/integrations/webhooks:
+    get: { summary: List webhook endpoints, responses: { '200': { description: Endpoints } } }
+    post: { summary: Register HTTPS webhook endpoint, responses: { '201': { description: Created } } }
+  /platform/technology/bi/dashboard:
+    get: { summary: Read governed BI summary, responses: { '200': { description: Summary metrics } } }
+  /platform/technology/bi/dashboards:
+    get: { summary: List dashboards, responses: { '200': { description: Dashboards } } }
+    post: { summary: Create dashboard definition, responses: { '201': { description: Created } } }
+  /platform/technology/bi/reports:
+    post: { summary: Create report definition, responses: { '201': { description: Created } } }
+  /platform/technology/bi/reports/{id}/run:
+    post: { summary: Queue report job, responses: { '202': { description: Queued } } }
+  /platform/technology/bi/report-runs:
+    get: { summary: List report jobs, responses: { '200': { description: Report jobs } } }
+  /platform/technology/knowledge/articles:
+    get: { summary: List articles, responses: { '200': { description: Articles } } }
+    post: { summary: Create version 1 of article, responses: { '201': { description: Created } } }
+  /platform/technology/knowledge/articles/{id}:
+    get: { summary: Read current article version, responses: { '200': { description: Article } } }
+  /platform/technology/knowledge/articles/{id}/versions:
+    post: { summary: Create new article version, responses: { '201': { description: Version created } } }
+  /platform/technology/knowledge/versions/{id}/decision:
+    post: { summary: Independent version approval or rejection, responses: { '200': { description: Decision recorded } } }
+  /platform/technology/knowledge/versions/{id}/publish:
+    post: { summary: Publish approved article version, responses: { '200': { description: Published } } }
+  /platform/technology/knowledge/versions/{id}/assign-reading:
+    post: { summary: Assign mandatory reading, responses: { '200': { description: Assignments created } } }
+  /platform/technology/knowledge/versions/{id}/acknowledge:
+    post: { summary: Acknowledge assigned reading, responses: { '200': { description: Acknowledged } } }
+  /platform/technology/notifications/templates:
+    get: { summary: List notification templates, responses: { '200': { description: Templates } } }
+    post: { summary: Create notification template, responses: { '201': { description: Created } } }
+  /platform/technology/notifications/enqueue:
+    post: { summary: Enqueue idempotent notification, responses: { '202': { description: Queued } } }
+  /platform/technology/notifications/inbox:
+    get: { summary: Read current administrator inbox, responses: { '200': { description: Inbox } } }
+  /platform/technology/notifications/deliveries:
+    get: { summary: List channel delivery attempts, responses: { '200': { description: Delivery attempts } } }
+  /platform/technology/notifications/{id}/read:
+    post: { summary: Mark own notification read, responses: { '200': { description: Read } } }
+  /platform/technology/notifications/preferences:
+    post: { summary: Set channel preference, responses: { '200': { description: Preference saved } } }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  /tenants/current/notifications/inbox:
+    get: { summary: Read current tenant user's notification inbox, responses: { '200': { description: Inbox } } }
+  /tenants/current/notifications/{id}/read:
+    post: { summary: Mark own tenant notification read, responses: { '200': { description: Read } } }
+  /tenants/current/notifications/preferences:
+    post: { summary: Set own tenant notification preference, responses: { '200': { description: Preference saved } } }
+  /tenants/current/knowledge/articles:
+    get: { summary: List published partner/public knowledge articles, responses: { '200': { description: Published articles } } }
+  /tenants/current/knowledge/articles/{id}:
+    get: { summary: Read published partner/public knowledge article, responses: { '200': { description: Article content } } }

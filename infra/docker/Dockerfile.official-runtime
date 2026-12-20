@@ -1,0 +1,14 @@
+# Runtime base for the ORBE API and independent worker processes.
+# Build the application in the workspace's Node 26 / pnpm 12.26 toolchain,
+# then copy the compiled dist/ artifacts and production dependencies into this image.
+FROM node:26-bookworm-slim
+RUN apt-get update \
+  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+     ca-certificates openssl unzip xmlstarlet xmlsec1 \
+  && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+ENV NODE_ENV=production
+ENV ORBE_XMLSTARLET_BIN=xmlstarlet
+ENV ORBE_XMLSEC1_BIN=xmlsec1
+ENV ORBE_OPENSSL_BIN=openssl
+# Application artifacts are copied by the deployment-specific Docker build.

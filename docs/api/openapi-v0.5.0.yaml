@@ -1,0 +1,176 @@
+openapi: 3.1.0
+info:
+  title: ORBE ERP Deterministic Department Engines API
+  version: 0.5.0
+  description: APIs tenant-scoped para motores determinísticos Fiscal, Contábil, DP e Societário. Todos os valores monetários são centavos inteiros.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+paths:
+  /tenants/current/engines/rules/packs:
+    get:
+      summary: Listar pacotes de regras do tenant
+      parameters:
+        - in: query
+          name: departmentCode
+          schema: { type: string, enum: [FISCAL, ACCOUNTING, PAYROLL, CORPORATE] }
+      responses:
+        '200': { description: Pacotes e última versão }
+    post:
+      summary: Criar pacote de regras
+      responses:
+        '201': { description: Pacote criado }
+  /tenants/current/engines/rules/packs/{id}/versions:
+    post:
+      summary: Criar versão de regras em rascunho
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '201': { description: Versão criada }
+  /tenants/current/engines/rules/versions/{id}/approve:
+    post:
+      summary: Aprovar versão por revisor diferente do autor
+      responses:
+        '200': { description: Versão aprovada }
+  /tenants/current/engines/rules/versions/{id}/activate:
+    post:
+      summary: Ativar versão aprovada e vigente
+      responses:
+        '200': { description: Versão ativada }
+  /tenants/current/engines/fiscal/calculate:
+    post:
+      summary: Calcular apuração fiscal determinística
+      responses:
+        '201': { description: Execução e memória de cálculo }
+  /tenants/current/engines/fiscal/assessments:
+    get:
+      summary: Listar apurações fiscais
+      responses:
+        '200': { description: Apurações do tenant }
+  /tenants/current/engines/fiscal/assessments/{id}/approve:
+    post:
+      summary: Aprovar apuração após revisão independente
+      responses:
+        '200': { description: Apuração aprovada }
+  /tenants/current/engines/accounting/chart-of-accounts:
+    get:
+      summary: Listar plano de contas
+      responses:
+        '200': { description: Contas do tenant }
+    post:
+      summary: Criar conta contábil
+      responses:
+        '201': { description: Conta criada }
+  /tenants/current/engines/accounting/journals/validate:
+    post:
+      summary: Validar lançamento de partidas dobradas
+      responses:
+        '201': { description: Lançamento validado e aguardando aprovação }
+  /tenants/current/engines/accounting/journals/{id}/approve:
+    post:
+      summary: Aprovar lançamento
+      responses:
+        '200': { description: Lançamento aprovado }
+  /tenants/current/engines/accounting/journals/{id}/post:
+    post:
+      summary: Postar lançamento aprovado
+      responses:
+        '200': { description: Lançamento postado e imutável }
+  /tenants/current/engines/accounting/trial-balance:
+    post:
+      summary: Gerar balancete até a competência
+      responses:
+        '200': { description: Balancete }
+  /tenants/current/engines/accounting/statements/calculate:
+    post:
+      summary: Gerar demonstração por mapeamento explícito
+      responses:
+        '201': { description: Demonstração aguardando revisão }
+  /tenants/current/engines/accounting/fixed-assets:
+    post:
+      summary: Cadastrar ativo imobilizado
+      responses:
+        '201': { description: Ativo criado }
+  /tenants/current/engines/accounting/fixed-assets/{id}/depreciation:
+    post:
+      summary: Calcular depreciação determinística
+      responses:
+        '201': { description: Execução de depreciação }
+  /tenants/current/engines/accounting/reconciliations/calculate:
+    post:
+      summary: Conciliar extrato e razão por correspondência exata
+      responses:
+        '201': { description: Conciliação com ambiguidades destacadas }
+  /tenants/current/engines/payroll/employers:
+    post:
+      summary: Cadastrar empregador de folha vinculado a estabelecimento
+      responses:
+        '201': { description: Empregador cadastrado }
+  /tenants/current/engines/payroll/employers/{id}/employees:
+    get:
+      summary: Listar empregados sem expor PII em claro
+      responses:
+        '200': { description: Empregados }
+    post:
+      summary: Cadastrar empregado com PII cifrada
+      responses:
+        '201': { description: Empregado cadastrado }
+  /tenants/current/engines/payroll/employees/{id}/events:
+    get:
+      summary: Listar eventos contratuais
+      responses:
+        '200': { description: Eventos sem payload sensível }
+    post:
+      summary: Registrar evento com payload cifrado
+      responses:
+        '201': { description: Evento criado em rascunho }
+  /tenants/current/engines/payroll/calculate:
+    post:
+      summary: Calcular folha mensal ou complementar
+      responses:
+        '201': { description: Folha calculada aguardando revisão }
+  /tenants/current/engines/payroll/special-runs/calculate:
+    post:
+      summary: Calcular 13º, férias ou rescisão conforme pacote ativo
+      responses:
+        '201': { description: Processamento especial }
+  /tenants/current/engines/payroll/runs:
+    get:
+      summary: Listar folhas e processamentos
+      responses:
+        '200': { description: Folhas do tenant }
+  /tenants/current/engines/payroll/runs/{id}/approve:
+    post:
+      summary: Aprovar folha por revisor independente
+      responses:
+        '200': { description: Folha aprovada }
+  /tenants/current/engines/payroll/runs/{id}/close:
+    post:
+      summary: Fechar folha aprovada
+      responses:
+        '200': { description: Folha fechada }
+  /tenants/current/engines/corporate/cases:
+    get:
+      summary: Listar processos societários
+      responses:
+        '200': { description: Processos }
+  /tenants/current/engines/corporate/cases/validate:
+    post:
+      summary: Criar processo e validar checklist de documentos
+      responses:
+        '201': { description: Processo criado }
+  /tenants/current/engines/corporate/cases/{caseId}/documents/{documentId}/review:
+    post:
+      summary: Validar ou rejeitar documento de processo societário
+      responses:
+        '200': { description: Checklist atualizado }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

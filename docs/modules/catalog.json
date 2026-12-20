@@ -1,0 +1,636 @@
+[
+  {
+    "slug": "platform",
+    "title": "Plataforma e parceiros",
+    "area": "admin",
+    "resources": [
+      "tenants",
+      "settings",
+      "support-access"
+    ]
+  },
+  {
+    "slug": "identity",
+    "title": "Identidade e permissões",
+    "area": "security",
+    "resources": [
+      "users",
+      "roles",
+      "permissions",
+      "memberships"
+    ]
+  },
+  {
+    "slug": "crm",
+    "title": "CRM comercial B2B",
+    "area": "commercial",
+    "resources": [
+      "leads",
+      "contacts",
+      "opportunities",
+      "activities",
+      "diagnostics",
+      "proposals"
+    ]
+  },
+  {
+    "slug": "contracts",
+    "title": "Contratos e precificação",
+    "area": "commercial",
+    "resources": [
+      "service-catalog",
+      "contracts",
+      "price-tables",
+      "sla-policies"
+    ]
+  },
+  {
+    "slug": "onboarding",
+    "title": "Onboarding e migração",
+    "area": "operations",
+    "resources": [
+      "projects",
+      "checklists",
+      "migration-batches",
+      "go-live"
+    ]
+  },
+  {
+    "slug": "portfolio",
+    "title": "Carteira e CNPJs",
+    "area": "operations",
+    "resources": [
+      "client-accounts",
+      "establishments",
+      "tax-profiles",
+      "accounting-profiles",
+      "payroll-profiles"
+    ]
+  },
+  {
+    "slug": "portal",
+    "title": "Portal do parceiro",
+    "area": "portal",
+    "resources": [
+      "intake",
+      "approvals",
+      "deliveries"
+    ]
+  },
+  {
+    "slug": "documents",
+    "title": "GED documental",
+    "area": "operations",
+    "resources": [
+      "documents",
+      "versions",
+      "retention"
+    ]
+  },
+  {
+    "slug": "workflow",
+    "title": "Workflow e PCP",
+    "area": "operations",
+    "resources": [
+      "processes",
+      "work-items",
+      "assignments",
+      "dependencies",
+      "status-history"
+    ]
+  },
+  {
+    "slug": "fiscal",
+    "title": "Departamento Fiscal",
+    "area": "fiscal",
+    "resources": [
+      "batches",
+      "documents",
+      "entries",
+      "calculations",
+      "obligations",
+      "guides",
+      "filings",
+      "reviews",
+      "document-batches",
+      "period-closures",
+      "xml-imports",
+      "sped-efd-icms-ipi",
+      "sped-efd-contribuicoes",
+      "official-submissions",
+      "xsd-validation-runs",
+      "government-connectors",
+      "certificate-credentials",
+      "integration-procurations",
+      "nfse-submissions",
+      "sefaz-submissions"
+    ],
+    "implementationVersion": "0.20.0",
+    "engine": "ORBE-FISCAL-1",
+    "status": "partial-operational",
+    "implementedFeatures": [
+      "deterministic tax formulas",
+      "versioned rule packs",
+      "tax assessment history",
+      "technical approval",
+      "GED-linked document batches",
+      "individual document validation",
+      "tax obligation lifecycle",
+      "fiscal period close controls",
+      "xml-normalized-import",
+      "tax-credit-netting",
+      "document-batch-reconciliation",
+      "obligation-review",
+      "period-close-controls"
+    ],
+    "pendingFeatures": [
+      "official-tax-transmission",
+      "raw-nfe-nfse-cte-xml-parser",
+      "state-and-municipal-legal-rule-packs",
+      "sped-ecd-ecf-connectors",
+      "tax-guide-generation"
+    ]
+  },
+  {
+    "slug": "accounting",
+    "title": "Departamento Contábil",
+    "area": "accounting",
+    "resources": [
+      "chart-of-accounts",
+      "journal-entries",
+      "reconciliations",
+      "fixed-assets",
+      "closing-periods",
+      "trial-balances",
+      "statements",
+      "journal-reversals",
+      "depreciation-reviews",
+      "source-postings",
+      "period-closures",
+      "ecd-packages",
+      "ecf-packages",
+      "official-submissions",
+      "pva-validation-evidence",
+      "certificate-credentials",
+      "integration-procurations"
+    ],
+    "implementationVersion": "0.20.0",
+    "engine": "ORBE-ACCOUNTING-1",
+    "status": "partial-operational",
+    "implementedFeatures": [
+      "double-entry validation",
+      "journal approval and posting",
+      "trial balance",
+      "exact reconciliation",
+      "straight-line depreciation",
+      "mapped financial statements",
+      "posted journal reversal by new entry",
+      "fiscal and payroll source posting drafts",
+      "accounting period close controls",
+      "independent depreciation review and approval",
+      "depreciation journal posting required before period close",
+      "cumulative-depreciation-correction",
+      "period-date-validation",
+      "fiscal-payroll-source-postings",
+      "journal-immutability",
+      "period-close-blockers"
+    ],
+    "pendingFeatures": [
+      "ecd-ecf-generation",
+      "automated-ofx-reconciliation",
+      "inventory-costing",
+      "complete-year-end-close-homologation"
+    ]
+  },
+  {
+    "slug": "payroll",
+    "title": "Departamento Pessoal",
+    "area": "payroll",
+    "resources": [
+      "employers",
+      "employees",
+      "employee-categories",
+      "employment-events",
+      "payroll-runs",
+      "vacations",
+      "terminations",
+      "benefits",
+      "esocial-events",
+      "time-entries",
+      "leave-periods",
+      "collective-agreements",
+      "salary-adjustments",
+      "salary-history",
+      "period-closures",
+      "esocial-event-packages",
+      "official-submissions",
+      "esocial-signatures",
+      "certificate-credentials",
+      "integration-procurations",
+      "esocial-transmission-results"
+    ],
+    "implementationVersion": "0.20.0",
+    "engine": "ORBE-PAYROLL-1",
+    "status": "partial-operational",
+    "implementedFeatures": [
+      "encrypted employee PII",
+      "employment events",
+      "configurable payroll rubrics",
+      "progressive rule bands",
+      "monthly payroll",
+      "13th",
+      "vacation",
+      "rule-configured termination",
+      "approved time entry capture and consumption",
+      "leave request and review workflow",
+      "payroll period close controls",
+      "collective-agreements",
+      "salary-adjustments",
+      "salary-history",
+      "labor-category-matching",
+      "independent-approval",
+      "fixed-point-payroll-calculation",
+      "monthly collective-agreement rubric injection by labor category"
+    ],
+    "pendingFeatures": [
+      "esocial-transmission",
+      "dctfweb-integration",
+      "fgts-digital-integration",
+      "complete-union-rule-library",
+      "payroll-event-tax-homologation",
+      "collective-agreement rubric integration for vacation, thirteenth salary and termination runs"
+    ]
+  },
+  {
+    "slug": "corporate",
+    "title": "Societário e legalização",
+    "area": "corporate",
+    "resources": [
+      "cases",
+      "events",
+      "protocols",
+      "licenses",
+      "certificates",
+      "protocol-history",
+      "case-transitions",
+      "external-protocol-tracking",
+      "government-connectors",
+      "certificate-credentials",
+      "integration-procurations",
+      "redesim-submissions"
+    ],
+    "implementationVersion": "0.20.0",
+    "engine": "ORBE-CORPORATE-1",
+    "status": "partial-operational",
+    "implementedFeatures": [
+      "rule-driven checklists",
+      "document linkage",
+      "human document review",
+      "case event history",
+      "controlled case state transitions",
+      "external protocol register",
+      "required-document-approval-blocker",
+      "protocol-history",
+      "controlled-transitions",
+      "tenant-scoped-case-documents"
+    ],
+    "pendingFeatures": [
+      "redesim-integration",
+      "commercial-registry-integrations",
+      "municipal-and-state-authority-connectors",
+      "official-license-and-certificate-sync"
+    ]
+  },
+  {
+    "slug": "support",
+    "title": "Partner Success e chamados",
+    "area": "support",
+    "resources": [
+      "tickets",
+      "messages",
+      "ticket-sla",
+      "customer-health",
+      "surveys"
+    ]
+  },
+  {
+    "slug": "quality",
+    "title": "Qualidade e compliance",
+    "area": "quality",
+    "resources": [
+      "reviews",
+      "workflow-approvals",
+      "nonconformities",
+      "corrective-actions",
+      "effectiveness-verification",
+      "risk-register"
+    ]
+  },
+  {
+    "slug": "finance",
+    "title": "Financeiro ORBE",
+    "area": "finance",
+    "resources": [
+      "billing-cycles",
+      "invoices",
+      "receivables",
+      "payables",
+      "bank-transactions",
+      "bank-reconciliation",
+      "company-entries",
+      "cashflow",
+      "budgets",
+      "cost-centers",
+      "period-close"
+    ]
+  },
+  {
+    "slug": "hr",
+    "title": "RH interno ORBE",
+    "area": "hr",
+    "resources": [
+      "employees",
+      "positions",
+      "requisitions",
+      "training",
+      "performance",
+      "lifecycle-events",
+      "offboarding"
+    ]
+  },
+  {
+    "slug": "itsm",
+    "title": "TI e ativos",
+    "area": "technology",
+    "resources": [
+      "it-tickets",
+      "assets",
+      "licenses",
+      "changes",
+      "change-history",
+      "incidents",
+      "asset-movements",
+      "license-assignments",
+      "backups"
+    ],
+    "implementationVersion": "0.10.0",
+    "status": "partial-operational",
+    "implementedFeatures": [
+      "reuses D module ITSM CRUD and existing tables",
+      "ticket history",
+      "SLA policies",
+      "maintenance windows",
+      "F dashboard aggregation"
+    ],
+    "pendingFeatures": [
+      "real backup execution and verification adapter",
+      "monitoring agents and alert ingestion",
+      "maintenance execution orchestration"
+    ]
+  },
+  {
+    "slug": "integrations",
+    "title": "Hub de integrações",
+    "area": "technology",
+    "resources": [
+      "connections",
+      "runs",
+      "webhooks",
+      "mappings",
+      "dead-letters",
+      "government-connectors",
+      "connector-certificates",
+      "integration-procurations",
+      "official-schema-packages",
+      "pva-validation-evidence"
+    ],
+    "implementationVersion": "0.10.0",
+    "status": "partial-operational",
+    "implementedFeatures": [
+      "provider catalog",
+      "connection registry",
+      "secret references",
+      "versioned mapping rules",
+      "idempotent integration runs",
+      "payload hash and durable payload without secret-like keys",
+      "outbox events",
+      "retry and dead-letter states",
+      "webhook endpoint registry"
+    ],
+    "pendingFeatures": [
+      "provider adapters for accounting/payroll/fiscal/banks",
+      "worker/outbox dispatcher",
+      "secret manager integration",
+      "signed webhook delivery and DNS/IP SSRF validation",
+      "external provider contract tests"
+    ]
+  },
+  {
+    "slug": "bi",
+    "title": "BI e indicadores",
+    "area": "analytics",
+    "resources": [
+      "dashboards",
+      "reports",
+      "report-jobs",
+      "data-marts"
+    ],
+    "implementationVersion": "0.10.0",
+    "status": "partial-operational",
+    "implementedFeatures": [
+      "governed metric catalog",
+      "platform dashboard summary",
+      "security-definer aggregate with platform-admin check",
+      "dashboard definitions",
+      "report definitions and queued report runs"
+    ],
+    "pendingFeatures": [
+      "report execution worker and artifact generation",
+      "scheduled report delivery",
+      "dashboard builder with charts and filters",
+      "historical metric snapshot pipeline",
+      "tenant-specific analytics and data marts"
+    ]
+  },
+  {
+    "slug": "knowledge",
+    "title": "Base de conhecimento",
+    "area": "operations",
+    "resources": [
+      "articles",
+      "pops",
+      "read-acknowledgements"
+    ],
+    "implementationVersion": "0.10.0",
+    "status": "partial-operational",
+    "implementedFeatures": [
+      "article registry",
+      "immutable version sequence",
+      "independent approval",
+      "publishing",
+      "mandatory reading assignments",
+      "acknowledgement records",
+      "partner/public published article read endpoints",
+      "overdue reading scheduler"
+    ],
+    "pendingFeatures": [
+      "rich editor and attachments",
+      "article search/indexing",
+      "version diff and archival workflow",
+      "learning paths and course tracking"
+    ]
+  },
+  {
+    "slug": "notifications",
+    "title": "Notificações",
+    "area": "operations",
+    "resources": [
+      "templates",
+      "notifications",
+      "deliveries",
+      "preferences"
+    ],
+    "implementationVersion": "0.10.0",
+    "status": "partial-operational",
+    "implementedFeatures": [
+      "channel templates",
+      "per-user preferences",
+      "idempotent notification events",
+      "delivery queue",
+      "platform inbox",
+      "tenant recipient inbox",
+      "mark-read endpoints",
+      "scheduled in-app delivery worker",
+      "overdue reading and expiring license notifications"
+    ],
+    "pendingFeatures": [
+      "SMTP adapter",
+      "signed webhook adapter",
+      "provider retries/DLQ worker",
+      "WhatsApp Business provider",
+      "delivery/read analytics and template renderer"
+    ]
+  },
+  {
+    "slug": "bpo-finance",
+    "title": "BPO Financeiro",
+    "area": "expansion",
+    "resources": [
+      "client-payables",
+      "client-receivables",
+      "bank-accounts",
+      "bank-imports",
+      "bank-transactions",
+      "bank-reconciliations",
+      "payment-batches",
+      "cash-forecasts",
+      "payment-events",
+      "receipt-events"
+    ],
+    "implementationVersion": "0.8.0",
+    "status": "partial-operational",
+    "implementedFeatures": [
+      "contas a pagar e receber tenant-scoped",
+      "aprovação segregada de compromissos",
+      "registro de pagamentos e recebimentos com evidência",
+      "cadastro de contas bancárias com dados mascarados e referência de segredo",
+      "importação OFX e CSV com idempotência",
+      "conciliação automática apenas para correspondência única e exata",
+      "lotes de pagamento com dupla aprovação e arquivo genérico de instruções",
+      "projeção determinística de caixa em centavos",
+      "eventos de auditoria e outbox integrados"
+    ],
+    "pendingFeatures": [
+      "conectores bancários oficiais e leitura direta de extratos",
+      "layouts CNAB homologados por banco",
+      "execução bancária externa e retorno automatizado",
+      "OCR de extratos PDF e classificação assistida",
+      "agendamento e execução periódica do refresh de vencimentos"
+    ]
+  },
+  {
+    "slug": "special-services",
+    "title": "IRPF, Consultoria, Auditoria e Projetos",
+    "area": "expansion",
+    "resources": [
+      "irpf-cases",
+      "irpf-items",
+      "irpf-rule-versions",
+      "consulting-projects",
+      "audit-engagements",
+      "expert-engagements",
+      "specialized-projects",
+      "engagements",
+      "workpapers",
+      "findings",
+      "recommendations",
+      "deliverables",
+      "time-entries",
+      "audit-procedures",
+      "expert-cases",
+      "expert-questions"
+    ],
+    "implementationVersion": "0.8.0",
+    "status": "partial-operational",
+    "implementedFeatures": [
+      "projetos e contratações especializadas com checklist e ciclo de status",
+      "papéis de trabalho com revisão independente",
+      "achados, recomendações e entregáveis vinculados ao GED",
+      "apontamento de horas com aprovação segregada",
+      "procedimentos de auditoria e evidências",
+      "dossiê pericial e gestão de quesitos",
+      "casos IRPF com CPF criptografado e índice cego",
+      "motor determinístico IRPF condicionado a regras anuais aprovadas e ativas",
+      "histórico, auditoria e outbox"
+    ],
+    "pendingFeatures": [
+      "conectores oficiais de transmissão da Receita Federal",
+      "pacotes de regras IRPF oficiais revisados e publicados por ano",
+      "OCR e classificação assistida de informes/documentos",
+      "modelos oficiais de arquivos de transmissão e recibos",
+      "assinatura digital e fluxos de aprovação externa",
+      "integração com tribunais, PJe e sistemas periciais",
+      "validação de habilitação, independência e revisão profissional externa"
+    ]
+  },
+  {
+    "slug": "saas-billing",
+    "title": "Gestão SaaS, Assinaturas e Monetização",
+    "area": "platform-admin",
+    "resources": [
+      "plans",
+      "plan-versions",
+      "features",
+      "addons",
+      "subscriptions",
+      "invoices",
+      "payment-attempts",
+      "payment-refunds",
+      "promo-codes",
+      "usage",
+      "entitlements",
+      "billing-cycle-runs"
+    ],
+    "implementationVersion": "0.13.0",
+    "status": "partial-operational",
+    "adminOnly": true,
+    "implementedFeatures": [
+      "catálogo global de planos e versões imutáveis",
+      "assinaturas com trial, renovação, pausa, cancelamento e mudança programada",
+      "faturamento recorrente com faturas e linhas imutáveis",
+      "cupons de uso único, por ciclos ou permanentes",
+      "medição de consumo, franquias, excedentes e limites",
+      "checkout Mercado Pago hospedado e baixa manual",
+      "webhooks assinados, idempotência, conciliação e registro de estornos",
+      "painel SaaS, portal do parceiro e histórico do ciclo de cobrança",
+      "limites por tenant e feature gates aplicados nas rotas de módulos contratáveis, incluindo Motor de Regras e serviços especializados"
+    ],
+    "pendingFeatures": [
+      "débito automático recorrente por token/preapproval",
+      "homologação sandbox e produção Mercado Pago",
+      "integração de emissão de NFS-e com provedor real",
+      "prorrata e créditos proporcionais em troca de plano",
+      "homologação real PostgreSQL/RLS e build completo"
+    ]
+  }
+]

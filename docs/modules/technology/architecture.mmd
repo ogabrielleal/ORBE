@@ -1,0 +1,47 @@
+flowchart TB
+  WEB[Next.js /technology] --> API[NestJS TechnologyModule]
+  API --> IAM[OIDC + platform admin check]
+  API --> DB[(PostgreSQL)]
+  subgraph ITSM[Reuse D ITSM]
+    T[itsm.tickets / assets / licenses / changes / backups]
+    TH[itsm.ticket_history / SLA policies / maintenance windows]
+    T --> TH
+  end
+  subgraph INTEGRATION[19 Integration Hub]
+    PR[integration.providers]
+    CN[integration.connections + secret_reference]
+    MR[integration.mapping_rules]
+    RUN[integration.runs + payload + idempotency]
+    OB[management.platform_outbox]
+    PR --> CN --> MR
+    CN --> RUN --> OB
+  end
+  subgraph BI[20 BI]
+    MET[bi.metric_definitions]
+    SUM[SECURITY DEFINER aggregate]
+    DASH[bi.dashboards]
+    REP[bi.report_definitions / report_runs]
+    MET --> SUM --> DASH
+    REP --> OB
+  end
+  subgraph KNOW[21 Knowledge]
+    ART[knowledge.articles]
+    VER[article_versions]
+    READ[read_assignments / acknowledgements]
+    ART --> VER --> READ
+  end
+  subgraph NOTIF[22 Notifications]
+    EVT[notifications.events]
+    DEL[notifications.deliveries]
+    PREF[notifications.preferences]
+    EVT --> DEL
+    PREF --> EVT
+  end
+  SCHED[TechnologyAutomationService] --> READ
+  SCHED --> EVT
+  SCHED --> DEL
+  DB --> T
+  DB --> INTEGRATION
+  DB --> BI
+  DB --> KNOW
+  DB --> NOTIF

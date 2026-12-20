@@ -1,0 +1,28 @@
+flowchart TB
+  PARTNER[Escritorio parceiro] --> PORTAL[Portal e GED]
+  PORTAL --> WF[Workflow / PCP]
+  WF --> TASK[Tarefa em producao]
+  TASK --> FISCAL[Motor Fiscal]
+  TASK --> ACCOUNT[Motor Contabil]
+  TASK --> PAYROLL[Motor Departamento Pessoal]
+  TASK --> CORP[Motor Societario]
+  RULES[Pacotes de regras aprovados e vigentes] --> FISCAL
+  RULES --> PAYROLL
+  RULES --> CORP
+  FISCAL --> EXEC[Execucao imutavel + hashes + memoria]
+  ACCOUNT --> EXEC
+  PAYROLL --> EXEC
+  CORP --> EXEC
+  EXEC --> REVIEW[Revisao tecnica / aprovacao]
+  REVIEW --> DELIVERY[Entrega e evidencias]
+  REVIEW --> WORKFLOW[Workflow: in_review / approved / closed]
+  subgraph DATABASE[PostgreSQL tenant-scoped]
+    TENANT[Tenants / memberships / CNPJs]
+    RULESDB[engine.rule_packs / rule_versions]
+    EXDB[engine.executions]
+    DOMDB[tax / accounting / payroll / corporate]
+  end
+  RULES --> RULESDB
+  EXEC --> EXDB
+  EXEC --> DOMDB
+  TENANT --> WF

@@ -1,0 +1,17 @@
+flowchart TB
+  PARTNER[Escritorio parceiro] --> PORTAL[Portal Next.js /portal]
+  STAFF[Equipe ORBE] --> OPS[Console Next.js /operations]
+  PORTAL --> API[NestJS API]
+  OPS --> API
+  API --> AUTH[Keycloak OIDC + membership + tenant context]
+  API --> DB[(PostgreSQL + RLS)]
+  API --> STORE[LocalDocumentStorage adapter]
+  DB --> INTAKE[ops.intake_requests]
+  INTAKE --> TASK[ops.work_items existente]
+  TASK --> CHECK[Checklists / dependências / aprovações]
+  TASK --> HISTORY[Histórico + SLA]
+  STORE --> DOC[docs.documents existente]
+  DOC --> LINK[docs.work_item_documents existente]
+  TASK --> DELIVERY[Pacotes de entrega]
+  DELIVERY --> PARTNER
+  MONITOR[SlaMonitorService 60s] --> DB

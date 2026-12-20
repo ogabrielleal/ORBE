@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "currency": "BRL",
+  "baseSalaryIncidences": {
+    "socialSecurity": true,
+    "incomeTax": true,
+    "fgts": true
+  },
+  "rubrics": [],
+  "socialSecurity": {
+    "bands": [
+      { "upToCents": null, "rateBps": 0, "deductionCents": "0" }
+    ]
+  },
+  "incomeTax": {
+    "bands": [
+      { "upToCents": null, "rateBps": 0, "deductionCents": "0" }
+    ],
+    "dependentDeductionCents": "0",
+    "simplifiedDeductionCents": "0",
+    "useSimplifiedDeduction": false
+  },
+  "fgtsRateBps": 0,
+  "events": {
+    "thirteenth": { "annualDivisor": 12 },
+    "vacation": { "divisor": 30, "additionalRateBps": 0 },
+    "terminationProfiles": []
+  }
+}

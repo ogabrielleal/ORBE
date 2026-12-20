@@ -1,0 +1,20 @@
+flowchart TB
+  subgraph TENANT[Domínios isolados por escritório parceiro]
+    PORTAL[Portal / Workflow] --> SUPPORT[Partner Success / Chamados]
+    WORK[Work items] --> QUALITY[Qualidade / Revisões]
+    QUALITY --> NC[Não conformidades]
+    NC --> CA[Ações corretivas e preventivas]
+    QUALITY --> RISK[Matriz de riscos]
+  end
+  subgraph ORBE[Gestão interna ORBE - plataforma]
+    FIN[Financeiro interno] --> CASH[Contas / lançamentos / conciliação]
+    HR[RH interno] --> PEOPLE[Colaboradores / vagas / treinamento]
+    HR --> OFF[Offboarding] --> OUTBOX[Outbox de revogação IdP]
+    IT[ITSM] --> ASSETS[Ativos / licenças]
+    IT --> CHANGES[Mudanças / backups]
+    AUTOMATION[Scheduler / SQL determinístico] --> FIN
+    AUTOMATION --> HR
+    AUTOMATION --> IT
+    AUTOMATION --> SUPPORT
+    AUTOMATION --> QUALITY
+  end

@@ -1,0 +1,653 @@
+openapi: 3.0.3
+info:
+  title: ORBE ERP — SaaS Billing API (H)
+  version: 0.13.0
+  description: API de planos, assinaturas, faturamento e monetização multi-tenant.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+paths:
+  /platform/saas/dashboard:
+    get:
+      summary: Indicadores globais SaaS
+      tags: [SaaS Admin]
+      responses:
+        '200': { description: MRR, ARR, ARPU, churn aproximado, recebíveis e cobranças }
+        '403': { description: Exige platform-admin }
+  /platform/saas/plans:
+    get:
+      summary: Listar planos e versões
+      tags: [SaaS Admin]
+      responses:
+        '200': { description: Catálogo global }
+    post:
+      summary: Criar plano
+      tags: [SaaS Admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, name]
+              properties:
+                code: { type: string }
+                name: { type: string }
+                description: { type: string }
+                isPublic: { type: boolean }
+      responses:
+        '201': { description: Plano criado }
+  /platform/saas/plans/{id}/versions:
+    post:
+      summary: Criar versão de preço em rascunho
+      tags: [SaaS Admin]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountCents, interval]
+              properties:
+                amountCents: { type: integer, minimum: 0 }
+                interval: { type: string, enum: [month, year] }
+                currency: { type: string, example: BRL }
+                trialDays: { type: integer, minimum: 0, maximum: 90 }
+                graceDays: { type: integer, minimum: 0, maximum: 30 }
+                taxRateBps: { type: integer, minimum: 0, maximum: 10000 }
+                maxUsers: { type: integer }
+                maxClientAccounts: { type: integer }
+                maxEstablishments: { type: integer }
+                maxStorageBytes: { type: integer }
+                features:
+                  type: array
+                  items:
+                    type: object
+                    required: [code]
+                    properties:
+                      code: { type: string }
+                      enabled: { type: boolean }
+                      includedQuantity: { type: number, nullable: true }
+                      overageUnitAmountCents: { type: integer, nullable: true }
+      responses:
+        '201': { description: Versão criada; ainda não está disponível para contratação }
+  /platform/saas/plan-versions/{id}/publish:
+    post:
+      summary: Publicar versão imutável de plano
+      tags: [SaaS Admin]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Versão publicada }
+  /platform/saas/tenants/{tenantId}/subscription:
+    post:
+      summary: Criar assinatura para um tenant
+      tags: [SaaS Admin]
+      parameters:
+        - in: path
+          name: tenantId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [planVersionId]
+              properties:
+                planVersionId: { type: string, format: uuid }
+                providerCode: { type: string, enum: [manual, mercado_pago] }
+                promoCode: { type: string }
+      responses:
+        '201': { description: Assinatura criada }
+  /platform/saas/billing-cycle/run:
+    post:
+      summary: Executar ciclo de faturamento manualmente
+      tags: [SaaS Admin]
+      responses:
+        '200': { description: Resumo do ciclo }
+  /platform/saas/invoices/{id}/tax-document:
+    post:
+      summary: Registrar retorno de NFS-e emitida externamente
+      tags: [SaaS Admin]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, enum: [pending, submitted, issued, rejected, canceled] }
+                providerCode: { type: string }
+                documentNumber: { type: string }
+                issuedAt: { type: string, format: date-time }
+                xmlStorageKey: { type: string }
+                pdfStorageKey: { type: string }
+      responses:
+        '200': { description: Documento fiscal registrado }
+  /tenants/current/billing/subscription:
+    get:
+      summary: Consultar assinatura do escritório atual
+      tags: [Partner Billing]
+      responses:
+        '200': { description: Plano e limites contratados }
+  /tenants/current/billing/invoices:
+    get:
+      summary: Listar faturas do escritório atual
+      tags: [Partner Billing]
+      responses:
+        '200': { description: Faturas segregadas por tenant }
+  /tenants/current/billing/invoices/{id}/checkout:
+    post:
+      summary: Criar checkout hospedado para uma fatura
+      tags: [Partner Billing]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, minLength: 8, maxLength: 120 }
+      responses:
+        '200': { description: Tentativa de pagamento e URL de checkout, quando gateway estiver ativo }
+  /tenants/current/billing/usage:
+    get:
+      summary: Consultar consumo medido do tenant atual
+      tags: [Partner Billing]
+      responses:
+        '200': { description: Consumo por feature e competência }
+    post:
+      summary: Registrar evento de consumo idempotente
+      tags: [Partner Billing]
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, minLength: 8, maxLength: 120 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [featureCode, quantity]
+              properties:
+                featureCode: { type: string }
+                quantity: { type: number, exclusiveMinimum: 0 }
+                sourceCode: { type: string }
+      responses:
+        '201': { description: Evento aceito ou duplicidade idempotente }
+  /public/saas/webhooks/mercado-pago:
+    post:
+      summary: Webhook público do Mercado Pago
+      tags: [Payment Webhooks]
+      security: []
+      parameters:
+        - in: header
+          name: x-signature
+          required: true
+          schema: { type: string }
+        - in: header
+          name: x-request-id
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Evento recebido e processado }
+        '403': { description: Assinatura inválida }
+  /platform/saas/features:
+    get:
+      summary: Listar catálogo de features e métricas
+      tags: [SaaS Admin]
+      responses:
+        '200': { description: Features disponíveis }
+  /platform/saas/plans/{id}/archive:
+    post:
+      summary: Arquivar plano
+      tags: [SaaS Admin]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Plano arquivado }
+  /platform/saas/addons:
+    get:
+      summary: Listar adicionais
+      tags: [SaaS Admin]
+      responses:
+        '200': { description: Adicionais e versões }
+    post:
+      summary: Criar adicional
+      tags: [SaaS Admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, name]
+              properties:
+                code: { type: string }
+                name: { type: string }
+                description: { type: string }
+      responses:
+        '201': { description: Adicional criado }
+  /platform/saas/addons/{id}/versions:
+    post:
+      summary: Criar versão de preço de adicional
+      tags: [SaaS Admin]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountCents, interval]
+              properties:
+                amountCents: { type: integer, minimum: 0 }
+                interval: { type: string, enum: [month, year] }
+                currency: { type: string, example: BRL }
+                features: { type: array, items: { type: object } }
+      responses:
+        '201': { description: Versão de adicional criada }
+  /platform/saas/addon-versions/{id}/publish:
+    post:
+      summary: Publicar versão de adicional
+      tags: [SaaS Admin]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Versão publicada }
+  /platform/saas/plan-versions/{planVersionId}/addons/{addonId}:
+    post:
+      summary: Vincular adicional a versão de plano
+      tags: [SaaS Admin]
+      parameters:
+        - in: path
+          name: planVersionId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: addonId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Adicional vinculado }
+  /platform/saas/promo-codes:
+    get:
+      summary: Listar cupons promocionais
+      tags: [SaaS Admin]
+      responses:
+        '200': { description: Cupons e resgates }
+    post:
+      summary: Criar cupom promocional
+      tags: [SaaS Admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, discountType, discountValue]
+              properties:
+                code: { type: string }
+                discountType: { type: string, enum: [percent, fixed] }
+                discountValue: { type: integer, minimum: 1 }
+                durationType: { type: string, enum: [once, repeating, forever] }
+                durationMonths: { type: integer, minimum: 1, maximum: 24 }
+                maxRedemptions: { type: integer, minimum: 1 }
+      responses:
+        '201': { description: Cupom criado }
+  /platform/saas/subscriptions:
+    get:
+      summary: Listar assinaturas globais
+      tags: [SaaS Admin]
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 500 }
+      responses:
+        '200': { description: Assinaturas e tenants }
+  /platform/saas/subscriptions/{id}/change-plan:
+    post:
+      summary: Agendar alteração de plano
+      tags: [SaaS Admin]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [planVersionId]
+              properties:
+                planVersionId: { type: string, format: uuid }
+      responses:
+        '200': { description: Alteração agendada para o ciclo seguinte }
+  /platform/saas/subscriptions/{id}/cancel:
+    post:
+      summary: Cancelar ou agendar cancelamento
+      tags: [SaaS Admin]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                atPeriodEnd: { type: boolean, default: true }
+      responses:
+        '200': { description: Cancelamento registrado }
+  /platform/saas/subscriptions/{id}/pause:
+    post:
+      summary: Pausar assinatura
+      tags: [SaaS Admin]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Assinatura pausada }
+  /platform/saas/subscriptions/{id}/resume:
+    post:
+      summary: Reativar assinatura
+      tags: [SaaS Admin]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Assinatura reativada }
+  /platform/saas/subscriptions/{id}/addons:
+    post:
+      summary: Adicionar add-on à assinatura
+      tags: [SaaS Admin]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [addonVersionId]
+              properties:
+                addonVersionId: { type: string, format: uuid }
+                quantity: { type: integer, minimum: 1 }
+      responses:
+        '201': { description: Add-on associado }
+  /platform/saas/subscription-addons/{id}/remove:
+    post:
+      summary: Remover add-on da assinatura
+      tags: [SaaS Admin]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Add-on removido }
+  /platform/saas/subscriptions/{id}/invoices:
+    post:
+      summary: Gerar fatura administrativa para período
+      tags: [SaaS Admin]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [periodStart, periodEnd]
+              properties:
+                periodStart: { type: string, format: date-time }
+                periodEnd: { type: string, format: date-time }
+      responses:
+        '201': { description: Fatura gerada ou existente retornada idempotentemente }
+  /platform/saas/billing-cycle/runs:
+    get:
+      summary: Histórico de execuções do ciclo de cobrança
+      tags: [SaaS Admin]
+      responses:
+        '200': { description: Execuções recentes e seus resultados }
+  /platform/saas/invoices:
+    get:
+      summary: Listar faturas globais
+      tags: [SaaS Admin]
+      responses:
+        '200': { description: Faturas de todos os tenants para administração }
+  /platform/saas/invoices/{id}/void:
+    post:
+      summary: Cancelar fatura ainda não paga
+      tags: [SaaS Admin]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 8, maxLength: 500 }
+      responses:
+        '200': { description: Fatura cancelada }
+  /platform/saas/payment-attempts:
+    get:
+      summary: Listar tentativas de pagamento
+      tags: [SaaS Admin]
+      responses:
+        '200': { description: Tentativas de pagamento }
+  /platform/saas/payment-attempts/{id}/settle:
+    post:
+      summary: Baixa administrativa de pagamento manual
+      tags: [SaaS Admin]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 8, maxLength: 500 }
+      responses:
+        '200': { description: Pagamento liquidado com trilha de auditoria }
+  /platform/saas/payment-refunds:
+    get:
+      summary: Listar estornos registrados
+      tags: [SaaS Admin]
+      responses:
+        '200': { description: Estornos confirmados pelo provedor }
+  /platform/saas/usage:
+    get:
+      summary: Consumo agregado por tenant e feature
+      tags: [SaaS Admin]
+      parameters:
+        - in: query
+          name: tenantId
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Métricas de consumo }
+  /tenants/current/billing/plans:
+    get:
+      summary: Listar planos públicos e versões publicadas
+      tags: [Partner Billing]
+      responses:
+        '200': { description: Planos disponíveis }
+  /tenants/current/billing/addons:
+    get:
+      summary: Listar add-ons disponíveis
+      tags: [Partner Billing]
+      responses:
+        '200': { description: Add-ons compatíveis com o plano atual }
+    post:
+      summary: Solicitar add-on
+      tags: [Partner Billing]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [addonVersionId]
+              properties:
+                addonVersionId: { type: string, format: uuid }
+                quantity: { type: integer, minimum: 1 }
+      responses:
+        '201': { description: Add-on solicitado }
+  /tenants/current/billing/addons/active:
+    get:
+      summary: Listar add-ons ativos
+      tags: [Partner Billing]
+      responses:
+        '200': { description: Add-ons da assinatura }
+  /tenants/current/billing/addons/{id}/remove:
+    post:
+      summary: Solicitar remoção de add-on
+      tags: [Partner Billing]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Add-on marcado para remoção }
+  /tenants/current/billing/invoices/{id}:
+    get:
+      summary: Consultar fatura, itens, tentativas e documento fiscal
+      tags: [Partner Billing]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Fatura detalhada do tenant atual }
+  /tenants/current/billing/entitlements:
+    get:
+      summary: Consultar recursos efetivamente contratados
+      tags: [Partner Billing]
+      responses:
+        '200': { description: Entitlements ativos no ciclo atual }
+  /tenants/current/billing/change-plan:
+    post:
+      summary: Solicitar upgrade ou downgrade para o próximo ciclo
+      tags: [Partner Billing]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [planVersionId]
+              properties:
+                planVersionId: { type: string, format: uuid }
+      responses:
+        '200': { description: Mudança de plano agendada }
+  /tenants/current/billing/cancel:
+    post:
+      summary: Cancelar assinatura imediatamente ou ao fim do período
+      tags: [Partner Billing]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                atPeriodEnd: { type: boolean, default: true }
+      responses:
+        '200': { description: Cancelamento registrado }
+  /tenants/current/billing/payment-methods:
+    get:
+      summary: Listar referências de pagamento sem dados sensíveis
+      tags: [Partner Billing]
+      responses:
+        '200': { description: Métodos de pagamento mascarados }
+    post:
+      summary: Salvar referência tokenizada do provedor
+      tags: [Partner Billing]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [providerMethodRef, methodType]
+              properties:
+                providerMethodRef: { type: string, description: Referência tokenizada; nunca PAN/CVV }
+                methodType: { type: string, enum: [pix, boleto, card, account] }
+                last4: { type: string, pattern: '^\d{4}$' }
+                expiresMonth: { type: integer, minimum: 1, maximum: 12 }
+                expiresYear: { type: integer }
+      responses:
+        '201': { description: Referência criptografada e cadastrada }
+  /tenants/current/billing/payment-methods/{id}/revoke:
+    post:
+      summary: Revogar referência de pagamento
+      tags: [Partner Billing]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Método revogado }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

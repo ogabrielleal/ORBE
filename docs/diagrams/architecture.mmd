@@ -1,0 +1,14 @@
+flowchart TB
+    PARTNER[Partner browser] --> WEB[Next.js web portal]
+    STAFF[ORBE team browser] --> WEB
+    WEB --> API[NestJS modular API]
+    API --> KC[Keycloak OIDC / JWKS]
+    API --> PG[(PostgreSQL 19 + RLS)]
+    API --> DOMAINS[Business modules]
+    DOMAINS --> CRM[Tenants / portfolio / contracts]
+    DOMAINS --> OPS[Workflow / operations]
+    DOMAINS --> DEPTS[Fiscal / Accounting / Payroll]
+    DOMAINS --> GOV[Quality / audit / finance]
+    API -. future async .-> MQ[RabbitMQ]
+    API -. future object storage .-> S3[SeaweedFS S3 API]
+    PG -. future read-only analytics .-> BI[Apache Superset]

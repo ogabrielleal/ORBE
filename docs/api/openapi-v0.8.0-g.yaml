@@ -1,0 +1,474 @@
+openapi: 3.1.0
+info:
+  title: ORBE ERP - G. Expansao de Servicos
+  version: 0.8.0
+  description: >-
+    API tenant-scoped para BPO Financeiro, IRPF, consultoria, auditoria, pericia e projetos especializados.
+servers:
+  - url: /api
+security:
+  - bearerAuth: []
+    tenantHeader: []
+paths:
+  /tenants/current/expansion/dashboard:
+    get:
+      summary: Indicadores consolidados da expansao
+      responses:
+        '200': { description: Indicadores por tenant }
+  /tenants/current/expansion/engagements:
+    get:
+      summary: Listar projetos e contratacoes especializadas
+      parameters:
+        - { in: query, name: serviceType, schema: { type: string } }
+        - { in: query, name: status, schema: { type: string } }
+        - { in: query, name: limit, schema: { type: integer, maximum: 200 } }
+      responses:
+        '200': { description: Lista tenant-scoped }
+    post:
+      summary: Criar projeto especializado
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EngagementCreate' }
+      responses:
+        '201': { description: Projeto criado com checklist e evento }
+        '409': { description: Contrato sem o servico contratado }
+  /tenants/current/expansion/engagements/{id}:
+    get:
+      summary: Consultar projeto, checklist, papeis, achados, entregaveis e historico
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Projeto detalhado }
+  /tenants/current/expansion/engagements/{id}/transitions:
+    post:
+      summary: Avancar o ciclo de vida do projeto com gates
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [toStatus]
+              properties:
+                toStatus: { type: string, enum: [scoped, awaiting_documents, in_progress, in_review, awaiting_approval, delivered, closed, cancelled] }
+                reason: { type: string }
+      responses:
+        '200': { description: Status atualizado }
+        '409': { description: Transicao ou checklist invalido }
+  /tenants/current/expansion/bpo/dashboard:
+    get:
+      summary: Indicadores do BPO Financeiro
+      responses:
+        '200': { description: Contas, saldos e conciliacoes }
+  /tenants/current/expansion/bpo/payables:
+    get:
+      summary: Listar contas a pagar
+      responses:
+        '200': { description: Contas a pagar }
+    post:
+      summary: Criar conta a pagar pendente de aprovacao
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PayableCreate' }
+      responses:
+        '201': { description: Compromisso criado }
+  /tenants/current/expansion/bpo/payables/{id}/approve:
+    post:
+      summary: Aprovar conta a pagar por usuario diferente do solicitante
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Conta aprovada }
+        '409': { description: Autoaprovacao ou status invalido }
+  /tenants/current/expansion/bpo/payables/{id}/payments:
+    post:
+      summary: Registrar pagamento com comprovante GED ou transacao conciliada
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PaymentRecord' }
+      responses:
+        '201': { description: Baixa registrada }
+  /tenants/current/expansion/bpo/receivables:
+    get:
+      summary: Listar contas a receber
+      responses:
+        '200': { description: Contas a receber }
+    post:
+      summary: Criar conta a receber
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReceivableCreate' }
+      responses:
+        '201': { description: Recebivel criado }
+  /tenants/current/expansion/bpo/receivables/{id}/receipts:
+    post:
+      summary: Registrar recebimento total ou parcial
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReceiptRecord' }
+      responses:
+        '201': { description: Recebimento registrado }
+  /tenants/current/expansion/bpo/bank-accounts:
+    get:
+      summary: Listar contas bancarias mascaradas
+      responses:
+        '200': { description: Contas bancarias }
+    post:
+      summary: Cadastrar conta bancaria sem credenciais
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BankAccountCreate' }
+      responses:
+        '201': { description: Conta cadastrada }
+  /tenants/current/expansion/bpo/bank-accounts/{id}/import/ofx:
+    post:
+      summary: Importar extrato OFX com idempotencia
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: { type: string, maxLength: 20000000 }
+                fileName: { type: string }
+      responses:
+        '201': { description: Resultado da importacao }
+  /tenants/current/expansion/bpo/bank-accounts/{id}/import/csv:
+    post:
+      summary: Importar extrato CSV com idempotencia
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: { type: string, maxLength: 20000000 }
+                fileName: { type: string }
+                delimiter: { type: string, enum: [',', ';'] }
+      responses:
+        '201': { description: Resultado da importacao }
+  /tenants/current/expansion/bpo/bank-transactions:
+    get:
+      summary: Listar movimentacoes importadas
+      responses:
+        '200': { description: Movimentacoes bancarias }
+  /tenants/current/expansion/bpo/bank-transactions/{id}/match:
+    post:
+      summary: Conciliar movimentacao manualmente
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetType, targetId]
+              properties:
+                targetType: { type: string, enum: [payable, receivable] }
+                targetId: { type: string, format: uuid }
+      responses:
+        '200': { description: Conciliacao registrada }
+  /tenants/current/expansion/bpo/reconciliations/run:
+    post:
+      summary: Conciliar somente correspondencias unicas e exatas
+      responses:
+        '200': { description: Totais conciliados, ambiguos e pendentes }
+  /tenants/current/expansion/bpo/payment-batches:
+    get:
+      summary: Listar lotes de pagamento
+      responses:
+        '200': { description: Lotes }
+    post:
+      summary: Criar lote com contas aprovadas
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [establishmentId, payableIds]
+              properties:
+                establishmentId: { type: string, format: uuid }
+                payableIds: { type: array, minItems: 1, maxItems: 200, items: { type: string, format: uuid } }
+      responses:
+        '201': { description: Lote criado }
+  /tenants/current/expansion/bpo/payment-batches/{id}:
+    get:
+      summary: Consultar lote e itens para conferencia de execucao
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Lote e itens associados }
+  /tenants/current/expansion/bpo/payment-batches/{id}/approve:
+    post:
+      summary: Aprovar lote por usuario diferente do solicitante
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Lote aprovado }
+  /tenants/current/expansion/bpo/payment-batches/{id}/export:
+    post:
+      summary: Gerar CSV generico de instrucoes, nao CNAB
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: CSV generico; execucao bancaria externa
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fileName: { type: string }
+                  contentType: { type: string }
+                  format: { type: string }
+                  csv: { type: string }
+                  warning: { type: string }
+  /tenants/current/expansion/bpo/payment-batches/{id}/execution:
+    post:
+      summary: Registrar execucao externa com comprovante e baixas
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [executionReference, executedAt, proofDocumentId, payments]
+              properties:
+                executionReference: { type: string }
+                executedAt: { type: string, format: date }
+                proofDocumentId: { type: string, format: uuid }
+                payments: { type: array, minItems: 1, items: { type: object } }
+      responses:
+        '200': { description: Execucao registrada e baixas atualizadas }
+  /tenants/current/expansion/bpo/cash-forecasts:
+    get:
+      summary: Listar projecoes de caixa
+      responses:
+        '200': { description: Projecoes }
+    post:
+      summary: Calcular projecao deterministica de caixa
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [establishmentId, startDate, days, openingCashCents]
+              properties:
+                establishmentId: { type: string, format: uuid }
+                startDate: { type: string, format: date }
+                days: { type: integer, minimum: 1, maximum: 365 }
+                openingCashCents: { type: string, pattern: '^-?\\d+$' }
+                assumptions: { type: object }
+      responses:
+        '201': { description: Projecao arquivada }
+  /tenants/current/expansion/irpf/rule-versions:
+    get:
+      summary: Listar pacotes de regras IRPF
+      responses:
+        '200': { description: Versoes e status }
+    post:
+      summary: Criar versao de regras IRPF em rascunho
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [taxYear, rules, sourceReferences]
+              properties:
+                taxYear: { type: integer }
+                rules: { $ref: '#/components/schemas/IrpfRules' }
+                sourceReferences: { type: array, minItems: 1, items: { type: object } }
+      responses:
+        '201': { description: Rascunho criado }
+  /tenants/current/expansion/irpf/rule-versions/{id}/approve:
+    post:
+      summary: Aprovar pacote por usuario diferente do autor
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Pacote aprovado }
+  /tenants/current/expansion/irpf/rule-versions/{id}/activate:
+    post:
+      summary: Ativar pacote por terceira pessoa distinta do autor e aprovador
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Pacote ativo }
+  /tenants/current/expansion/irpf/cases:
+    get:
+      summary: Listar casos IRPF sem expor CPF completo
+      responses:
+        '200': { description: Casos com apenas quatro digitos do CPF }
+    post:
+      summary: Criar dossie IRPF com CPF criptografado
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [taxYear, declarantName, cpf]
+              properties:
+                taxYear: { type: integer }
+                declarantName: { type: string }
+                cpf: { type: string, description: Recebido uma vez e armazenado criptografado; nunca retornado }
+                clientReference: { type: string }
+                establishmentId: { type: string, format: uuid }
+      responses:
+        '201': { description: Caso criado }
+  /tenants/current/expansion/irpf/cases/{id}:
+    get:
+      summary: Consultar dossie, itens, documentos, calculos e historico
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Dossie IRPF sem CPF completo }
+  /tenants/current/expansion/irpf/cases/{id}/items:
+    post:
+      summary: Incluir rendimento, deducao, bem, divida, pagamento ou dependente
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '201': { description: Item incluído }
+  /tenants/current/expansion/irpf/cases/{id}/documents:
+    post:
+      summary: Vincular documento existente no GED ao dossie
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '201': { description: Documento vinculado }
+  /tenants/current/expansion/irpf/cases/{id}/calculate:
+    post:
+      summary: Calcular com pacote de regras ativo
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Resultado deterministico com hash de entrada e alerta de revisao }
+        '409': { description: Pacote ativo ausente ou caso bloqueado }
+  /tenants/current/expansion/irpf/cases/{caseId}/calculations/{calculationId}/approve:
+    post:
+      summary: Aprovar calculo por revisor independente
+      parameters:
+        - { in: path, name: caseId, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: calculationId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Calculo aprovado }
+  /tenants/current/expansion/irpf/cases/{id}/filing:
+    post:
+      summary: Registrar protocolo de transmissao externa
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Protocolo registrado; a API nao transmite a declaracao }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    tenantHeader:
+      type: apiKey
+      in: header
+      name: X-Tenant-ID
+  parameters:
+    Id:
+      in: path
+      name: id
+      required: true
+      schema: { type: string, format: uuid }
+  schemas:
+    EngagementCreate:
+      type: object
+      required: [serviceType, title]
+      properties:
+        serviceType: { type: string, enum: [tax_consulting, business_consulting, audit, expert_accounting, specialized_project, irpf] }
+        title: { type: string, minLength: 3, maxLength: 240 }
+        description: { type: string }
+        clientName: { type: string }
+        establishmentId: { type: string, format: uuid }
+        contractId: { type: string, format: uuid }
+        competence: { type: string, pattern: '^\\d{4}-(0[1-9]|1[0-2])$' }
+        feeCents: { type: string, pattern: '^\\d+$' }
+        budgetCents: { type: string, pattern: '^\\d+$' }
+        dueDate: { type: string, format: date }
+    PayableCreate:
+      type: object
+      required: [establishmentId, payeeName, description, categoryCode, dueDate, amountCents]
+      properties:
+        establishmentId: { type: string, format: uuid }
+        payeeName: { type: string }
+        description: { type: string }
+        categoryCode: { type: string }
+        dueDate: { type: string, format: date }
+        amountCents: { type: string, pattern: '^[1-9]\\d*$' }
+        sourceDocumentId: { type: string, format: uuid }
+    ReceivableCreate:
+      type: object
+      required: [establishmentId, payerName, description, categoryCode, dueDate, amountCents]
+      properties:
+        establishmentId: { type: string, format: uuid }
+        payerName: { type: string }
+        description: { type: string }
+        categoryCode: { type: string }
+        dueDate: { type: string, format: date }
+        amountCents: { type: string, pattern: '^[1-9]\\d*$' }
+    PaymentRecord:
+      type: object
+      required: [amountCents, paidAt, externalReference]
+      properties:
+        amountCents: { type: string, pattern: '^[1-9]\\d*$' }
+        paidAt: { type: string, format: date }
+        externalReference: { type: string }
+        proofDocumentId: { type: string, format: uuid }
+        bankTransactionId: { type: string, format: uuid }
+    ReceiptRecord:
+      type: object
+      required: [amountCents, receivedAt, externalReference]
+      properties:
+        amountCents: { type: string, pattern: '^[1-9]\\d*$' }
+        receivedAt: { type: string, format: date }
+        externalReference: { type: string }
+        proofDocumentId: { type: string, format: uuid }
+        bankTransactionId: { type: string, format: uuid }
+    BankAccountCreate:
+      type: object
+      required: [establishmentId, accountName, bankName, accountMasked]
+      properties:
+        establishmentId: { type: string, format: uuid }
+        accountName: { type: string }
+        bankName: { type: string }
+        bankCode: { type: string }
+        branchMasked: { type: string }
+        accountMasked: { type: string, description: Deve conter mascara e no maximo quatro digitos visiveis }
+        secretReference: { type: string, description: Referencia de cofre; nunca enviar senha ou token }
+    IrpfRules:
+      type: object
+      required: [simplifiedDeductionRateBps, simplifiedDeductionCapCents, brackets]
+      properties:
+        simplifiedDeductionRateBps: { type: integer, minimum: 0, maximum: 10000 }
+        simplifiedDeductionCapCents: { type: string, pattern: '^\\d+$' }
+        legalDeductionCapCents: { type: [string, 'null'] }
+        annualExemptionCents: { type: [string, 'null'] }
+        brackets:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [rateBps, deductionCents]
+            properties:
+              upToCents: { type: [string, 'null'] }
+              rateBps: { type: integer, minimum: 0, maximum: 10000 }
+              deductionCents: { type: string, pattern: '^\\d+$' }

@@ -1,0 +1,49 @@
+flowchart TD
+  subgraph Platform[Administração global ORBE]
+    PA[Platform Admin] --> CT[Criar Tenant]
+    CT --> DEF[Settings + Limits + Branding]
+    DEF --> OWNER[Membership + Papel Partner Admin]
+    PA --> SUP[Conceder suporte temporário]
+    SUP --> EXP[Expiração ou revogação]
+  end
+  subgraph Identity[Identidade e autorização]
+    INV[Convite] --> TOK[Token aleatório; somente hash armazenado]
+    TOK --> EMAIL[Entrega segura ao convidado]
+    EMAIL --> KC[Login Keycloak + e-mail verificado]
+    KC --> PROV[Provisionar usuário ORBE]
+    PROV --> ACCEPT[Aceitar convite]
+    ACCEPT --> MEM[Membership + papel]
+  end
+  subgraph CRM[CRM B2B]
+    LEAD[Lead] --> DIAG[Diagnóstico]
+    DIAG --> OPP[Oportunidade]
+    OPP --> PROP[Proposta]
+    PROP --> WON[Oportunidade ganha]
+    WON --> CONV[Converter oportunidade]
+  end
+  subgraph Contract[Contratos e Onboarding]
+    CONV --> ACC[Conta de cliente]
+    CONV --> DRAFT[Contrato rascunho]
+    CONV --> PROJ[Projeto de onboarding + checklist]
+    DRAFT --> SVC[Serviços + preços + SLA]
+    SVC --> COVER[CNPJs cobertos + assinatura]
+    COVER --> ACTIVE[Ativar contrato]
+    PROJ --> MIG[Migração + parametrização]
+    MIG --> PILOT[Piloto]
+    PILOT --> CHECK{Checklist e lotes concluídos?}
+    CHECK -->|Não| MIG
+    CHECK -->|Sim| APPROVE[Aprovação Go-live]
+    APPROVE --> LIVE[Projeto ativo]
+  end
+  subgraph Portfolio[Carteira de CNPJs]
+    ACC --> EST[Estabelecimentos/CNPJs]
+    EST --> TAX[Perfil Fiscal]
+    EST --> ACCOUNT[Perfil Contábil]
+    EST --> PAY[Perfil DP]
+    EST --> CAP[Verificar limite do tenant]
+  end
+  Platform -.->|auditoria| AUD[(audit.events)]
+  Identity -.->|auditoria| AUD
+  CRM -.->|auditoria| AUD
+  Contract -.->|auditoria| AUD
+  Portfolio -.->|auditoria| AUD

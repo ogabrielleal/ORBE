@@ -1,0 +1,74 @@
+{
+  "asOf": "2026-12-15",
+  "sources": [
+    {
+      "system": "NFE",
+      "version": "PL_010i_v1.02_NT2025.002_v1.60_plus_NT2025.002_v1.61_rules_and_NT2026.011_v1.00",
+      "officialPage": "https://www.nfe.fazenda.gov.br/PORTAL/listaConteudo.aspx?tipoConteudo=BMPFMBoln3w=",
+      "downloadUrl": null,
+      "downloadRequiredFromOfficialPortal": true,
+      "notes": "The active XML schema package is PL 010i v1.02. NT 2025.002 v1.61 was separately published 2026-12-09 and changes validation rules; do not infer that a new XSD package exists for v1.61."
+    },
+    {
+      "system": "NFSE_NACIONAL",
+      "version": "SNNFSE_v1.01_NT004_NT007_2026-02-09",
+      "officialPage": "https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/",
+      "downloadUrl": "https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/esquemas-xsd-v1.01-20260209.zip/@@download/file",
+      "notes": "Production v1.01 endpoint remains active in parallel with v1.02; use this XSD pack when connector apiVersion is 1.01."
+    },
+    {
+      "system": "NFSE_NACIONAL",
+      "version": "SNNFSE_v1.02_NT009_2026-12-08",
+      "officialPage": "https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/",
+      "downloadUrl": "https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/esquemas-xsd-v1.02-20261208.zip",
+      "notes": "Production v1.01 and v1.02 endpoints coexist. Use connector.apiVersion and the matching XSD package; v1.02 is the current NT009 layout."
+    },
+    {
+      "system": "ESOCIAL",
+      "version": "S1.3_NT08_2026_production_2026-12-14",
+      "officialPage": "https://www.gov.br/esocial/pt-br/documentacao-tecnica",
+      "downloadUrl": "https://www.gov.br/esocial/pt-br/documentacao-tecnica/manuais/2026-12-14_esquemas_xsd_v_s_01_03_00-2.zip",
+      "notes": "Latest package listed on the official technical documentation page as of 2026-12-15, dated 2026-12-14."
+    },
+    {
+      "system": "CTE",
+      "version": "CTE_4.00_NT2026.004_2026.005",
+      "officialPage": "https://www.cte.fazenda.gov.br/portal/listaConteudo.aspx?tipoConteudo=0xlG1bdBass=",
+      "downloadUrl": null,
+      "downloadRequiredFromOfficialPortal": true,
+      "notes": "Official CT-e portal lists NT 2026.004 v1.01 and NT 2026.005 RTC SN v1.00 in November 2026; download the applicable schema ZIP from the portal and supply ORBE_CTE_XSD_ZIP."
+    },
+    {
+      "system": "NFSE_ABRASF",
+      "version": "ABRASF_PROVIDER_SPECIFIC",
+      "officialPage": "https://www.abrasf.org.br/",
+      "downloadUrl": null,
+      "downloadRequiredFromProvider": true,
+      "notes": "ABRASF has version/provider-specific schema packages; install the exact package supplied by the municipality or provider. Do not assume one universal municipal schema."
+    }
+  ],
+  "pva": {
+    "EFD_ICMS_IPI": {
+      "version": "6.2.1",
+      "updated": "2026-12-11",
+      "officialPage": "https://www.gov.br/receitafederal/pt-br/centrais-de-conteudo/download/sped/efdi/efd/",
+      "guideVersion": "3.2.5"
+    },
+    "EFD_CONTRIBUICOES": {
+      "version": "6.2.0",
+      "updated": "2026-08-27",
+      "officialPage": "https://www.gov.br/receitafederal/pt-br/centrais-de-conteudo/download/sped/efdc"
+    },
+    "ECD": {
+      "version": "10.4.1",
+      "validFor": "calendar year 2025 and prior years; use the version announced by RFB for later calendar years when released",
+      "officialPage": "https://www.gov.br/receitafederal/pt-br/centrais-de-conteudo/download/sped/ecd/ecd/"
+    },
+    "ECF": {
+      "version": "12.2.9",
+      "updated": "2026-12-14",
+      "officialPage": "https://www.gov.br/receitafederal/pt-br/centrais-de-conteudo/download/sped/ecf",
+      "validFor": "calendar year 2025, special situations 2026 and prior years"
+    }
+  }
+}

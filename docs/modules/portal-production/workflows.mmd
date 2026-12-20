@@ -1,0 +1,20 @@
+flowchart TD
+  A[Parceiro escolhe CNPJ, serviço e competência] --> B[Upload de documentos]
+  B --> C[Validar MIME, tamanho, hash e tenant]
+  C --> D[Validar contrato ativo, cobertura e serviço]
+  D --> E[Gerar protocolo idempotente]
+  E --> F[Criar tarefa, checklist, SLA e histórico]
+  F --> G[Triagem]
+  G --> H{Falta documento?}
+  H -- Sim --> I[Pendente do parceiro + notificação]
+  I --> G
+  H -- Não --> J[Produção e atribuição]
+  J --> K[Checklist e dependências]
+  K --> L[Revisão]
+  L --> M{Aprovado?}
+  M -- Não --> N[Correção]
+  N --> J
+  M -- Sim --> O[Preparar pacote de entrega]
+  O --> P[Entregar e notificar]
+  P --> Q[Parceiro confirma recebimento]
+  Q --> R[Concluir tarefa e arquivar evidências]

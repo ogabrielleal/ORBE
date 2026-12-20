@@ -1,0 +1,21 @@
+erDiagram
+    TENANTS ||--o{ TENANT_MEMBERSHIPS : has
+    USERS ||--o{ TENANT_MEMBERSHIPS : belongs
+    TENANTS ||--o{ CLIENT_ACCOUNTS : owns
+    CLIENT_ACCOUNTS ||--o{ ESTABLISHMENTS : contains
+    TENANTS ||--o{ CONTRACTS : signs
+    CONTRACTS ||--o{ CONTRACT_SERVICES : includes
+    PROCESS_DEFINITIONS ||--o{ PROCESS_VERSIONS : versions
+    PROCESS_VERSIONS ||--o{ WORK_ITEMS : instantiates
+    ESTABLISHMENTS ||--o{ WORK_ITEMS : receives
+    CONTRACTS ||--o{ WORK_ITEMS : governs
+    WORK_ITEMS ||--o{ TASK_ASSIGNMENTS : assigned
+    USERS ||--o{ TASK_ASSIGNMENTS : performs
+    WORK_ITEMS ||--o{ STATUS_HISTORY : changes
+    WORK_ITEMS ||--o{ WORK_ITEM_DOCUMENTS : attaches
+    DOCUMENTS ||--o{ WORK_ITEM_DOCUMENTS : linked
+    ESTABLISHMENTS ||--o{ OBLIGATIONS : has
+    WORK_ITEMS ||--o{ OBLIGATIONS : fulfills
+    TENANTS ||--o{ INTEGRATION_CONNECTIONS : configures
+    INTEGRATION_CONNECTIONS ||--o{ INTEGRATION_RUNS : executes
+    CONTRACTS ||--o{ INVOICES : billed

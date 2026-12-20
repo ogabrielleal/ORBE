@@ -1,0 +1,393 @@
+openapi: 3.1.0
+info:
+  title: ORBE ERP Management API
+  version: 0.6.0
+  description: Atendimento, qualidade e gestão empresarial. Rotas /platform exigem administrador da plataforma e não aceitam autorização por tenant.
+servers:
+  - url: http://localhost:3001/api/v1
+security:
+  - bearerAuth: []
+paths:
+  /tenants/current/support/tickets:
+    get:
+      summary: Listar chamados do tenant ativo
+      parameters:
+        - in: query
+          name: status
+          schema: { type: string }
+        - in: query
+          name: priority
+          schema: { type: string, enum: [low, normal, high, critical] }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 200 }
+      responses:
+        '200': { description: Lista de chamados }
+        '403': { description: Permissão ausente }
+    post:
+      summary: Abrir chamado
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [subject, description, category]
+              properties:
+                subject: { type: string, minLength: 3, maxLength: 180 }
+                description: { type: string, maxLength: 10000 }
+                category: { type: string, enum: [operational, fiscal, accounting, payroll, billing, technical, complaint, other] }
+                priority: { type: string, enum: [low, normal, high, critical] }
+                establishmentId: { type: string, format: uuid }
+                workItemId: { type: string, format: uuid }
+                responseMinutes: { type: integer, minimum: 15, maximum: 10080 }
+                resolutionMinutes: { type: integer, minimum: 60, maximum: 43200 }
+      responses:
+        '201': { description: Chamado criado }
+  /tenants/current/support/tickets/{id}:
+    get:
+      summary: Consultar chamado e mensagens visíveis
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses: { '200': { description: Chamado }, '404': { description: Não encontrado } }
+    patch:
+      summary: Atualizar status, prioridade ou responsável
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, enum: [open, triage, in_progress, waiting_partner, waiting_internal, resolved, closed, cancelled] }
+                priority: { type: string, enum: [low, normal, high, critical] }
+                assignedUserId: { type: string, format: uuid }
+      responses: { '200': { description: Chamado atualizado } }
+  /tenants/current/support/tickets/{id}/messages:
+    post:
+      summary: Adicionar mensagem ao chamado
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, maxLength: 10000 }
+                visibility: { type: string, enum: [partner, internal] }
+      responses: { '201': { description: Mensagem registrada } }
+  /tenants/current/support/health:
+    get:
+      summary: Consultar último indicador de saúde do parceiro
+      responses: { '200': { description: Indicador ou null } }
+  /tenants/current/support/health/recalculate:
+    post:
+      summary: Recalcular indicador determinístico de saúde
+      responses: { '200': { description: Indicador recalculado } }
+  /tenants/current/support/tickets/{id}/surveys:
+    post:
+      summary: Criar pesquisa de satisfação para chamado resolvido
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses: { '201': { description: Pesquisa criada; token exibido uma única vez } }
+  /tenants/current/support/surveys/{id}/answer:
+    post:
+      summary: Responder pesquisa autenticada
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [score]
+              properties:
+                score: { type: integer, minimum: 1, maximum: 5 }
+                comment: { type: string, maxLength: 3000 }
+      responses: { '200': { description: Pesquisa respondida } }
+  /tenants/current/quality/reviews:
+    get:
+      summary: Listar revisões técnicas
+      responses: { '200': { description: Revisões } }
+    post:
+      summary: Abrir revisão para tarefa em status in_review
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [workItemId, reviewerUserId]
+              properties:
+                workItemId: { type: string, format: uuid }
+                reviewerUserId: { type: string, format: uuid }
+                reviewType: { type: string, enum: [technical, sample, compliance, post_delivery] }
+                checklist: { type: array, items: { type: object } }
+                notes: { type: string }
+      responses: { '201': { description: Revisão criada } }
+  /tenants/current/quality/reviews/{id}/decision:
+    post:
+      summary: Aprovar, ressalvar ou reprovar revisão com segregação de funções
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approved, approved_with_reservation, rejected] }
+                score: { type: number, minimum: 0, maximum: 100 }
+                findings: { type: array, items: { type: object } }
+                notes: { type: string }
+      responses: { '200': { description: Decisão registrada } }
+  /tenants/current/quality/nonconformities:
+    get:
+      summary: Listar não conformidades
+      responses: { '200': { description: Lista } }
+    post:
+      summary: Registrar não conformidade
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [severity, origin, title, description]
+              properties:
+                workItemId: { type: string, format: uuid }
+                reviewId: { type: string, format: uuid }
+                severity: { type: string, enum: [critical, high, medium, low] }
+                origin: { type: string, enum: [partner_data, master_data, legal_rule, execution, system, integration, review, other] }
+                title: { type: string }
+                description: { type: string }
+                impact: { type: string }
+                ownerUserId: { type: string, format: uuid }
+                dueAt: { type: string, format: date-time }
+      responses: { '201': { description: Não conformidade criada } }
+  /tenants/current/quality/nonconformities/{id}:
+    patch:
+      summary: Atualizar status da não conformidade
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [open, contained, investigating, action_planned, verifying, closed, accepted_risk] }
+      responses: { '200': { description: Status atualizado } }
+  /tenants/current/quality/actions:
+    get: { summary: Listar ações corretivas, responses: { '200': { description: Lista } } }
+    post:
+      summary: Criar ação corretiva/preventiva
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nonconformityId, actionType, description]
+              properties:
+                nonconformityId: { type: string, format: uuid }
+                actionType: { type: string, enum: [containment, correction, corrective, preventive] }
+                description: { type: string }
+                ownerUserId: { type: string, format: uuid }
+                dueAt: { type: string, format: date-time }
+      responses: { '201': { description: Ação criada } }
+  /tenants/current/quality/actions/{id}/decision:
+    post:
+      summary: Atualizar execução ou verificar eficácia da ação
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [in_progress, completed, verified, cancelled] }
+                effectivenessResult: { type: string }
+      responses: { '200': { description: Ação atualizada } }
+  /tenants/current/quality/risks:
+    get: { summary: Listar riscos, responses: { '200': { description: Matriz de riscos } } }
+    post:
+      summary: Registrar risco com score determinístico
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, description, category, probability, impact]
+              properties:
+                title: { type: string }
+                description: { type: string }
+                category: { type: string }
+                probability: { type: integer, minimum: 1, maximum: 5 }
+                impact: { type: integer, minimum: 1, maximum: 5 }
+                response: { type: string, enum: [avoid, mitigate, transfer, accept] }
+                mitigationPlan: { type: string }
+                reviewDate: { type: string, format: date }
+      responses: { '201': { description: Risco criado } }
+  /tenants/current/quality/risks/{id}:
+    patch:
+      summary: Atualizar risco
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses: { '200': { description: Risco atualizado } }
+  /platform/company-finance/dashboard:
+    get: { summary: Dashboard financeiro interno ORBE, responses: { '200': { description: Indicadores } } }
+  /platform/company-finance/entries:
+    get: { summary: Listar lançamentos internos, responses: { '200': { description: Lançamentos } } }
+    post:
+      summary: Criar lançamento em centavos inteiros
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, description, amountCents, competence]
+              properties:
+                type: { type: string, enum: [income, expense, transfer, adjustment] }
+                description: { type: string }
+                amountCents: { type: integer, minimum: 1 }
+                competence: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }
+                dueDate: { type: string, format: date }
+                counterparty: { type: string }
+                costCenterId: { type: string, format: uuid }
+                accountId: { type: string, format: uuid }
+      responses: { '201': { description: Lançamento em rascunho } }
+  /platform/company-finance/entries/{id}/approve:
+    post: { summary: Aprovar lançamento por ator diferente do autor, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Aprovado } } }
+  /platform/company-finance/entries/{id}/settle:
+    post: { summary: Baixar lançamento aprovado, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Baixa registrada } } }
+  /platform/company-finance/bank-transactions/import:
+    post: { summary: Importar lote normalizado de transações bancárias, responses: { '200': { description: Resultado idempotente de importação } } }
+  /platform/company-finance/bank-transactions/{id}/reconcile:
+    post: { summary: Conciliar transação com lançamento compatível, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Conciliação registrada } } }
+  /platform/hr/dashboard:
+    get: { summary: Indicadores do RH interno, responses: { '200': { description: Indicadores } } }
+  /platform/hr/employees:
+    get: { summary: Listar colaboradores ORBE, responses: { '200': { description: Colaboradores } } }
+    post: { summary: Cadastrar colaborador ORBE, responses: { '201': { description: Colaborador criado } } }
+  /platform/hr/employees/{id}/terminate:
+    post: { summary: Desligar colaborador, criar evento de revogação e chamado de offboarding, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Offboarding iniciado } } }
+  /platform/hr/positions:
+    get: { summary: Listar cargos, responses: { '200': { description: Cargos } } }
+    post: { summary: Criar cargo, responses: { '201': { description: Cargo criado } } }
+  /platform/hr/requisitions:
+    get: { summary: Listar requisições de vagas, responses: { '200': { description: Requisições } } }
+    post: { summary: Criar requisição de vaga, responses: { '201': { description: Requisição criada } } }
+  /platform/hr/training:
+    get: { summary: Listar treinamentos, responses: { '200': { description: Treinamentos } } }
+    post: { summary: Atribuir treinamento, responses: { '201': { description: Treinamento atribuído } } }
+  /platform/hr/performance-reviews:
+    get: { summary: Listar avaliações, responses: { '200': { description: Avaliações } } }
+    post: { summary: Criar avaliação, responses: { '201': { description: Avaliação criada } } }
+  /platform/itsm/dashboard:
+    get: { summary: Indicadores de TI e ativos, responses: { '200': { description: Indicadores } } }
+  /platform/itsm/tickets:
+    get: { summary: Listar chamados de TI, responses: { '200': { description: Chamados } } }
+    post: { summary: Abrir chamado de TI, responses: { '201': { description: Chamado criado } } }
+  /platform/itsm/assets:
+    get: { summary: Listar ativos, responses: { '200': { description: Ativos } } }
+    post: { summary: Cadastrar ativo, responses: { '201': { description: Ativo criado } } }
+  /platform/itsm/licenses:
+    get: { summary: Listar licenças, responses: { '200': { description: Licenças } } }
+    post: { summary: Cadastrar licença, responses: { '201': { description: Licença criada } } }
+  /platform/itsm/changes:
+    get: { summary: Listar mudanças, responses: { '200': { description: Mudanças } } }
+    post: { summary: Solicitar mudança com plano de rollback, responses: { '201': { description: Mudança criada } } }
+  /platform/itsm/backups:
+    get: { summary: Consultar evidências de backup, responses: { '200': { description: Histórico } } }
+    post: { summary: Registrar resultado de backup externo, responses: { '201': { description: Evidência registrada } } }
+  /platform/itsm/automations/run:
+    post: { summary: Executar automações determinísticas de gestão, responses: { '200': { description: Contadores de execução } } }
+  /platform/company-finance/cost-centers:
+    get: { summary: Listar centros de custo, responses: { '200': { description: Centros de custo } } }
+    post: { summary: Criar centro de custo, responses: { '201': { description: Centro criado } } }
+  /platform/company-finance/accounts:
+    get: { summary: Listar contas financeiras internas, responses: { '200': { description: Contas } } }
+  /platform/company-finance/budgets:
+    get: { summary: Listar orçamentos, responses: { '200': { description: Orçamentos } } }
+    post: { summary: Criar orçamento em rascunho, responses: { '201': { description: Orçamento criado } } }
+  /platform/company-finance/budgets/{id}/approve:
+    post: { summary: Aprovar orçamento por ator diferente do autor, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Orçamento aprovado } } }
+  /platform/company-finance/periods/{competence}/close:
+    post:
+      summary: Fechar competência após conferência de pendências
+      parameters:
+        - name: competence
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }
+      responses: { '200': { description: Período fechado } }
+  /platform/company-finance/periods/{competence}/reopen:
+    post:
+      summary: Reabrir competência com justificativa
+      parameters:
+        - name: competence
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }
+      responses: { '200': { description: Período reaberto } }
+  /platform/company-finance/bank-transactions:
+    get: { summary: Listar transações bancárias importadas, responses: { '200': { description: Transações } } }
+  /platform/company-finance/cashflow:
+    get: { summary: Consultar fluxo de caixa projetado, responses: { '200': { description: Fluxo agrupado por competência e status } } }
+  /platform/hr/employees/{id}/activate:
+    post: { summary: Ativar colaborador em pré-admissão, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Colaborador ativado } } }
+  /platform/hr/employees/{id}/status:
+    post: { summary: Registrar afastamento ou retorno, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Situação atualizada } } }
+  /platform/hr/requisitions/{id}/decision:
+    post: { summary: Aprovar ou cancelar requisição com segregação, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Decisão registrada } } }
+  /platform/hr/training/{id}/complete:
+    post: { summary: Registrar conclusão de treinamento, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Treinamento concluído } } }
+  /platform/hr/performance-reviews/{id}/acknowledge:
+    post: { summary: Registrar ciência de avaliação, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Ciência registrada } } }
+  /platform/itsm/tickets/{id}:
+    patch: { summary: Atualizar chamado de TI, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Chamado atualizado } } }
+  /platform/itsm/tickets/{id}/comments:
+    get: { summary: Listar comentários internos, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Comentários } } }
+    post: { summary: Adicionar comentário interno, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '201': { description: Comentário registrado } } }
+  /platform/itsm/assets/{id}/assign:
+    post: { summary: Atribuir ativo a colaborador, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Ativo atribuído } } }
+  /platform/itsm/assets/{id}/return:
+    post: { summary: Registrar devolução de ativo, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Ativo devolvido } } }
+  /platform/itsm/licenses/{id}/assign:
+    post: { summary: Atribuir assento de licença com controle de capacidade, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '201': { description: Assento atribuído } } }
+  /platform/itsm/license-assignments/{id}/revoke:
+    post: { summary: Revogar assento de licença, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Assento revogado } } }
+  /platform/itsm/changes/{id}/decision:
+    post: { summary: Aprovar ou rejeitar mudança por ator diferente do solicitante, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Decisão registrada } } }
+  /platform/itsm/changes/{id}/implemented:
+    post: { summary: Registrar implementação de mudança aprovada, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Mudança implementada } } }
+  /tenants/current/support/dashboard:
+    get: { summary: Indicadores de Partner Success e SLA, responses: { '200': { description: Indicadores } } }
+  /tenants/current/quality/dashboard:
+    get: { summary: Indicadores de qualidade e riscos, responses: { '200': { description: Indicadores } } }
+  /platform/company-finance/dre:
+    get: { summary: DRE gerencial por competência e centro de custo, responses: { '200': { description: DRE gerencial em base de caixa } } }
+  /platform/company-finance/budget-variance:
+    get: { summary: Comparativo de orçamento aprovado e realizado, responses: { '200': { description: Variações orçamentárias } } }
+  /platform/company-finance/entries/{id}/cancel:
+    post: { summary: Cancelar lançamento ainda não baixado, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Lançamento cancelado } } }
+  /platform/itsm/assets/{id}/status:
+    post: { summary: Enviar ativo para manutenção, aposentadoria ou perda, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Situação do ativo atualizada } } }
+  /platform/itsm/changes/{id}/schedule:
+    post: { summary: Agendar mudança aprovada, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Mudança agendada } } }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
