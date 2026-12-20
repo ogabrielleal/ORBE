@@ -42,6 +42,8 @@ export function withDefaults(key:ActionKey,office?:Office) {
 
 export function OfficeDefaults({tenant,busy,onSelect}:{tenant:string;busy:boolean;onSelect:(o?:Office)=>void}){
   const auth=useAuth();
+  const [panelOpen,setPanelOpen]=useState(false);
+  useEffect(()=>{setPanelOpen(new URLSearchParams(window.location.search).get('defaults')==='open');},[]);
   const [data,setData]=useState<Data>();
   const [active,setActive]=useState<Office>();
   const [draft,setDraft]=useState<Prefs>({});
@@ -87,7 +89,7 @@ export function OfficeDefaults({tenant,busy,onSelect}:{tenant:string;busy:boolea
     return <label className="engine-label">{label}<input maxLength={80} value={draft[name]??''}
       onChange={e=>setDraft({...draft,[name]:e.target.value})}/></label>;
   }
-  return <details className="engine-card">
+  return <details className="engine-card" open={panelOpen} onToggle={e=>setPanelOpen(e.currentTarget.open)}>
     <summary style={{cursor:'pointer',fontWeight:700}}>Configurações de cálculo · {active?.name??'Selecionar empresa'}</summary>
     <p>Escolher outra empresa ou salvar redefine o formulário atual. Alterar um lançamento não muda o padrão.</p>
     <fieldset disabled={saving||busy} style={{border:0,padding:0,minWidth:0}}>

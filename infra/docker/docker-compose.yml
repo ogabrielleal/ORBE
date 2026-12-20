@@ -79,6 +79,7 @@ services:
       - "127.0.0.1:8080:8080"
     volumes:
       - ../keycloak/realm-orbe.json:/opt/keycloak/data/import/realm-orbe.json:ro
+      - ../keycloak/themes/orbe:/opt/keycloak/themes/orbe:ro
     depends_on:
       postgres:
         condition: service_healthy

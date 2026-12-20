@@ -1,6 +1,6 @@
 # Inventário funcional do ORBE 0.20.0
 
-O frontend tem **12 rotas de aplicação**. Os 24 cartões da tela inicial abrem essas rotas e suas abas. Esta revisão cobre o que o código da interface oferece e quais etapas ainda precisam de integração ou de evidência de funcionamento. Abrir a página comprova o acesso à tela. Para aprovar o processo completo, é preciso conferir o resultado persistido, as permissões e as falhas esperadas.
+O frontend tem **12 rotas de aplicação**. A tela inicial destaca Fiscal, Contábil e Pessoal. O catálogo completo fica em Todos os módulos. A busca também encontra os 78 processos. Esta revisão cobre o que o código da interface oferece e quais etapas ainda precisam de integração ou de evidência de funcionamento. Abrir a página comprova o acesso à tela. Para aprovar o processo completo, é preciso conferir o resultado persistido, as permissões e as falhas esperadas.
 
 ## Mapa das telas
 
@@ -8,7 +8,7 @@ Os caminhos entre crases são relativos ao endereço do frontend. Cada página e
 
 | Rota | O que o usuário pode fazer pela tela | Lacuna ou teste de aceite restante |
 |---|---|---|
-| `/` | Entrar, sair, buscar módulos, filtrar por área e abrir as telas pelo menu ou pelos cartões. | Os indicadores descrevem o catálogo. Faltam indicadores operacionais dinâmicos e visibilidade dos atalhos conforme o perfil e o plano. |
+| `/` | Entrar, sair, pesquisar serviços, consultar o catálogo e acessar os três departamentos principais. Os atalhos abrem a carteira, as tarefas, o portal do parceiro e os padrões de cálculo. | Conferir visibilidade dos atalhos conforme perfil e plano. |
 | `/admin/foundation` | Gerir parceiros, usuários e permissões, registrar oportunidades, propostas, contratos, implantação, carteira, perfis departamentais e configuração visual. | Há operações com IDs técnicos e campos JSON digitados à mão. Falta um fluxo web de aceite do convite. Testar a entrega do convite, a conversão de uma oportunidade até a ativação do contrato e a revisão da implantação. |
 | `/portal` | Escolher escritório e CNPJ, registrar solicitação com anexos, consultar protocolos e notificações, ver os identificadores e baixar os documentos de entregas autorizadas e confirmar recebimento. | Testar o download com usuário autorizado e com acesso revogado. Verificar o destino dos anexos quando o cadastro da solicitação falha depois do envio. |
 | `/operations` | Consultar fila e detalhes da tarefa, mudar estado, editar checklist, comentar, enviar arquivos, consultar identificadores do GED, baixar documentos ativos e publicar entrega de tarefa aprovada. | A interface ainda não oferece todas as rotinas da API de atribuições, dependências e aprovações. Testar envio, revisão e entrega com usuários diferentes. |
@@ -36,7 +36,7 @@ O catálogo em [department-actions.ts](../apps/web/lib/department-actions.ts) co
 
 ## Evidência e prioridades
 
-O comando `node --test apps/web/test/*.test.mjs` executa nove testes locais. Eles comparam o catálogo com o controlador, verificam parâmetros e corpos das requisições, conferem as duas referências da revisão societária e a evidência específica de cada estado da obrigação fiscal, validam a leitura de JSON para regras e eventos e simulam uma resposta sem assinatura ativa. Também conferem a montagem da aprovação contábil e a integridade dos bytes, o contexto do escritório e a recusa de acesso no download com resposta simulada da API. Esses testes não transmitem documentos e não acessam o banco.
+O comando `node --test apps/web/test/*.test.mjs` executa dez testes locais. Eles comparam o catálogo com o controlador, verificam parâmetros e corpos das requisições, conferem as duas referências da revisão societária e a evidência específica de cada estado da obrigação fiscal, validam a leitura de JSON para regras e eventos e simulam uma resposta sem assinatura ativa. Também conferem a montagem da aprovação contábil e a integridade dos bytes, o contexto do escritório e a recusa de acesso no download com resposta simulada da API. Esses testes não transmitem documentos e não acessam o banco.
 
 Antes de trabalhar com dados reais, priorizar os seguintes cenários.
 

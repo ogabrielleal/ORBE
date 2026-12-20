@@ -1,7 +1,9 @@
 'use client';
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import styles from './home.module.css';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from './providers';
+import { actions } from '../lib/department-actions';
 const navigation = [
   ['/admin/foundation','Fundação e Administração'],
   ['/portal','Portal do parceiro'],
@@ -15,12 +17,6 @@ const navigation = [
   ['/billing','Faturamento'],
   ['/saas','Gestão SaaS · Admin']
 ] as const;
-
-function Menu() {
-  return <nav aria-label="Módulos">{navigation.map(([href, label]) =>
-    <Link className="nav-item" key={href} href={href}>{label}</Link>
-  )}</nav>;
-}
 
 const items = [
 {slug:'platform',href:'/admin/foundation?view=Parceiros',title:'Plataforma e parceiros',group:'Fundação',desc:'Tenants, configurações e suporte.'},
@@ -47,4 +43,116 @@ const items = [
 {slug:'notifications',href:'/technology?view=notifications',title:'Notificações',group:'Operações',desc:'Alertas e comunicação.'},
 {slug:'bpo-finance',href:'/expansion?view=bpo',title:'BPO Financeiro',group:'Expansão',desc:'Pagamentos, recebimentos e caixa.'},
 {slug:'special-services',href:'/expansion?view=projects',title:'Serviços especializados',group:'Expansão',desc:'IRPF, consultoria e projetos.'}];
-export default function Home(){ const [q,setQ]=useState(''); const [group,setGroup]=useState('Todos'); const auth=useAuth(); const filtered=useMemo(()=>items.filter(x=>(group==='Todos'||x.group===group)&&(`${x.title} ${x.desc}`.toLowerCase().includes(q.toLowerCase()))),[q,group]); return <main className="shell"><aside className="sidebar"><div className="brand">ORBE<span>ERP</span></div><div className="side-label">WORKSPACE</div><Menu/><div className="side-bottom">BUSINESS OPERATIONS</div></aside><section className="content"><header className="topbar"><div><div className="eyebrow">PLATAFORMA DE OPERAÇÕES</div><h1>Visão geral</h1></div><button className="user-chip" onClick={()=>auth.authenticated?void auth.logout():void auth.login()}>{auth.status === 'authenticated' ? 'Sair' : auth.status === 'initializing' ? 'Conectando...' : 'Entrar'}</button></header><details className="mobile-menu"><summary>Acessar módulos</summary><Menu/></details><section className="hero"><div><div className="eyebrow light">ORBE BUSINESS OPERATIONS</div><h2>Controle integrado.<br/>Operação inteligente.</h2><p>Centralize parceiros, equipes, processos e entregas em um só lugar.</p></div><div className="hero-mark">O</div></section><section className="stats"><div className="stat"><span>MÓDULOS</span><strong>{items.length}</strong><small>Catálogo funcional</small></div><div className="stat"><span>DEPARTAMENTOS</span><strong>04</strong><small>Fiscal · Contábil · DP · Societário</small></div><div className="stat"><span>ARQUITETURA</span><strong>HYBRID</strong><small>SaaS + dedicado</small></div></section><section className="module-head"><div><div className="eyebrow">CENTRAL DE APLICAÇÕES</div><h2>Módulos do ORBE ERP</h2></div><input aria-label="Pesquisar módulo" placeholder="Buscar módulo..." value={q} onChange={e=>setQ(e.target.value)}/></section><div className="filters">{['Todos','Fundação','Comercial','Operações','Produção','Gestão','Tecnologia','Inteligência','Expansão'].map(x=><button className={group===x?'active':''} key={x} onClick={()=>setGroup(x)}>{x}</button>)}</div><div className="module-grid">{filtered.map(m=>{const card=<><div className="module-icon">{String(items.indexOf(m)+1).padStart(2,'0')}</div><div className="module-group">{m.group}</div><h3>{m.title}</h3><p>{m.desc}</p><span className="module-open">Acessar módulo ↗</span></>;return <Link className="module-card module-card-link" href={m.href} key={m.slug}>{card}</Link>;})}{!filtered.length && <p role="status">Nenhum módulo encontrado.</p>}</div><footer>ORBE ERP · 0.20.0 · Produção contábil e gestão SaaS</footer></section></main> }
+const paths = {
+  note:'M6 3h8l5 5v13H5V3h1m8 0v6h5M9 13h6M9 17h4',
+  book:'M12 6c-3-2-6-2-10-1v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1Zm0 0v14',
+  people:'M16 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m11-13a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm4-3.6a4 4 0 0 1 0 7.2m1 3.5a4 4 0 0 1 4 4V20',
+  folder:'M2 7a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v10H2V7Zm0 4h20',
+  grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  office:'M4 21V3h11v18M15 10h5v11M2 21h20M8 7h3m-3 4h3m-3 4h3',
+  arrow:'M4 12h16m-6-6 6 6-6 6',
+  open:'M5 19 19 5M6 5h13v13',
+  search:'M17.5 10.5a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM16 16l5 5',
+  close:'M6 6l12 12M18 6 6 18',
+  exit:'M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5',
+  check:'m4 6 2 2 4-4m3 3h7M4 16l2 2 4-4m3 3h7',
+  settings:'M4 7h4m5 0h7M4 17h7m5 0h4M13 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm3 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z'
+};
+function Icon({name,size=19}:{name:keyof typeof paths;size?:number}){
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>;
+}
+const mainAreas=[
+  {slug:'fiscal',name:'Fiscal',icon:'note',detail:'Notas fiscais, impostos e obrigações'},
+  {slug:'accounting',name:'Contábil',icon:'book',detail:'Lançamentos, conciliação e balanço'},
+  {slug:'payroll',name:'Pessoal',icon:'people',detail:'Folha, férias, 13º e rescisões'}
+] as const;
+const shortcuts=[
+  ['office','Carteira de clientes','/admin/foundation?view=Carteira'],
+  ['check','Tarefas e documentos','/operations'],
+  ['folder','Portal do parceiro','/portal'],
+  ['settings','Configurações de cálculo','/departments/operations?defaults=open']
+] as const;
+const catalog=[
+  ...items,
+  ...navigation.filter(([href])=>!items.some(item=>item.href===href)).map(([href,title])=>({slug:href,href,title,desc:'',group:'Áreas do sistema'})),
+  {slug:'defaults',href:shortcuts[3][2],title:shortcuts[3][1],group:'Produção',desc:'Pró-labore, contas e parâmetros por empresa.'}
+];
+const operations=Object.entries(actions).map(([key,action])=>({
+  slug:key,href:'/departments/operations?view='+key,title:action.label,group:'Operações',desc:''
+}));
+function normalize(value:string){return value.replaceAll('-', ' ').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR');}
+
+export default function Home(){
+  const auth=useAuth();
+  const [search,setSearch]=useState('');
+  const [expanded,setExpanded]=useState(false);
+  const query=normalize(search.trim());
+  const searchBox=useRef<HTMLInputElement>(null);
+  useEffect(()=>{
+    if(!auth.authenticated)return;
+    function keys(e:KeyboardEvent){
+      if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&document.activeElement!==searchBox.current){
+        e.preventDefault();searchBox.current?.focus();
+      }
+      if(e.key==='Escape'){setSearch('');setExpanded(false);searchBox.current?.blur();}
+    }
+    window.addEventListener('keydown',keys);
+    return ()=>window.removeEventListener('keydown',keys);
+  },[auth.authenticated]);
+  const logo=<img className={styles.logo} src="/orbe-logo.png" width="128" height="53" alt="ORBE"/>;
+  if(!auth.authenticated)return <main className={styles.entry}>
+    <section className={styles.signIn}>
+      {logo}
+      <h1>Sessão encerrada</h1>
+      <p>Entre novamente para acessar sua área de trabalho.</p>
+      <button onClick={()=>void auth.login()}>Entrar <Icon name="arrow"/></button>
+    </section>
+  </main>;
+  const results=catalog.filter(item=>normalize([item.title,item.desc,item.group,item.slug].join(' ')).includes(query));
+  if(query)results.push(...operations.filter(item=>normalize(item.title).includes(query)&&!results.some(x=>x.href===item.href)));
+  const showCatalog=expanded||Boolean(query);
+  return <main className={styles.home}>
+    <header className={styles.bar}><div className={styles.barInner}>
+      <Link aria-label="Início" href="/" onClick={()=>{setSearch('');setExpanded(false);}}>{logo}</Link>
+      <div className={styles.controls}>
+        <button aria-expanded={showCatalog} aria-controls="workspace" onClick={()=>{setSearch('');setExpanded(!showCatalog);}}>
+          <Icon name={showCatalog?'close':'grid'}/>{showCatalog?'Voltar ao início':'Todos os módulos'}
+        </button>
+        <button onClick={()=>void auth.logout()}><Icon name="exit"/>Sair</button>
+      </div>
+    </div></header>
+    <section id="workspace" className={styles.workspace}>
+      <div className={styles.heading}>
+        <h1>{query?'Resultados da busca':expanded?'Todos os módulos':'Área de trabalho'}</h1>
+        <div className={styles.search} role="search">
+          <Icon name="search" size={21}/>
+          <input ref={searchBox} aria-label="Pesquisar módulo" value={search} onChange={e=>setSearch(e.target.value)}
+            placeholder="Buscar módulo ou serviço" onKeyDown={e=>{if(e.key==='Enter'&&query&&results.length===1)document.getElementById('module-match')?.click();}}/>
+          {search?<button aria-label="Limpar busca" onClick={()=>{setSearch('');searchBox.current?.focus();}}><Icon name="close"/></button>:<kbd>/</kbd>}
+        </div>
+      </div>
+      {showCatalog?<div className={styles.directory}>
+        {!results.length&&<p role="status">Nenhum módulo encontrado. Tente outro termo.</p>}
+        {Array.from(new Set(results.map(x=>x.group))).map(group=><section key={group}>
+          <h2>{group}</h2>
+          <div className={styles.list}>{results.filter(item=>item.group===group).map(item=>
+            <Link key={item.slug} id={results.length===1?'module-match':undefined} href={item.href}>{item.title}<Icon name="arrow" size={17}/></Link>
+          )}</div>
+        </section>)}
+      </div>:<>
+        <nav className={styles.areas} aria-label="Departamentos principais">
+          {mainAreas.map(({slug,name,icon,detail})=>
+            <Link key={slug} href={items.find(item=>item.slug===slug)!.href}>
+              <div className={styles.upper}><span><Icon name={icon} size={25}/></span><Icon name="open" size={18}/></div>
+              <h2>{name}</h2><p>{detail}</p>
+            </Link>
+          )}
+        </nav>
+        <h2 className={styles.quickHeading}>Acessos rápidos</h2>
+        <nav aria-label="Acessos rápidos" className={styles.shortcuts}>
+          {shortcuts.map(([icon,label,href])=><Link key={href} href={href}><Icon name={icon}/>{label}</Link>)}
+        </nav>
+      </>}
+    </section>
+  </main>;
+}

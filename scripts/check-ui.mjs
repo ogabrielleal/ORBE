@@ -32,13 +32,27 @@ async function settle() {
 }
 try {
   await page.goto(origin);
-  await page.getByRole('button',{name:'Entrar',exact:true}).click();
   await page.waitForURL('http://localhost:8080/realms/orbe/**');
   await page.locator('#username').fill(process.env.ORBE_DEV_USER_EMAIL);
   await page.locator('#password').fill(process.env.ORBE_DEV_USER_PASSWORD);
   await page.locator('#kc-login').click();
   await page.getByRole('button',{name:'Sair',exact:true}).waitFor();
-  console.log('Login Keycloak OK');
+  const mainNav=page.getByRole('navigation',{name:'Departamentos principais'});
+  assert.equal(await mainNav.getByRole('link').count(),3);
+  await page.getByRole('button',{name:'Todos os módulos'}).click();
+  await page.getByRole('link',{name:'Societário e legalização'}).waitFor();
+  await page.getByLabel('Pesquisar módulo').fill('rescisao');
+  await page.getByRole('link',{name:'DP · Calcular férias, 13º ou rescisão'}).waitFor();
+  await page.keyboard.press('Escape');
+  await mainNav.waitFor();
+  await page.setViewportSize({width:375,height:812});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
+  await page.getByRole('link',{name:'Configurações de cálculo'}).click();
+  await page.locator('details.engine-card[open]').waitFor();
+  await page.setViewportSize({width:1440,height:960});
+  await page.goto(origin);
+  await page.getByRole('button',{name:'Sair',exact:true}).waitFor();
+  console.log('Login, início, catálogo, busca, versão móvel e configurações OK');
   for (const route of routes) {
     current = route;
     const before = requests.length;
