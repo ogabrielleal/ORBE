@@ -24,6 +24,7 @@ export function isPrivateAddress(address: string): boolean {
   if (family === 4) {
     const octets = address.split('.').map(Number);
     const [a, b] = octets;
+    if (a === undefined || b === undefined) return true;
     return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) ||
       (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
       (a === 100 && b >= 64 && b <= 127) || (a === 192 && b === 0) ||
@@ -35,7 +36,7 @@ export function isPrivateAddress(address: string): boolean {
       value.startsWith('fe8') || value.startsWith('fe9') || value.startsWith('fea') ||
       value.startsWith('feb') || value.startsWith('ff')) return true;
     const mapped = value.match(/::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    return mapped ? isPrivateAddress(mapped[1]) : false;
+    return mapped?.[1] ? isPrivateAddress(mapped[1]) : false;
   }
   return true;
 }

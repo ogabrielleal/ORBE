@@ -1,3 +1,4 @@
+import { requiredRow } from '../database/required-row.js';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Inject } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { TenantDatabaseService } from '../database/tenant-database.service.js';
@@ -18,7 +19,7 @@ export class OfficialIntegrationsService {
   }
   private async sourceDocument(id: string): Promise<{ storageKey: string; fileName: string; mediaType: string; byteSize: number | string; sha256: string; status: string; bytes: Buffer }> {
     const result = await this.db.query(`SELECT id,storage_key AS "storageKey",file_name AS "fileName",media_type AS "mediaType",byte_size AS "byteSize",sha256,status FROM docs.documents WHERE tenant_id=$1 AND id=$2`, [this.tenant(), id]);
-    if (!result.rowCount || result.rows[0].status !== 'active') throw new NotFoundException('Source document not found, inactive or outside the current tenant.');
+    if (!result.rowCount || requiredRow(result).status !== 'active') throw new NotFoundException('Source document not found, inactive or outside the current tenant.');
     const row = result.rows[0] as { storageKey: string; fileName: string; mediaType: string; byteSize: number | string; sha256: string; status: string };
     const bytes = await this.storage.get(row.storageKey);
     if (bytes.length !== Number(row.byteSize)) throw new ConflictException('Stored document size does not match its GED metadata.');
@@ -35,7 +36,7 @@ export class OfficialIntegrationsService {
     let parsed: ParsedFiscalXml;
     try { parsed = parseFiscalXml(decodeDocumentBytes(document.bytes, document.mediaType), input.expectedKind); }
     catch (error) { throw new BadRequestException(error instanceof Error ? error.message : 'Fiscal XML validation failed.'); }
-    const establishmentCnpj = normalizeCnpj(String(establishment.rows[0].cnpj));
+    const establishmentCnpj = normalizeCnpj(String(requiredRow(establishment).cnpj));
     if (parsed.issuerCnpj !== establishmentCnpj && parsed.recipientCnpj !== establishmentCnpj) throw new ConflictException('The establishment CNPJ is neither issuer nor recipient of this fiscal document.');
     const xmlText = decodeDocumentBytes(document.bytes, document.mediaType);
     const schemaSystem = parsed.kind === 'NFE' ? 'NFE' : parsed.kind === 'NFCE' ? 'NFCE' : parsed.kind === 'CTE' ? 'CTE' : parsed.kind === 'NFSE_NACIONAL' ? 'NFSE_NACIONAL' : 'NFSE_ABRASF';
@@ -46,8 +47,8 @@ export class OfficialIntegrationsService {
     if (closedPeriod.rowCount) throw new ConflictException('Fiscal competence is closed; reopen it through the controlled period workflow before importing new XML.');
     const importStatus = xsdReport.valid ? 'imported' : xsdReport.schemaInstalled ? 'rejected' : 'awaiting_schema';
     let inserted: { rows: Array<Record<string, any>> };
-    try { inserted = await this.db.query(`INSERT INTO government.fiscal_xml_imports(tenant_id,establishment_id,source_document_id,document_kind,access_key,document_number,series,issued_at,competence,issuer_cnpj,recipient_cnpj,gross_amount_cents,tax_amount_cents,tax_amount_basis,xml_hash,normalized_payload,status,xsd_status,schema_version,xsd_report,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17,$18,$19,$20::jsonb,$21) RETURNING id,document_kind AS "documentKind",access_key AS "accessKey",document_number AS "documentNumber",series,issued_at AS "issuedAt",competence,issuer_cnpj AS "issuerCnpj",recipient_cnpj AS "recipientCnpj",gross_amount_cents AS "grossAmountCents",tax_amount_cents AS "taxAmountCents",tax_amount_basis AS "taxAmountBasis",status,xsd_status AS "xsdStatus",schema_version AS "schemaVersion",created_at AS "createdAt"`, [this.tenant(), input.establishmentId, input.sourceDocumentId, parsed.kind, parsed.accessKey, parsed.documentNumber, parsed.series, parsed.issuedAt, parsed.competence, parsed.issuerCnpj, parsed.recipientCnpj, parsed.grossAmountCents, parsed.taxAmountCents, parsed.taxAmountBasis, parsed.xmlHash, JSON.stringify(parsed.normalized), importStatus, xsdReport.valid ? 'valid' : xsdReport.schemaInstalled ? 'invalid' : 'not_installed', xsdReport.schemaVersion, JSON.stringify(xsdReport), userId]); } catch (error) { if (error && typeof error === 'object' && 'code' in error && error.code === '23505') throw new ConflictException('This fiscal XML document or access key has already been imported.'); throw error; }
-    await this.audit('official.fiscal_xml.imported', 'fiscal_xml_import', inserted.rows[0].id, { documentKind: parsed.kind, competence: parsed.competence, xmlHash: parsed.xmlHash, xsdValid: xsdReport.valid, schemaVersion: xsdReport.schemaVersion });
+    try { inserted = await this.db.query(`INSERT INTO government.fiscal_xml_imports(tenant_id,establishment_id,source_document_id,document_kind,access_key,document_number,series,issued_at,competence,issuer_cnpj,recipient_cnpj,gross_amount_cents,tax_amount_cents,tax_amount_basis,xml_hash,normalized_payload,status,xsd_status,schema_version,xsd_report,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17,$18,$19,$20::jsonb,$21) RETURNING id,document_kind AS "documentKind",access_key AS "accessKey",document_number AS "documentNumber",series,issued_at AS "issuedAt",competence,issuer_cnpj AS "issuerCnpj",recipient_cnpj AS "recipientCnpj",gross_amount_cents AS "grossAmountCents",tax_amount_cents AS "taxAmountCents",tax_amount_basis AS "taxAmountBasis",status,xsd_status AS "xsdStatus",schema_version AS "schemaVersion",created_at AS "createdAt"`, [this.tenant(), input.establishmentId, input.sourceDocumentId, parsed.kind, parsed.accessKey, parsed.documentNumber, parsed.series, parsed.issuedAt.slice(0,10), parsed.competence, parsed.issuerCnpj, parsed.recipientCnpj, parsed.grossAmountCents, parsed.taxAmountCents, parsed.taxAmountBasis, parsed.xmlHash, JSON.stringify(parsed.normalized), importStatus, xsdReport.valid ? 'valid' : xsdReport.schemaInstalled ? 'invalid' : 'not_installed', xsdReport.schemaVersion, JSON.stringify(xsdReport), userId]); } catch (error) { if (error && typeof error === 'object' && 'code' in error && error.code === '23505') throw new ConflictException('This fiscal XML document or access key has already been imported.'); throw error; }
+    await this.audit('official.fiscal_xml.imported', 'fiscal_xml_import', requiredRow(inserted).id, { documentKind: parsed.kind, competence: parsed.competence, xmlHash: parsed.xmlHash, xsdValid: xsdReport.valid, schemaVersion: xsdReport.schemaVersion });
     return { ...inserted.rows[0], validation: { xmlWellFormed: true, sha256Verified: true, establishmentMatched: true, fiscalCalculationPerformed: false, officialAuthorizationVerified: false, xsdValidationPerformed: xsdReport.valid, xsdReport } };
   }
   async listFiscalXmlImports(input: { establishmentId?: string; competence?: string; limit?: number }) {
@@ -67,12 +68,12 @@ export class OfficialIntegrationsService {
     let report: SpedValidationResult;
     try { report = validateSpedText(input.kind, decodeDocumentBytes(document.bytes, document.mediaType)); }
     catch (error) { throw new BadRequestException(error instanceof Error ? error.message : 'SPED validation failed.'); }
-    const existing = await this.db.query(`SELECT id FROM government.submission_packages WHERE tenant_id=$1 AND source_document_id=$2 AND package_type=$3`, [this.tenant(), input.sourceDocumentId, input.kind]);
+    const existing = await this.db.query(`SELECT id FROM government.submission_packages WHERE tenant_id=$1 AND source_document_id=$2 AND package_type=$3 AND environment='PVA'`, [this.tenant(), input.sourceDocumentId, input.kind]);
     if (existing.rowCount) throw new ConflictException('This source document already has a submission package of this SPED type.');
     const status = report.validStructure ? 'prepared' : 'blocked';
     const packageRow = await this.db.query(`INSERT INTO government.submission_packages(tenant_id,establishment_id,source_document_id,system_code,package_type,environment,payload_format,content_hash,validation_report,status,external_system,created_by) VALUES($1,$2,$3,'SPED',$4,'PVA','TXT',$5,$6::jsonb,$7,$8,$9) RETURNING id,system_code AS "systemCode",package_type AS "packageType",environment,payload_format AS "payloadFormat",content_hash AS "contentHash",validation_report AS "validationReport",status,external_system AS "externalSystem",created_at AS "createdAt"`, [this.tenant(), input.establishmentId, input.sourceDocumentId, input.kind, report.contentHash, JSON.stringify(report), status, `PVA_${input.kind}`, userId]);
-    await this.db.query(`INSERT INTO government.submission_events(tenant_id,package_id,event_code,description,metadata,actor_user_id) VALUES($1,$2,'SPED_VALIDATED',$3,$4::jsonb,$5)`, [this.tenant(), packageRow.rows[0].id, report.validStructure ? 'SPED estruturalmente validado; handoff ao PVA obrigatório.' : 'SPED bloqueado por inconsistências estruturais.', JSON.stringify({ report }), userId]);
-    await this.audit('official.sped.validated', 'submission_package', packageRow.rows[0].id, { kind: input.kind, validStructure: report.validStructure, totalRecords: report.totalRecords });
+    await this.db.query(`INSERT INTO government.submission_events(tenant_id,package_id,event_code,description,metadata,actor_user_id) VALUES($1,$2,'SPED_VALIDATED',$3,$4::jsonb,$5)`, [this.tenant(), requiredRow(packageRow).id, report.validStructure ? 'SPED estruturalmente validado; handoff ao PVA obrigatório.' : 'SPED bloqueado por inconsistências estruturais.', JSON.stringify({ report }), userId]);
+    await this.audit('official.sped.validated', 'submission_package', requiredRow(packageRow).id, { kind: input.kind, validStructure: report.validStructure, totalRecords: report.totalRecords });
     return { ...packageRow.rows[0], report, officialTransmissionAvailable: false, nextStep: report.validStructure ? 'IMPORT_IN_OFFICIAL_PVA_AND_RUN_LAYOUT_VALIDATION' : 'CORRECT_SOURCE_FILE' };
   }
   async prepareEsocialEvent(userId: string, input: { establishmentId: string; sourceDocumentId: string; eventCode: EsocialEventCode; competence: string; environment: 'HOMOLOGATION' | 'PRODUCTION' }) {
@@ -91,14 +92,14 @@ export class OfficialIntegrationsService {
     const status = report.signaturePresent && (!xsdReport.valid || !signatureReport.verified) ? 'blocked' : !report.signaturePresent ? 'awaiting_signature' : 'prepared';
     const combinedReport = { ...report, xsdReport, signatureReport, xsdValid: xsdReport.valid, signatureVerified: signatureReport.verified };
     const packageRow = await this.db.query(`INSERT INTO government.submission_packages(tenant_id,establishment_id,source_document_id,system_code,package_type,environment,payload_format,content_hash,validation_report,status,external_system,created_by) VALUES($1,$2,$3,'ESOCIAL',$4,$5,'XML',$6,$7::jsonb,$8,$9,$10) RETURNING id,system_code AS "systemCode",package_type AS "packageType",environment,payload_format AS "payloadFormat",content_hash AS "contentHash",validation_report AS "validationReport",status,external_system AS "externalSystem",created_at AS "createdAt"`, [this.tenant(), input.establishmentId, input.sourceDocumentId, input.eventCode, input.environment, report.xmlHash, JSON.stringify(combinedReport), status, 'ESOCIAL_WEBSERVICE', userId]);
-    await this.db.query(`INSERT INTO government.submission_events(tenant_id,package_id,event_code,description,metadata,actor_user_id) VALUES($1,$2,'ESOCIAL_PREPARED',$3,$4::jsonb,$5)`, [this.tenant(), packageRow.rows[0].id, status === 'blocked' ? 'Evento bloqueado por falha de XSD oficial ou ausência de pacote XSD.' : signatureReport.verified ? 'Evento com XSD e XMLDSig verificados; aguarda conector e procuração válidos.' : 'Evento preparado, mas ainda requer assinatura XMLDSig válida.', JSON.stringify(combinedReport), userId]);
-    await this.audit('official.esocial.prepared', 'submission_package', packageRow.rows[0].id, { eventCode: input.eventCode, signaturePresent: report.signaturePresent, signatureVerified: signatureReport.verified, xsdValid: xsdReport.valid, environment: input.environment });
+    await this.db.query(`INSERT INTO government.submission_events(tenant_id,package_id,event_code,description,metadata,actor_user_id) VALUES($1,$2,'ESOCIAL_PREPARED',$3,$4::jsonb,$5)`, [this.tenant(), requiredRow(packageRow).id, status === 'blocked' ? 'Evento bloqueado por falha de XSD oficial ou ausência de pacote XSD.' : signatureReport.verified ? 'Evento com XSD e XMLDSig verificados; aguarda conector e procuração válidos.' : 'Evento preparado, mas ainda requer assinatura XMLDSig válida.', JSON.stringify(combinedReport), userId]);
+    await this.audit('official.esocial.prepared', 'submission_package', requiredRow(packageRow).id, { eventCode: input.eventCode, signaturePresent: report.signaturePresent, signatureVerified: signatureReport.verified, xsdValid: xsdReport.valid, environment: input.environment });
     return { ...packageRow.rows[0], report: combinedReport, officialTransmissionAvailable: false, nextStep: status === 'blocked' ? 'INSTALL_CORRECT_OFFICIAL_ESOCIAL_XSD_AND_REVALIDATE' : !signatureReport.verified ? 'SIGN_AND_VERIFY_WITH_ICP_BRASIL_CERTIFICATE' : 'CONFIGURE_ESOCIAL_CONNECTOR_AND_APPROVED_PROCURATION' };
   }
   async transmitNfseDps(userId: string, input: { establishmentId: string; sourceDocumentId: string; connectorId: string; grantorCnpj: string }) {
     const establishment=await this.db.query(`SELECT id,cnpj FROM core.establishments WHERE tenant_id=$1 AND id=$2 AND status='active'`,[this.tenant(),input.establishmentId]);
     if(!establishment.rowCount) throw new NotFoundException('Active establishment not found.');
-    if(normalizeCnpj(input.grantorCnpj)!==normalizeCnpj(establishment.rows[0].cnpj)) throw new ConflictException('Grantor CNPJ must match the establishment selected for this NFS-e DPS.');
+    if(normalizeCnpj(input.grantorCnpj)!==normalizeCnpj(requiredRow(establishment).cnpj)) throw new ConflictException('Grantor CNPJ must match the establishment selected for this NFS-e DPS.');
     const doc=await this.sourceDocument(input.sourceDocumentId);
     const xml=decodeDocumentBytes(doc.bytes,doc.mediaType);
     const response=await this.adapters.emitNationalNfse({connectorId:input.connectorId,grantorCnpj:input.grantorCnpj,xmlDps:xml,operation:'emit'});
@@ -106,15 +107,15 @@ export class OfficialIntegrationsService {
     const protocol=body.match(/<(?:[A-Za-z0-9_]+:)?protocolo(?:NFSe|DPS)?\b[^>]*>([^<]+)</i)?.[1] ?? body.match(/<(?:[A-Za-z0-9_]+:)?nNFSe\b[^>]*>([^<]+)</i)?.[1] ?? null;
     const status=protocol?'submitted_externally':'prepared';
     const packageRow=await this.db.query(`INSERT INTO government.submission_packages(tenant_id,establishment_id,source_document_id,system_code,package_type,environment,payload_format,content_hash,validation_report,status,external_system,external_protocol,response_summary,created_by) VALUES($1,$2,$3,'NFSE','DPS',$10,'XML',$4,$5::jsonb,$6,'NFSE_NACIONAL',$7,$8,$9) ON CONFLICT(tenant_id,source_document_id,package_type,environment) DO UPDATE SET validation_report=EXCLUDED.validation_report,status=EXCLUDED.status,external_protocol=EXCLUDED.external_protocol,response_summary=EXCLUDED.response_summary,updated_at=now() RETURNING id,status,external_protocol AS "externalProtocol",response_summary AS "responseSummary"`,[this.tenant(),input.establishmentId,input.sourceDocumentId,createHash('sha256').update(doc.bytes).digest('hex'),JSON.stringify({xsdVersion:response.schemaVersion,xsdValidated:true,signatureVerified:true,httpStatus:response.httpStatus}),status,protocol,body.slice(0,3000),userId,response.environment]);
-    await this.db.query(`INSERT INTO government.submission_events(tenant_id,package_id,event_code,description,metadata,actor_user_id) VALUES($1,$2,$3,$4,$5::jsonb,$6)`,[this.tenant(),packageRow.rows[0].id,protocol?'NFSE_SUBMITTED':'NFSE_RESPONSE_RECEIVED',protocol?'DPS enviada à Sefin Nacional; protocolo detectado.':'Resposta da Sefin Nacional recebida sem protocolo identificável.',JSON.stringify({connectorId:input.connectorId,httpStatus:response.httpStatus,protocol}),userId]);
-    await this.audit('official.nfse.transmission_attempt','submission_package',packageRow.rows[0].id,{protocol,httpStatus:response.httpStatus});
+    await this.db.query(`INSERT INTO government.submission_events(tenant_id,package_id,event_code,description,metadata,actor_user_id) VALUES($1,$2,$3,$4,$5::jsonb,$6)`,[this.tenant(),requiredRow(packageRow).id,protocol?'NFSE_SUBMITTED':'NFSE_RESPONSE_RECEIVED',protocol?'DPS enviada à Sefin Nacional; protocolo detectado.':'Resposta da Sefin Nacional recebida sem protocolo identificável.',JSON.stringify({connectorId:input.connectorId,httpStatus:response.httpStatus,protocol}),userId]);
+    await this.audit('official.nfse.transmission_attempt','submission_package',requiredRow(packageRow).id,{protocol,httpStatus:response.httpStatus});
     return {...packageRow.rows[0],transmissionAttempted:true,protocolDetected:Boolean(protocol),httpStatus:response.httpStatus};
   }
 
   async transmitEsocialSubmission(userId: string, packageId: string, input: { connectorId: string; grantorCnpj: string }) {
     const packageResult=await this.db.query(`SELECT p.id,p.source_document_id AS "sourceDocumentId",p.environment,p.status,p.package_type AS "packageType",p.validation_report AS "validationReport",e.cnpj AS "establishmentCnpj" FROM government.submission_packages p JOIN core.establishments e ON e.tenant_id=p.tenant_id AND e.id=p.establishment_id WHERE p.tenant_id=$1 AND p.id=$2 AND p.system_code='ESOCIAL' FOR UPDATE OF p`,[this.tenant(),packageId]);
     if(!packageResult.rowCount) throw new NotFoundException('eSocial submission package not found.');
-    const pkg=packageResult.rows[0];
+    const pkg=requiredRow(packageResult);
     if(normalizeCnpj(input.grantorCnpj)!==normalizeCnpj(pkg.establishmentCnpj)) throw new ConflictException('Grantor CNPJ must match the establishment linked to this eSocial package.');
     if(pkg.status!=='prepared') throw new ConflictException('Only an XSD- and XMLDSig-verified eSocial package can be transmitted.');
     const doc=await this.sourceDocument(pkg.sourceDocumentId);
@@ -132,7 +133,7 @@ export class OfficialIntegrationsService {
   async consultEsocialSubmission(userId: string, packageId: string, input: { connectorId: string; grantorCnpj: string }) {
     const packageResult=await this.db.query(`SELECT p.id,p.external_protocol AS "externalProtocol",p.status,p.environment,e.cnpj AS "establishmentCnpj" FROM government.submission_packages p JOIN core.establishments e ON e.tenant_id=p.tenant_id AND e.id=p.establishment_id WHERE p.tenant_id=$1 AND p.id=$2 AND p.system_code='ESOCIAL'`,[this.tenant(),packageId]);
     if(!packageResult.rowCount) throw new NotFoundException('eSocial submission package not found.');
-    const pkg=packageResult.rows[0];
+    const pkg=requiredRow(packageResult);
     if(normalizeCnpj(input.grantorCnpj)!==normalizeCnpj(pkg.establishmentCnpj)) throw new ConflictException('Grantor CNPJ must match the establishment linked to this eSocial package.');
     if(!pkg.externalProtocol || pkg.status!=='submitted_externally') throw new ConflictException('Only a submitted eSocial package with an external protocol can be consulted.');
     const response=await this.adapters.consultEsocial({connectorId:input.connectorId,grantorCnpj:input.grantorCnpj,protocol:pkg.externalProtocol});
@@ -150,7 +151,7 @@ export class OfficialIntegrationsService {
   async transmitFiscalXml(userId: string, importId: string, input: { connectorId: string; grantorCnpj: string; environment: 'HOMOLOGATION'|'PRODUCTION' }) {
     const imported=await this.db.query(`SELECT f.id,f.establishment_id AS "establishmentId",e.cnpj AS "establishmentCnpj",f.source_document_id AS "sourceDocumentId",f.document_kind AS "documentKind",f.xsd_status AS "xsdStatus",f.schema_version AS "schemaVersion",f.xml_hash AS "xmlHash",f.issuer_cnpj AS "issuerCnpj",f.recipient_cnpj AS "recipientCnpj" FROM government.fiscal_xml_imports f JOIN core.establishments e ON e.tenant_id=f.tenant_id AND e.id=f.establishment_id WHERE f.tenant_id=$1 AND f.id=$2`,[this.tenant(),importId]);
     if(!imported.rowCount) throw new NotFoundException('Fiscal XML import not found.');
-    const row=imported.rows[0];
+    const row=requiredRow(imported);
     if(normalizeCnpj(input.grantorCnpj)!==normalizeCnpj(row.establishmentCnpj)) throw new ConflictException('Grantor CNPJ must match the establishment linked to this fiscal document.');
     if(row.xsdStatus!=='valid') throw new ConflictException('Fiscal XML cannot be transmitted until the official XSD validation passes.');
     const expectedSystem:Record<string,string>={NFE:'SEFAZ_NFE',NFCE:'SEFAZ_NFCE',CTE:'SEFAZ_CTE'};
@@ -166,8 +167,8 @@ export class OfficialIntegrationsService {
     const protocol=body.match(/<(?:[A-Za-z0-9_]+:)?nProt\b[^>]*>([^<]+)</i)?.[1] ?? body.match(/<(?:[A-Za-z0-9_]+:)?nRec\b[^>]*>([^<]+)</i)?.[1] ?? null;
     const statusCode=body.match(/<(?:[A-Za-z0-9_]+:)?cStat\b[^>]*>(\d+)</i)?.[1] ?? null;
     const packageResult=await this.db.query(`INSERT INTO government.submission_packages(tenant_id,establishment_id,source_document_id,system_code,package_type,environment,payload_format,content_hash,validation_report,status,external_system,external_protocol,receipt_number,response_summary,created_by) VALUES($1,$2,$3,'SEFAZ',$4,$13,'XML',$5,$6::jsonb,$7,$8,$9,$10,$11,$12) ON CONFLICT(tenant_id,source_document_id,package_type,environment) DO UPDATE SET validation_report=EXCLUDED.validation_report,external_system=EXCLUDED.external_system,external_protocol=EXCLUDED.external_protocol,receipt_number=EXCLUDED.receipt_number,response_summary=EXCLUDED.response_summary,status=EXCLUDED.status,updated_at=now() RETURNING id,status,external_protocol AS "externalProtocol",receipt_number AS "receiptNumber",response_summary AS "responseSummary"`,[this.tenant(),row.establishmentId,row.sourceDocumentId,row.documentKind,row.xmlHash,JSON.stringify({xsdValidated:true,schemaVersion:row.schemaVersion,signatureVerified:true,httpStatus:response.httpStatus,statusCode,environment:response.environment}),statusCode==='100'&&protocol?'accepted':protocol?'submitted_externally':statusCode&&statusCode!=='103'&&statusCode!=='104'?'rejected':'prepared',system,protocol,statusCode==='100'?protocol:null,body.slice(0,3000),userId,response.environment]);
-    await this.db.query(`INSERT INTO government.submission_events(tenant_id,package_id,event_code,description,metadata,actor_user_id) VALUES($1,$2,$3,$4,$5::jsonb,$6)`,[this.tenant(),packageResult.rows[0].id,protocol?'SEFAZ_SUBMITTED':'SEFAZ_RESPONSE_RECEIVED',protocol?'Documento enviado à SEFAZ; protocolo identificado.':'Resposta SEFAZ recebida sem protocolo identificável; pacote permanece preparado.',JSON.stringify({connectorId:input.connectorId,httpStatus:response.httpStatus,statusCode,protocol}),userId]);
-    await this.audit('official.sefaz.transmission_attempt','submission_package',packageResult.rows[0].id,{system,protocol,statusCode,httpStatus:response.httpStatus});
+    await this.db.query(`INSERT INTO government.submission_events(tenant_id,package_id,event_code,description,metadata,actor_user_id) VALUES($1,$2,$3,$4,$5::jsonb,$6)`,[this.tenant(),requiredRow(packageResult).id,protocol?'SEFAZ_SUBMITTED':'SEFAZ_RESPONSE_RECEIVED',protocol?'Documento enviado à SEFAZ; protocolo identificado.':'Resposta SEFAZ recebida sem protocolo identificável; pacote permanece preparado.',JSON.stringify({connectorId:input.connectorId,httpStatus:response.httpStatus,statusCode,protocol}),userId]);
+    await this.audit('official.sefaz.transmission_attempt','submission_package',requiredRow(packageResult).id,{system,protocol,statusCode,httpStatus:response.httpStatus});
     return {...packageResult.rows[0],transmissionAttempted:true,protocolDetected:Boolean(protocol),statusCode,httpStatus:response.httpStatus};
   }
 
@@ -185,13 +186,13 @@ export class OfficialIntegrationsService {
     if (input.result === 'rejected' && !input.responseSummary?.trim()) throw new BadRequestException('A rejection summary is required.');
     const current = await this.db.query(`SELECT id,status,system_code AS "systemCode",package_type AS "packageType",validation_report AS "validationReport" FROM government.submission_packages WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, [this.tenant(), id]);
     if (!current.rowCount) throw new NotFoundException('Official submission package not found.');
-    if (['accepted', 'rejected'].includes(current.rows[0].status)) throw new ConflictException('A finalized external submission cannot be changed.');
-    if (current.rows[0].status === 'blocked') throw new ConflictException('A blocked package cannot be registered as submitted or accepted; correct and revalidate the source file first.');
-    if (input.result === 'submitted' && current.rows[0].systemCode === 'ESOCIAL') {
-      const report = current.rows[0].validationReport ?? {};
+    if (['accepted', 'rejected'].includes(requiredRow(current).status)) throw new ConflictException('A finalized external submission cannot be changed.');
+    if (requiredRow(current).status === 'blocked') throw new ConflictException('A blocked package cannot be registered as submitted or accepted; correct and revalidate the source file first.');
+    if (input.result === 'submitted' && requiredRow(current).systemCode === 'ESOCIAL') {
+      const report = requiredRow(current).validationReport ?? {};
       if (report.xsdValid !== true || report.signatureVerified !== true) throw new ConflictException('eSocial external submission is blocked until the official XSD and XMLDSig certificate chain have both been verified.');
     }
-    if (input.result !== 'submitted' && current.rows[0].status !== 'submitted_externally') throw new ConflictException('External acceptance or rejection can only be recorded after an external submission protocol has been registered.');
+    if (input.result !== 'submitted' && requiredRow(current).status !== 'submitted_externally') throw new ConflictException('External acceptance or rejection can only be recorded after an external submission protocol has been registered.');
     const nextStatus = input.result === 'submitted' ? 'submitted_externally' : input.result;
     const updated = await this.db.query(`UPDATE government.submission_packages SET status=$3,external_system=$4,external_protocol=COALESCE($5,external_protocol),receipt_number=COALESCE($6,receipt_number),response_summary=COALESCE($7,response_summary),updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING id,status,external_system AS "externalSystem",external_protocol AS "externalProtocol",receipt_number AS "receiptNumber",response_summary AS "responseSummary",updated_at AS "updatedAt"`, [this.tenant(), id, nextStatus, input.externalSystem.trim().toUpperCase(), input.protocol?.trim() ?? null, input.receiptNumber?.trim() ?? null, input.responseSummary?.trim() ?? null]);
     await this.db.query(`INSERT INTO government.submission_events(tenant_id,package_id,event_code,description,metadata,actor_user_id) VALUES($1,$2,$3,$4,$5::jsonb,$6)`, [this.tenant(), id, `EXTERNAL_${input.result.toUpperCase()}`, `Resultado registrado manualmente a partir do sistema externo ${input.externalSystem}.`, JSON.stringify({ protocol: input.protocol ?? null, receiptNumber: input.receiptNumber ?? null, responseSummary: input.responseSummary ?? null }), userId]);
@@ -211,14 +212,14 @@ export class OfficialIntegrationsService {
     const versions: Record<string,string[]> = { EFD_ICMS_IPI:['6.2.1'], EFD_CONTRIBUICOES:['6.2.0'], ECD:['10.4.1'], ECF:['12.2.9'] };
     if (!versions[input.pvaCode]?.includes(input.pvaVersion)) throw new BadRequestException(`PVA version ${input.pvaVersion} is not in the approved registry for ${input.pvaCode}.`);
     const packageRow = await this.db.query(`SELECT id,system_code,package_type,status FROM government.submission_packages WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, [this.tenant(),input.packageId]);
-    if (!packageRow.rowCount || packageRow.rows[0].system_code !== 'SPED' || packageRow.rows[0].package_type !== input.pvaCode) throw new NotFoundException('SPED submission package not found or does not match the PVA type.');
+    if (!packageRow.rowCount || requiredRow(packageRow).system_code !== 'SPED' || requiredRow(packageRow).package_type !== input.pvaCode) throw new NotFoundException('SPED submission package not found or does not match the PVA type.');
     if (input.validationStatus !== 'rejected' && !input.signedFileDocumentId) throw new BadRequestException('A signed file exported by the official PVA is required for a successful PVA validation record.');
     for (const id of [input.reportDocumentId,input.signedFileDocumentId,input.receiptDocumentId].filter(Boolean) as string[]) {
       const doc = await this.db.query(`SELECT id FROM docs.documents WHERE tenant_id=$1 AND id=$2 AND status='active'`, [this.tenant(),id]);
       if (!doc.rowCount) throw new NotFoundException(`PVA evidence document ${id} is not available in the current tenant.`);
     }
     const result = await this.db.query(`INSERT INTO government.pva_validation_evidence(tenant_id,submission_package_id,pva_code,pva_version,validation_status,report_document_id,signed_file_document_id,receipt_document_id,receipt_number,validated_by,validated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now()) RETURNING id,pva_code AS "pvaCode",pva_version AS "pvaVersion",validation_status AS "validationStatus",receipt_number AS "receiptNumber",validated_at AS "validatedAt"`, [this.tenant(),input.packageId,input.pvaCode,input.pvaVersion,input.validationStatus,input.reportDocumentId,input.signedFileDocumentId??null,input.receiptDocumentId??null,input.receiptNumber??null,userId]);
-    await this.audit('official.pva.evidence.registered','pva_validation_evidence',result.rows[0].id,{packageId:input.packageId,pvaCode:input.pvaCode,pvaVersion:input.pvaVersion,validationStatus:input.validationStatus});
+    await this.audit('official.pva.evidence.registered','pva_validation_evidence',requiredRow(result).id,{packageId:input.packageId,pvaCode:input.pvaCode,pvaVersion:input.pvaVersion,validationStatus:input.validationStatus});
     return result.rows[0];
   }
 

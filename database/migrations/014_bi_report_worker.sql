@@ -1,6 +1,6 @@
 -- ORBE P2 continuation: durable, allowlisted BI report execution.
 BEGIN;
-SET ROLE orbe_owner;
+-- Migration 006 created bi.report_runs as the migration administrator.
 ALTER TABLE bi.report_runs
   ADD COLUMN IF NOT EXISTS output_payload jsonb,
   ADD COLUMN IF NOT EXISTS output_sha256 char(64),
@@ -25,5 +25,4 @@ CREATE INDEX IF NOT EXISTS ix_bi_report_runs_queue ON bi.report_runs(status,crea
 GRANT SELECT,INSERT,UPDATE,DELETE ON bi.report_runs TO orbe_app;
 GRANT SELECT,INSERT,UPDATE,DELETE ON jobs.queue TO orbe_app;
 GRANT USAGE ON SCHEMA bi,jobs TO orbe_app;
-RESET ROLE;
 COMMIT;

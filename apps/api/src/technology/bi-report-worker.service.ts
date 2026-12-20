@@ -52,7 +52,7 @@ export class BiReportWorkerService implements OnModuleInit, OnModuleDestroy {
              SET status='running',attempts=j.attempts+1,locked_at=now(),locked_by=$1,last_error=NULL
             FROM candidate c WHERE j.id=c.id
           RETURNING j.id,j.payload,j.attempts,j.max_attempts`, [this.workerId]);
-        if (!claimed.rowCount) return;
+        if (!claimed.rows[0]) return;
         await this.processJob(claimed.rows[0]);
       });
     } finally {

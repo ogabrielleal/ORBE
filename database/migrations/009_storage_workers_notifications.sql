@@ -22,10 +22,13 @@ CREATE TABLE IF NOT EXISTS jobs.queue (
 );
 CREATE INDEX IF NOT EXISTS ix_jobs_claim ON jobs.queue(queue_name,status,available_at,created_at);
 CREATE INDEX IF NOT EXISTS ix_jobs_tenant ON jobs.queue(tenant_id,created_at DESC);
+-- Migration 006 created notifications.deliveries as the migration administrator.
+RESET ROLE;
 ALTER TABLE notifications.deliveries ADD COLUMN IF NOT EXISTS locked_at timestamptz;
 ALTER TABLE notifications.deliveries ADD COLUMN IF NOT EXISTS locked_by text;
 ALTER TABLE notifications.deliveries ADD COLUMN IF NOT EXISTS last_attempt_at timestamptz;
 ALTER TABLE notifications.deliveries ADD COLUMN IF NOT EXISTS finished_at timestamptz;
+SET ROLE orbe_owner;
 ALTER TABLE docs.documents ADD COLUMN IF NOT EXISTS scan_status text NOT NULL DEFAULT 'pending'
   CHECK(scan_status IN ('pending','clean','infected','error','not_configured'));
 ALTER TABLE docs.documents ADD COLUMN IF NOT EXISTS scan_completed_at timestamptz;

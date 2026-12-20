@@ -124,8 +124,9 @@ export interface CollectiveAgreementInput {
   rules: {
     generalAdjustmentBps?: number;
     minimumSalaryCents?: string | number;
+    progressionMode?: 'CUMULATIVE' | 'HIGHEST_THRESHOLD';
     progressions?: Array<{ code: string; minimumServiceMonths: number; adjustmentBps: number }>;
-    additionalRubrics?: Array<{ code: string; description: string; rateBps: number; nature: 'EARNING' | 'DEDUCTION' | 'EMPLOYER_CHARGE'; incidences: { socialSecurity: boolean; incomeTax: boolean; fgts: boolean } }>;
+    additionalRubrics?: Array<{ code: string; description: string; rateBps: number; minimumServiceMonths?: number; repeatEveryMonths?: number; maximumOccurrences?: number; nature: 'EARNING' | 'DEDUCTION' | 'EMPLOYER_CHARGE'; incidences: { socialSecurity: boolean; incomeTax: boolean; fgts: boolean } }>;
   };
 }
 
@@ -139,6 +140,7 @@ export function validateCollectiveAgreement(input: CollectiveAgreementInput) {
   const rate = rules.generalAdjustmentBps ?? 0;
   if (!Number.isSafeInteger(rate) || rate < 0 || rate > 100000) throw new Error('generalAdjustmentBps must be between 0 and 100000.');
   if (rules.minimumSalaryCents !== undefined && toBigIntCents(rules.minimumSalaryCents) < 0n) throw new Error('minimumSalaryCents cannot be negative.');
+  if (rules.progressionMode !== undefined && !['CUMULATIVE','HIGHEST_THRESHOLD'].includes(rules.progressionMode)) throw new Error('Invalid progression mode.');
   const progressions = rules.progressions ?? [];
   const codes = new Set<string>();
   let previousMonths = -1;
@@ -154,6 +156,10 @@ export function validateCollectiveAgreement(input: CollectiveAgreementInput) {
     if (!rubric.description?.trim() || !Number.isSafeInteger(rubric.rateBps) || rubric.rateBps < 0 || rubric.rateBps > 100000) throw new Error(`Additional rubric ${rubric.code} is invalid.`);
     if (!['EARNING', 'DEDUCTION', 'EMPLOYER_CHARGE'].includes(rubric.nature)) throw new Error(`Additional rubric ${rubric.code} has an unsupported nature.`);
     if (!rubric.incidences || typeof rubric.incidences.socialSecurity !== 'boolean' || typeof rubric.incidences.incomeTax !== 'boolean' || typeof rubric.incidences.fgts !== 'boolean') throw new Error(`Additional rubric ${rubric.code} requires explicit socialSecurity, incomeTax and fgts incidences.`);
+    for (const n of [rubric.minimumServiceMonths, rubric.repeatEveryMonths, rubric.maximumOccurrences]) {
+      if (n !== undefined && (!Number.isSafeInteger(n) || n < 0)) throw new Error('Invalid seniority parameters.');
+    }
+    if (rubric.repeatEveryMonths && !rubric.minimumServiceMonths) throw new Error('A recurring bonus needs an initial service threshold.');
     rubricCodes.add(rubric.code);
   }
   return { ...input, agreementCode: input.agreementCode.toUpperCase(), unionName: input.unionName.trim(), categoryCode: input.categoryCode.trim().toUpperCase(), rules: { ...rules, generalAdjustmentBps: rate, progressions, additionalRubrics: rules.additionalRubrics ?? [] } };
@@ -168,7 +174,14 @@ export function calculateCollectiveSalary(input: { currentSalaryCents: string | 
   let totalBps = input.rules.generalAdjustmentBps ?? 0;
   const appliedProgressions: string[] = [];
   for (const progression of input.rules.progressions ?? []) {
-    if (months >= progression.minimumServiceMonths) { totalBps += progression.adjustmentBps; appliedProgressions.push(progression.code); }
+    if (months >= progression.minimumServiceMonths) {
+      if (input.rules.progressionMode === 'HIGHEST_THRESHOLD') {
+        totalBps = input.rules.generalAdjustmentBps ?? 0;
+        appliedProgressions.length = 0;
+      }
+      totalBps += progression.adjustmentBps;
+      appliedProgressions.push(progression.code);
+    }
   }
   if (!Number.isSafeInteger(totalBps) || totalBps < 0 || totalBps > 100000) throw new Error('Combined collective salary adjustment cannot exceed 100000 basis points.');
   const adjusted = (salary * BigInt(10000 + totalBps) + 5000n) / 10000n;

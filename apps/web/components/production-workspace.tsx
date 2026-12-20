@@ -1,0 +1,47 @@
+'use client';
+
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { apiRequest } from '../lib/api';
+import { useAuth } from './auth-provider';
+
+type Membership = { tenantId:string; legalName:string };
+
+export function ProductionWorkspace({ children }: { children: (tenant: string) => ReactNode }) {
+  const auth = useAuth();
+  const [members, setMembers] = useState<Membership[] | null>(null);
+  const [tenant, setTenant] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        const me = await apiRequest<{memberships:Membership[]}>('/me', await auth.getAccessToken());
+        if (active) {
+          setMembers(me.memberships);
+          setTenant(me.memberships[0]?.tenantId ?? '');
+        }
+      } catch (reason) {
+        if (active) setError(reason instanceof Error ? reason.message : 'Falha ao consultar escritórios.');
+      }
+    }
+    void load();
+    return () => { active = false; };
+  }, [auth]);
+
+  if (error) return <p className="production-error" role="alert">{error}</p>;
+  if (!members) return <p role="status">Carregando escritórios…</p>;
+  if (!members.length) return <p>Nenhum escritório vinculado ao usuário.</p>;
+
+  return <>
+    <section className="production-toolbar">
+      <label>Escritório
+        <select value={tenant} onChange={event => setTenant(event.target.value)}>
+          {members.map(member => <option key={member.tenantId} value={member.tenantId}>{member.legalName}</option>)}
+        </select>
+      </label>
+    </section>
+    {/* A new office must start with clean forms, results and file inputs. */}
+    <Fragment key={tenant}>{children(tenant)}</Fragment>
+  </>;
+}

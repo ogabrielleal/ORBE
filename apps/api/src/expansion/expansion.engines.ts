@@ -213,7 +213,7 @@ export function parseCsv(content: string, delimiter?: ',' | ';'): ImportedBankTr
   const sep = delimiter ?? (firstLine.split(';').length > firstLine.split(',').length ? ';' : ',');
   const rows = parseCsvRows(content, sep);
   if (rows.length < 2) throw new Error('CSV must contain a header and at least one transaction.');
-  const headers = rows[0].map((x) => x.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s_-]/g, ''));
+  const headers = rows[0]!.map((x) => x.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s_-]/g, ''));
   const index = (...names: string[]) => headers.findIndex((h) => names.includes(h));
   const dateIndex = index('date', 'data', 'postedat', 'datamovimento');
   const descIndex = index('description', 'descricao', 'historico', 'memo');
@@ -264,7 +264,7 @@ function parseCsvRows(input: string, delimiter: string): string[][] {
 }
 
 function assertCalendarDate(value: string): void {
-  const [year, month, day] = value.split('-').map(Number);
+  const year = Number(value.slice(0, 4)), month = Number(value.slice(5, 7)), day = Number(value.slice(8));
   const date = new Date(Date.UTC(year, month - 1, day));
   if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) throw new Error(`Invalid calendar date: ${value}`);
 }

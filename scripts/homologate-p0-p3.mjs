@@ -4,9 +4,10 @@ import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const root = resolve(import.meta.dirname, '..');
-const fail = (message) => { console.error(`[ORBE homologation] ${message}`); process.exit(1); };
+const fail = (message) => { throw new Error(`[ORBE homologation] ${message}`); };
 const run = (command, args, options = {}) => {
-  const result = spawnSync(command, args, { cwd: root, stdio: 'inherit', env: process.env, ...options });
+  const result = spawnSync(command, args, { cwd: root, stdio: 'inherit', env: process.env,
+    shell: command === 'pnpm' && process.platform === 'win32', ...options });
   if (result.error) fail(`${command} could not start: ${result.error.message}`);
   if (result.status !== 0) fail(`${command} ${args.join(' ')} failed with status ${result.status}.`);
 };
@@ -14,7 +15,7 @@ const run = (command, args, options = {}) => {
 const major = Number(process.versions.node.split('.')[0]);
 if (major < 26) fail(`Node.js 26+ is required; found ${process.version}.`);
 if (!existsSync(resolve(root, 'pnpm-lock.yaml'))) fail('pnpm-lock.yaml is missing. Run corepack prepare pnpm@12.26.0 --activate, then pnpm install --lockfile-only and commit the generated lockfile.');
-if (!existsSync(resolve(root, '.env'))) run('pnpm', ['env:init']);
+run(process.execPath, ['scripts/init-env.mjs']);
 run('pnpm', ['install', '--frozen-lockfile']);
 run('pnpm', ['typecheck']);
 run('pnpm', ['build']);
@@ -39,6 +40,9 @@ async function waitFor(url, label, timeoutMs = 180_000) {
 await waitFor('http://localhost:8080/realms/orbe/.well-known/openid-configuration', 'Keycloak');
 run('pnpm', ['db:migrate']);
 run('pnpm', ['bootstrap:dev']);
+run('pnpm', ['storage:init']);
+run('pnpm', ['test:sql']);
+run('pnpm', ['test:departments']);
 
 const apiDir = resolve(root, 'apps/api');
 const apiProcess = spawn(process.execPath, ['dist/main.js'], { cwd: apiDir, env: process.env, stdio: 'inherit' });
@@ -62,6 +66,7 @@ const smokeFiles = [
   '014_bi_report_worker_smoke.sql',
   '015_integration_outbox_backup_smoke.sql',
   '016_official_integrations_smoke.sql',
+  '017_official_connectors_smoke.sql',
   'saas-h-smoke.sql'
 ];
 for (const file of smokeFiles) {

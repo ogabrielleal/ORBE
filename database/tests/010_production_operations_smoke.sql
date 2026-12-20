@@ -34,8 +34,8 @@ BEGIN
       RAISE EXCEPTION 'Required application privileges are missing on %', table_name;
     END IF;
   END LOOP;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='accounting' AND table_name='depreciation_runs' AND column_name='status')
-     OR NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='accounting' AND table_name='depreciation_runs' AND column_name='approved_by') THEN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns c WHERE table_schema='accounting' AND c.table_name='depreciation_runs' AND column_name='status')
+     OR NOT EXISTS (SELECT 1 FROM information_schema.columns c WHERE table_schema='accounting' AND c.table_name='depreciation_runs' AND column_name='approved_by') THEN
     RAISE EXCEPTION 'Depreciation review columns are missing';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM core.permissions WHERE code='fiscal.documents.manage')

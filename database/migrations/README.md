@@ -2,7 +2,11 @@
 
 Migrations are applied in lexical order by the migration runner and recorded in the migration ledger in the same transaction as the migration.
 
-Latest migration in ORBE ERP 0.20.0: `017_official_connectors_credentials_pva.sql`.
+The latest migration, `019_collective_agreement_approval.sql`, permits the initial independent approval while protecting the approved terms.
+
+Migration `018_submission_key_and_sla.sql`. It corrects the legacy submission
+constraint name truncated by PostgreSQL and aligns the SLA monitor with the
+existing tables. It retains the admin check, advisory lock and tenant boundaries.
 
 Migration 017 adds:
 - Tenant-isolated encrypted certificate metadata and revocation status.

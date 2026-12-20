@@ -1,3 +1,4 @@
+import { requiredRow } from '../database/required-row.js';
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { isValidCnpj, normalizeCnpj } from '../common/cnpj.js';
 import { TenantDatabaseService } from '../database/tenant-database.service.js';
@@ -45,7 +46,7 @@ export class EstablishmentsService {
     const tenantId=this.tenantDatabase.currentTenantId();
     const limits=await this.tenantDatabase.query<{max_establishments:number}>(`SELECT max_establishments FROM core.tenant_limits WHERE tenant_id=$1 FOR UPDATE`,[tenantId]);
     const current=await this.tenantDatabase.query<{total:number}>(`SELECT count(*)::int AS total FROM core.establishments WHERE tenant_id=$1`,[tenantId]);
-    if(limits.rows[0] && current.rows[0].total>=limits.rows[0].max_establishments) throw new ConflictException('O limite de estabelecimentos deste parceiro foi atingido.');
+    if(limits.rows[0] && requiredRow(current).total>=requiredRow(limits).max_establishments) throw new ConflictException('O limite de estabelecimentos deste parceiro foi atingido.');
     try {
       const result = await this.tenantDatabase.query(
         `INSERT INTO core.establishments
@@ -64,7 +65,7 @@ export class EstablishmentsService {
           input.state?.toUpperCase() ?? null
         ]
       );
-      await this.tenantDatabase.query(`INSERT INTO audit.events(tenant_id,actor_user_id,action_code,entity_type,entity_id,details) VALUES($1,core.current_user_id(),'portfolio.establishment.created','establishment',$2,$3::jsonb)`,[tenantId,result.rows[0].id,JSON.stringify({cnpj:input.cnpj})]);
+      await this.tenantDatabase.query(`INSERT INTO audit.events(tenant_id,actor_user_id,action_code,entity_type,entity_id,details) VALUES($1,core.current_user_id(),'portfolio.establishment.created','establishment',$2,$3::jsonb)`,[tenantId,requiredRow(result).id,JSON.stringify({cnpj:input.cnpj})]);
       return result.rows[0];
     } catch (error) {
       if (isUniqueViolation(error)) {

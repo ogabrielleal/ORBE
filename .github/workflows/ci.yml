@@ -9,14 +9,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 26
-          cache: pnpm
       - uses: pnpm/action-setup@v4
         with:
           version: 12.26.0
           run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
       - name: Verify lockfile exists
         run: test -f pnpm-lock.yaml
       - name: Install frozen dependencies
@@ -45,14 +45,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 26
-          cache: pnpm
       - uses: pnpm/action-setup@v4
         with:
           version: 12.26.0
           run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
       - name: Install frozen dependencies
         run: pnpm install --frozen-lockfile
       - name: Full P0-P3 environment homologation

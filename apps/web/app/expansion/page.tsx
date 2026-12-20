@@ -1,4 +1,5 @@
 'use client';
+import { initialSelection } from '../../lib/initial-selection';
 
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../components/auth-provider';
@@ -23,7 +24,7 @@ export default function ExpansionPage() {
   const auth = useAuth();
   const [members, setMembers] = useState<Membership[]>([]);
   const [tenant, setTenant] = useState('');
-  const [tab, setTab] = useState<Tab>('overview');
+  const [tab, setTab] = useState<Tab>(() => initialSelection(tabs.map(t => t.id), 'overview'));
   const [establishments, setEstablishments] = useState<Establishment[]>([]);
   const [selectedEstablishment, setSelectedEstablishment] = useState('');
   const [dashboard, setDashboard] = useState<Row | null>(null);
@@ -342,6 +343,6 @@ function moneyCents(value: string) { const raw = String(value ?? '').trim().repl
 function Feature({ title, text }: { title: string; text: string }) { return <article><strong>{title}</strong><p>{text}</p></article>; }
 function Rows({ rows, empty }: { rows: Row[]; empty: string }) {
   if (!rows?.length) return <p className="management-muted">{empty}</p>;
-  const columns = Object.keys(rows[0]).filter(x => !['cpfCiphertext', 'cpfBlindIndex'].includes(x)).slice(0, 9);
+  const columns = Object.keys(rows[0] ?? {}).filter(x => !['cpfCiphertext', 'cpfBlindIndex'].includes(x)).slice(0, 9);
   return <div className="management-table"><table><thead><tr>{columns.map(c => <th key={c}>{c}</th>)}</tr></thead><tbody>{rows.map((row, i) => <tr key={String(row.id ?? i)}>{columns.map(c => <td key={c}>{typeof row[c] === 'object' && row[c] !== null ? JSON.stringify(row[c]) : String(row[c] ?? '—')}</td>)}</tr>)}</tbody></table></div>;
 }

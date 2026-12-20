@@ -182,6 +182,16 @@ export function parseFiscalXml(xml: string, expected?: FiscalXmlKind): ParsedFis
   if (expected && expected !== kind) throw new Error(`XML layout is ${kind}, not the requested ${expected}.`);
   if (['NFE','NFCE','CTE'].includes(kind) && (!accessKey || !/^[A-Z0-9]{44}$/.test(accessKey))) throw new Error('NF-e/NFC-e/CT-e XML must contain a valid 44-character access key (numeric or alphanumeric CNPJ format).');
   const date = isoDate(issuedAt, 'Issue date');
+  // Preserve the national NFS-e timestamp, including the issuer's UTC offset.
+  // A DPS can also supply only a civil date via dCompet.
+  let issueValue = date;
+  if (kind === 'NFSE_NACIONAL' && issuedAt && issuedAt.length > 10) {
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?$/.test(issuedAt)
+        || !Number.isFinite(Date.parse(issuedAt))) {
+      throw new Error('Issue date must contain a valid timestamp.');
+    }
+    issueValue = issuedAt;
+  }
   if (!documentNumber) throw new Error('Fiscal XML document number is missing.');
   const grossCents = decimalCents(gross, 'Gross amount');
   const taxCents = decimalCents(tax ?? '0', 'Tax amount');
@@ -194,7 +204,7 @@ export function parseFiscalXml(xml: string, expected?: FiscalXmlKind): ParsedFis
     accessKey,
     documentNumber,
     series,
-    issuedAt: date,
+    issuedAt: issueValue,
     issuerCnpj: issuer,
     recipientCnpj: recipient,
     grossAmountCents: grossCents,
@@ -202,7 +212,7 @@ export function parseFiscalXml(xml: string, expected?: FiscalXmlKind): ParsedFis
     taxAmountBasis,
     competence: date.slice(0, 7),
     xmlHash: hash,
-    normalized: { layout: kind, documentNumber, series, issuedAt: date, issuerCnpj: issuer, recipientCnpj: recipient, grossAmountCents: grossCents, taxAmountCents: taxCents, taxAmountBasis }
+    normalized: { layout: kind, documentNumber, series, issuedAt: issueValue, issuerCnpj: issuer, recipientCnpj: recipient, grossAmountCents: grossCents, taxAmountCents: taxCents, taxAmountBasis }
   };
 }
 

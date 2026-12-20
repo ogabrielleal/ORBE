@@ -1,0 +1,20 @@
+-- Set the same transaction-local context as the API without printing signatures.
+\getenv context_secret ORBE_CONTEXT_HMAC_SECRET
+SELECT floor(extract(epoch FROM clock_timestamp()))::bigint::text AS context_issued_at \gset
+SELECT encode(public.hmac(convert_to(lower(:'test_user_id') || '|' || lower(:'test_tenant_id') || '|' || :'context_issued_at','UTF8'),
+                          convert_to(:'context_secret','UTF8'),'sha256'),'hex') AS context_signature \gset
+SET LOCAL ROLE orbe_app;
+SELECT set_config('app.user_id', lower(:'test_user_id'), true) AS user_id,
+       set_config('app.tenant_id', lower(:'test_tenant_id'), true) AS tenant_id,
+       set_config('app.context_issued_at', :'context_issued_at', true) AS issued_at,
+       set_config('app.context_signature', :'context_signature', true) AS signature \gset orbe_
+DO $$
+BEGIN
+  IF core.current_user_id() IS NULL THEN
+    RAISE EXCEPTION 'Signed request context was not accepted';
+  END IF;
+  IF NULLIF(current_setting('app.tenant_id'), '') IS NOT NULL AND
+     NOT COALESCE(core.has_active_tenant_membership(core.current_tenant_id()),false) THEN
+    RAISE EXCEPTION 'Test identity is not an active member of the selected tenant';
+  END IF;
+END $$;

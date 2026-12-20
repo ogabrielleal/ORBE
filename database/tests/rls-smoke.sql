@@ -3,15 +3,15 @@
 -- Example: psql -v tenant_a=... -v tenant_b=... -v user_a=... -f rls-smoke.sql
 
 \set ON_ERROR_STOP on
-\getenv context_secret ORBE_CONTEXT_HMAC_SECRET
 BEGIN;
-SELECT floor(extract(epoch FROM clock_timestamp()))::bigint::text AS context_issued_at \gset
-SELECT encode(public.hmac(convert_to(lower(:'user_a') || '|' || lower(:'tenant_a') || '|' || :'context_issued_at','UTF8'), convert_to(:'context_secret','UTF8'),'sha256'),'hex') AS context_signature \gset
-SET LOCAL ROLE orbe_app;
-SELECT set_config('app.user_id', lower(:'user_a'), true);
-SELECT set_config('app.tenant_id', lower(:'tenant_a'), true);
-SELECT set_config('app.context_issued_at', :'context_issued_at', true);
-SELECT set_config('app.context_signature', :'context_signature', true);
+\if :{?user_a}
+-- Use the caller's tenant_a, tenant_b and user_a fixtures.
+\else
+\ir fixtures/tenant-context.psql
+\endif
+\set test_user_id :user_a
+\set test_tenant_id :tenant_a
+\ir fixtures/signed-context.psql
 SELECT set_config('app.test_tenant_b', lower(:'tenant_b'), true);
 
 DO $$

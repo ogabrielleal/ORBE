@@ -2,6 +2,7 @@ import { assertNonNegative, asCents, mulBps, progressiveTax, toBigIntCents, type
 
 export type FiscalMethod = 'PERCENTAGE' | 'SIMPLES_PROGRESSIVE' | 'PRESUMPTIVE' | 'MVA_ST' | 'DIFAL' | 'ANTICIPATION_PARTIAL' | 'ANTICIPATION_TOTAL' | 'WITHHOLDING' | 'CREDIT';
 export interface FiscalRule {
+  taxCode?: string;
   code: string; method: FiscalMethod; description?: string;
   rateBps?: number; presumptionRateBps?: number; additionalRateBps?: number; additionalThresholdCents?: Cents;
   mvaBps?: number; internalRateBps?: number; interstateRateBps?: number; ownOperationRateBps?: number; fcpRateBps?: number;
@@ -19,7 +20,7 @@ function requiredRate(value: number | undefined, field: string): number {
   return value as number;
 }
 
-function calculateItem(item: FiscalItemInput, rule: FiscalRule): FiscalLineResult {
+function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<string,bigint>): FiscalLineResult {
   const amount = toBigIntCents(item.amountCents, 'amountCents');
   assertNonNegative(amount, 'amountCents');
   let base = amount; let tax = 0n; const components: Record<string,string|number> = {};
@@ -50,8 +51,16 @@ function calculateItem(item: FiscalItemInput, rule: FiscalRule): FiscalLineResul
       const rate = requiredRate(rule.rateBps, 'rateBps');
       base = mulBps(amount, presumption); tax = mulBps(base, rate);
       const threshold = rule.additionalThresholdCents === undefined ? null : toBigIntCents(rule.additionalThresholdCents);
-      if (threshold !== null && rule.additionalRateBps !== undefined && base > threshold) {
-        const additionalBase = base - threshold; const additional = mulBps(additionalBase, requiredRate(rule.additionalRateBps, 'additionalRateBps'));
+      if ((threshold === null) !== (rule.additionalRateBps === undefined)) throw new Error('Additional rate and threshold must be configured together.');
+      if (threshold !== null && rule.additionalRateBps !== undefined) {
+        assertNonNegative(threshold,'additionalThresholdCents');
+        const key=rule.taxCode??rule.code;
+        const previous=cumulative.get(key)??0n;
+        cumulative.set(key,previous+base);
+        const excess=(value:bigint)=>value>threshold?value-threshold:0n;
+        const additionalBase=excess(previous+base)-excess(previous);
+        const additionalRate=requiredRate(rule.additionalRateBps, 'additionalRateBps');
+        const additional=mulBps(excess(previous+base),additionalRate)-mulBps(excess(previous),additionalRate);
         tax += additional; components.additionalBaseCents = asCents(additionalBase); components.additionalTaxCents = asCents(additional);
       }
       components.grossCents = asCents(amount); components.presumptionRateBps = presumption; components.taxRateBps = rate;
@@ -85,11 +94,13 @@ function calculateItem(item: FiscalItemInput, rule: FiscalRule): FiscalLineResul
       }
       if (rule.destinationShareBps !== undefined) {
         const share = requiredRate(rule.destinationShareBps, 'destinationShareBps');
+        if (share>10000) throw new Error('Destination share cannot exceed 100%.');
         const destination = mulBps(tax, share); components.destinationShareCents = asCents(destination); components.originShareCents = asCents(tax-destination);
       }
       components.baseMode = rule.baseMode ?? 'GROSS'; components.mvaBps = mva;
       break;
     }
+    default: throw new Error('Unsupported fiscal rule method.');
   }
   const balanceTreatment = rule.method === 'CREDIT' || (rule.method === 'WITHHOLDING' && rule.balanceTreatment === 'CREDIT') ? 'CREDIT' : 'LIABILITY';
   return { lineId:item.lineId,ruleCode:item.ruleCode,method:rule.method,balanceTreatment,baseCents:asCents(base),taxCents:asCents(tax),components,formula:rule.description??rule.method };
@@ -102,11 +113,29 @@ export function calculateFiscal(input: FiscalInput, pack: FiscalRulePack) {
   const byCode = new Map(pack.rules.map((rule) => [rule.code,rule]));
   if (byCode.size !== pack.rules.length) throw new Error('Fiscal rule pack contains duplicated rule codes.');
   const lineIds = new Set<string>();
-  const lines = input.items.map((item) => { if (!item.lineId || lineIds.has(item.lineId)) throw new Error('Fiscal item lineId values must be non-empty and unique.'); lineIds.add(item.lineId); const rule=byCode.get(item.ruleCode); if(!rule) throw new Error(`No active rule ${item.ruleCode} in the selected version.`); return calculateItem(item,rule); });
+  const cumulative = new Map<string,bigint>();
+  const additive = new Map<string,string>();
+  const taxes = new Set<string>();
+  const lines = input.items.map(item=>{
+    if (!item.lineId || lineIds.has(item.lineId)) throw new Error('Fiscal item lineId values must be non-empty and unique.');
+    lineIds.add(item.lineId);
+    const rule=byCode.get(item.ruleCode);
+    if (!rule) throw new Error(`No active rule ${item.ruleCode} in the selected version.`);
+    if(rule.taxCode!==undefined && (!rule.taxCode.trim() || rule.taxCode.trim()!==rule.taxCode)) throw new Error('Invalid tax code.');
+    taxes.add(rule.taxCode??'');
+    if (taxes.size>1) throw new Error('Separate assessments are required for different taxes. Do not offset unrelated credits.');
+    if(rule.method==='PRESUMPTIVE' && rule.additionalRateBps!==undefined){
+      const key=rule.taxCode??rule.code;
+      const signature=String(rule.additionalThresholdCents)+'/'+rule.additionalRateBps;
+      if(additive.size && additive.get(key)!==signature) throw new Error('Use a single taxCode and consistent additional rate and threshold for the assessment.');
+      additive.set(key,signature);
+    }
+    return calculateItem(item,rule,cumulative);
+  });
   // Tax credits are kept separate from gross tax liabilities. This preserves the legal
   // distinction between tax due and credit balances and avoids persisting negative tax totals.
   const total = lines.filter(line => line.balanceTreatment === 'LIABILITY').reduce((sum,line)=>sum+BigInt(line.taxCents),0n);
   const credits = lines.filter(line => line.balanceTreatment === 'CREDIT').reduce((sum,line)=>sum+BigInt(line.taxCents),0n);
   const net = total - credits;
-  return { engineCode:'ORBE-FISCAL-1',competence:input.competence,regimeCode:input.regimeCode,jurisdiction:input.jurisdiction,currency:'BRL',lines,totalTaxCents:asCents(total),totalCreditsCents:asCents(credits),netTaxCents:asCents(net),status:'CALCULATED' as const,requiresTechnicalReview:true };
+  return { engineCode:'ORBE-FISCAL-1',taxCode:[...taxes][0]||null,competence:input.competence,regimeCode:input.regimeCode,jurisdiction:input.jurisdiction,currency:'BRL',lines,totalTaxCents:asCents(total),totalCreditsCents:asCents(credits),netTaxCents:asCents(net),status:'CALCULATED' as const,requiresTechnicalReview:true };
 }

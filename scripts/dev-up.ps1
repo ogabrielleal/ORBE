@@ -2,11 +2,11 @@ $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 
-if (-not (Test-Path '.env')) {
-  node scripts/init-env.mjs
-}
+node scripts/init-env.mjs
+if ($LASTEXITCODE -ne 0) { throw "Environment initialization failed." }
 
 docker compose --env-file .env -f infra/docker/docker-compose.yml up -d postgres keycloak
+if ($LASTEXITCODE -ne 0) { throw "Docker Compose failed." }
 
 Write-Host 'Waiting for PostgreSQL...'
 $PostgresReady = $false
@@ -21,7 +21,7 @@ Write-Host 'Waiting for Keycloak...'
 $KeycloakReady = $false
 for ($i = 0; $i -lt 90; $i++) {
   try {
-    $null = Invoke-WebRequest -Uri 'http://localhost:9000/health/ready' -TimeoutSec 3
+    $null = Invoke-WebRequest -Uri 'http://localhost:8080/realms/orbe/.well-known/openid-configuration' -TimeoutSec 3
     $KeycloakReady = $true
     break
   } catch {

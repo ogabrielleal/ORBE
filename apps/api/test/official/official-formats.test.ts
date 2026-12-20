@@ -141,12 +141,15 @@ test('parses NFS-e Nacional v1.02 DPS/NFS-e XML', () => {
   assert.equal(result.recipientCnpj, '11444777000161');
 });
 
-test('parses NFS-e Nacional v1.02 DPS/NFS-e XML', () => {
-  const xml = `<NFSe xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02"><infNFSe Id="NFS12345678901234567890123456789012345678901234567890"><nNFSe>987</nNFSe><dhProc>2026-12-15T10:30:00-03:00</dhProc><emit><CNPJ>11222333000181</CNPJ></emit><toma><CNPJ>11444777000161</CNPJ></toma><valores><vServPrest><vServ>150.00</vServ></vServPrest><trib><tribMun><tribISSQN><vISSQN>7.50</vISSQN></tribISSQN></tribMun></trib></valores></infNFSe></NFSe>`;
+test('NFS-e Nacional preserves competence at a UTC date boundary and rejects invalid time', () => {
+  const xml = `<NFSe xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02"><infNFSe Id="NFS12345678901234567890123456789012345678901234567890"><nNFSe>987</nNFSe><dhProc>2026-12-31T23:30:00-03:00</dhProc><emit><CNPJ>11222333000181</CNPJ></emit><toma><CNPJ>11444777000161</CNPJ></toma><valores><vServPrest><vServ>150.00</vServ></vServPrest><trib><tribMun><tribISSQN><vISSQN>7.50</vISSQN></tribISSQN></tribMun></trib></valores></infNFSe></NFSe>`;
   const result = parseFiscalXml(xml);
+  assert.equal(result.competence, '2026-12');
+  assert.equal(result.normalized.issuedAt, result.issuedAt);
+  assert.throws(() => parseFiscalXml(xml.replace('23:30:00', '27:30:00')), /valid timestamp/);
   assert.equal(result.kind, 'NFSE_NACIONAL');
   assert.equal(result.documentNumber, '987');
-  assert.equal(result.issuedAt, '2026-12-15T10:30:00-03:00');
+  assert.equal(result.issuedAt, '2026-12-31T23:30:00-03:00');
   assert.equal(result.grossAmountCents, '15000');
   assert.equal(result.taxAmountCents, '750');
   assert.equal(result.taxAmountBasis, 'ISS');

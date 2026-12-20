@@ -1,3 +1,4 @@
+import { requiredRow } from '../database/required-row.js';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { TenantDatabaseService } from '../database/tenant-database.service.js';
@@ -47,28 +48,28 @@ export class TechnologyService {
  async listSlaPolicies(userId:string){return this.platform(userId,async()=>{const r=await this.db.query(`SELECT id,code,priority,response_minutes AS "responseMinutes",resolution_minutes AS "resolutionMinutes",active FROM itsm.sla_policies ORDER BY priority`);return r.rows;});}
  async createSlaPolicy(userId:string,b:any){
   if(!txt(b.code,2,80)||!['low','normal','high','critical'].includes(b.priority)||!Number.isInteger(b.responseMinutes)||b.responseMinutes<1||!Number.isInteger(b.resolutionMinutes)||b.resolutionMinutes<1)throw new BadRequestException('Política SLA inválida.');
-  return this.platform(userId,async()=>{await this.db.query(`UPDATE itsm.sla_policies SET active=false WHERE priority=$1 AND active=true`,[b.priority]);const r=await this.db.query(`INSERT INTO itsm.sla_policies(code,priority,response_minutes,resolution_minutes) VALUES($1,$2,$3,$4) RETURNING id,code,priority,response_minutes AS "responseMinutes",resolution_minutes AS "resolutionMinutes",active`,[b.code,b.priority,b.responseMinutes,b.resolutionMinutes]);await this.audit(userId,'itsm.sla.created','itsm_sla_policy',r.rows[0].id);return r.rows[0];});
+  return this.platform(userId,async()=>{await this.db.query(`UPDATE itsm.sla_policies SET active=false WHERE priority=$1 AND active=true`,[b.priority]);const r=await this.db.query(`INSERT INTO itsm.sla_policies(code,priority,response_minutes,resolution_minutes) VALUES($1,$2,$3,$4) RETURNING id,code,priority,response_minutes AS "responseMinutes",resolution_minutes AS "resolutionMinutes",active`,[b.code,b.priority,b.responseMinutes,b.resolutionMinutes]);await this.audit(userId,'itsm.sla.created','itsm_sla_policy',requiredRow(r).id);return r.rows[0];});
  }
  async listMaintenanceWindows(userId:string){return this.platform(userId,async()=>{const r=await this.db.query(`SELECT id,system_code AS "systemCode",title,starts_at AS "startsAt",ends_at AS "endsAt",status FROM itsm.maintenance_windows ORDER BY starts_at DESC LIMIT 100`);return r.rows;});}
  async createMaintenanceWindow(userId:string,b:any){
   if(!txt(b.systemCode,2,80)||!txt(b.title,3,180)||!b.startsAt||!b.endsAt||new Date(b.endsAt)<=new Date(b.startsAt))throw new BadRequestException('Janela de manutenção inválida.');
-  return this.platform(userId,async()=>{const r=await this.db.query(`INSERT INTO itsm.maintenance_windows(system_code,title,starts_at,ends_at,created_by) VALUES($1,$2,$3,$4,$5) RETURNING id,system_code AS "systemCode",title,starts_at AS "startsAt",ends_at AS "endsAt",status`,[b.systemCode,b.title,b.startsAt,b.endsAt,userId]);await this.audit(userId,'itsm.maintenance.created','itsm_maintenance',r.rows[0].id);return r.rows[0];});
+  return this.platform(userId,async()=>{const r=await this.db.query(`INSERT INTO itsm.maintenance_windows(system_code,title,starts_at,ends_at,created_by) VALUES($1,$2,$3,$4,$5) RETURNING id,system_code AS "systemCode",title,starts_at AS "startsAt",ends_at AS "endsAt",status`,[b.systemCode,b.title,b.startsAt,b.endsAt,userId]);await this.audit(userId,'itsm.maintenance.created','itsm_maintenance',requiredRow(r).id);return r.rows[0];});
  }
  // 19. Integration hub. It creates durable runs and outbox events; provider-specific workers are separate adapters.
  async providers(userId:string){return this.platform(userId,async()=>{const r=await this.db.query(`SELECT code,name,category,adapter_status AS "adapterStatus",documentation_url AS "documentationUrl" FROM integration.providers ORDER BY category,name`);return r.rows;});}
  async connections(userId:string){return this.platform(userId,async()=>{const r=await this.db.query(`SELECT c.id,c.tenant_id AS "tenantId",t.legal_name AS "tenantName",c.provider_code AS "providerCode",p.name AS provider,c.display_name AS "displayName",c.mode,c.status,c.config,c.created_at AS "createdAt" FROM integration.connections c JOIN integration.providers p ON p.code=c.provider_code LEFT JOIN core.tenants t ON t.id=c.tenant_id ORDER BY c.created_at DESC`);return r.rows;});}
  async createConnection(userId:string,b:any){
   if(!txt(b.providerCode,2,80)||!txt(b.displayName,2,160)||!['shared','dedicated'].includes(b.mode??'shared')||(b.secretReference!=null&&!/^[a-zA-Z0-9_-]{2,100}$/.test(b.secretReference)))throw new BadRequestException('Conexão inválida.');
-  return this.platform(userId,async()=>{const r=await this.db.query(`INSERT INTO integration.connections(tenant_id,provider_code,display_name,mode,secret_reference,config,created_by) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7) RETURNING id,provider_code AS "providerCode",display_name AS "displayName",status`,[b.tenantId??null,b.providerCode,b.displayName,b.mode??'shared',b.secretReference??null,json(b.config),userId]);await this.audit(userId,'integration.connection.created','integration_connection',r.rows[0].id);return r.rows[0];});
+  return this.platform(userId,async()=>{const r=await this.db.query(`INSERT INTO integration.connections(tenant_id,provider_code,display_name,mode,secret_reference,config,created_by) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7) RETURNING id,provider_code AS "providerCode",display_name AS "displayName",status`,[b.tenantId??null,b.providerCode,b.displayName,b.mode??'shared',b.secretReference??null,json(b.config),userId]);await this.audit(userId,'integration.connection.created','integration_connection',requiredRow(r).id);return r.rows[0];});
  }
  async queueIntegrationRun(userId:string,id:string,b:any){
   if(!uuid(id)||!txt(b.operationCode,2,100)||!txt(b.idempotencyKey,8,200)||!['inbound','outbound'].includes(b.direction)||hasSecretKey(b.payload))throw new BadRequestException('Execução de integração inválida ou contém segredo. Segredos devem ser referenciados no cofre.');
-  return this.platform(userId,async()=>{const c=await this.db.query(`SELECT id,status,tenant_id AS "tenantId",provider_code AS "providerCode" FROM integration.connections WHERE id=$1 FOR UPDATE`,[id]);if(!c.rowCount)throw new NotFoundException('Conexão não encontrada.');if(c.rows[0].status!=='active')throw new ConflictException('Conexão não está ativa.');
+  return this.platform(userId,async()=>{const c=await this.db.query(`SELECT id,status,tenant_id AS "tenantId",provider_code AS "providerCode" FROM integration.connections WHERE id=$1 FOR UPDATE`,[id]);if(!c.rowCount)throw new NotFoundException('Conexão não encontrada.');if(requiredRow(c).status!=='active')throw new ConflictException('Conexão não está ativa.');
    const hash=createHash('sha256').update(json(b.payload)).digest('hex');
    const existing=await this.db.query(`SELECT id,status FROM integration.runs WHERE connection_id=$1 AND idempotency_key=$2`,[id,b.idempotencyKey]);if(existing.rowCount)return {...existing.rows[0],duplicate:true};
-   const r=await this.db.query(`INSERT INTO integration.runs(tenant_id,connection_id,operation_code,idempotency_key,direction,request_hash,payload,payload_summary,created_by) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9) RETURNING id,status,created_at AS "createdAt"`,[c.rows[0].tenantId,id,b.operationCode,b.idempotencyKey,b.direction,hash,json(b.payload),json({keys:Object.keys(b.payload??{}),payloadHash:hash}),userId]);
-   await this.db.query(`INSERT INTO management.platform_outbox(event_type,aggregate_type,aggregate_id,payload) VALUES('integration.run.requested','integration_run',$1,$2::jsonb)`,[r.rows[0].id,json({runId:r.rows[0].id,connectionId:id,providerCode:c.rows[0].providerCode,operationCode:b.operationCode,direction:b.direction})]);
-   await this.audit(userId,'integration.run.queued','integration_run',r.rows[0].id,{connectionId:id,operationCode:b.operationCode});return r.rows[0];
+   const r=await this.db.query(`INSERT INTO integration.runs(tenant_id,connection_id,operation_code,idempotency_key,direction,request_hash,payload,payload_summary,created_by) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9) RETURNING id,status,created_at AS "createdAt"`,[requiredRow(c).tenantId,id,b.operationCode,b.idempotencyKey,b.direction,hash,json(b.payload),json({keys:Object.keys(b.payload??{}),payloadHash:hash}),userId]);
+   await this.db.query(`INSERT INTO management.platform_outbox(event_type,aggregate_type,aggregate_id,payload) VALUES('integration.run.requested','integration_run',$1,$2::jsonb)`,[requiredRow(r).id,json({runId:requiredRow(r).id,connectionId:id,providerCode:requiredRow(c).providerCode,operationCode:b.operationCode,direction:b.direction})]);
+   await this.audit(userId,'integration.run.queued','integration_run',requiredRow(r).id,{connectionId:id,operationCode:b.operationCode});return r.rows[0];
   });
  }
  async integrationRuns(userId:string,limit=100){return this.platform(userId,async()=>{const r=await this.db.query(`SELECT r.id,r.connection_id AS "connectionId",c.display_name AS connection,r.operation_code AS "operationCode",r.direction,r.status,r.attempt_count AS "attemptCount",r.error_summary AS "errorSummary",r.created_at AS "createdAt" FROM integration.runs r JOIN integration.connections c ON c.id=r.connection_id ORDER BY r.created_at DESC LIMIT $1`,[safeLimit(limit)]);return r.rows;});}
@@ -84,7 +85,7 @@ export class TechnologyService {
   const host=url.hostname.toLowerCase();
   const privateHost=host==='localhost'||host.endsWith('.localhost')||host.endsWith('.local')||host==='::1'||host==='0.0.0.0'||/^127\\./.test(host)||/^10\\./.test(host)||/^192\\.168\\./.test(host)||/^169\\.254\\./.test(host)||/^172\\.(1[6-9]|2[0-9]|3[0-1])\\./.test(host)||host==='metadata.google.internal';
   if(url.protocol!=='https:'||privateHost||!host.includes('.')||!txt(b.name,2,120)||!txt(b.secretReference,2,100)||!/^[a-zA-Z0-9_-]{2,100}$/.test(b.secretReference)||!Array.isArray(b.subscribedEvents)||!b.subscribedEvents.length)throw new BadRequestException('Webhook deve usar HTTPS, hostname público, referência de segredo e eventos.');
-  return this.platform(userId,async()=>{const r=await this.db.query(`INSERT INTO integration.webhook_endpoints(tenant_id,name,target_url,secret_reference,subscribed_events,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,name,status`,[b.tenantId??null,b.name,url.toString(),b.secretReference,b.subscribedEvents,userId]);await this.audit(userId,'integration.webhook.created','webhook_endpoint',r.rows[0].id);return r.rows[0];});
+  return this.platform(userId,async()=>{const r=await this.db.query(`INSERT INTO integration.webhook_endpoints(tenant_id,name,target_url,secret_reference,subscribed_events,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,name,status`,[b.tenantId??null,b.name,url.toString(),b.secretReference,b.subscribedEvents,userId]);await this.audit(userId,'integration.webhook.created','webhook_endpoint',requiredRow(r).id);return r.rows[0];});
  }
 
  // 20. BI: fixed, reviewed metric queries; user-supplied SQL is never executed.
@@ -92,25 +93,25 @@ export class TechnologyService {
   return this.platform(userId,async()=>{const [defs,summary]=await Promise.all([
    this.db.query(`SELECT code,name,source_domain AS "sourceDomain",active FROM bi.metric_definitions WHERE active ORDER BY source_domain,code`),
    this.db.query(`SELECT bi.platform_operational_summary() AS summary`)
-  ]);return {metrics:defs.rows,...summary.rows[0].summary,generatedAt:new Date().toISOString()};});
+  ]);return {metrics:defs.rows,...requiredRow(summary).summary,generatedAt:new Date().toISOString()};});
  }
  async listDashboards(userId:string){return this.platform(userId,async()=>{const r=await this.db.query(`SELECT id,code,name,description,audience,layout,status,created_at AS "createdAt" FROM bi.dashboards ORDER BY name`);return r.rows;});}
  async createDashboard(userId:string,b:any){
   if(!txt(b.code,2,80)||!txt(b.name,2,160)||!['platform','tenant','department'].includes(b.audience)||!Array.isArray(b.layout))throw new BadRequestException('Dashboard inválido.');
-  return this.platform(userId,async()=>{const r=await this.db.query(`INSERT INTO bi.dashboards(code,name,description,audience,layout,created_by) VALUES($1,$2,$3,$4,$5::jsonb,$6) RETURNING id,code,name,status`,[b.code,b.name,b.description??null,b.audience,json(b.layout),userId]);await this.audit(userId,'bi.dashboard.created','bi_dashboard',r.rows[0].id);return r.rows[0];});
+  return this.platform(userId,async()=>{const r=await this.db.query(`INSERT INTO bi.dashboards(code,name,description,audience,layout,created_by) VALUES($1,$2,$3,$4,$5::jsonb,$6) RETURNING id,code,name,status`,[b.code,b.name,b.description??null,b.audience,json(b.layout),userId]);await this.audit(userId,'bi.dashboard.created','bi_dashboard',requiredRow(r).id);return r.rows[0];});
  }
  async createReport(userId:string,b:any){
   if(!txt(b.code,2,80)||!txt(b.name,2,160)||!txt(b.sourceDomain,2,80))throw new BadRequestException('Relatório inválido.');
-  return this.platform(userId,async()=>{const r=await this.db.query(`INSERT INTO bi.report_definitions(code,name,description,source_domain,parameters_schema,created_by) VALUES($1,$2,$3,$4,$5::jsonb,$6) RETURNING id,code,name,active`,[b.code,b.name,b.description??null,b.sourceDomain,json(b.parametersSchema),userId]);await this.audit(userId,'bi.report.created','bi_report',r.rows[0].id);return r.rows[0];});
+  return this.platform(userId,async()=>{const r=await this.db.query(`INSERT INTO bi.report_definitions(code,name,description,source_domain,parameters_schema,created_by) VALUES($1,$2,$3,$4,$5::jsonb,$6) RETURNING id,code,name,active`,[b.code,b.name,b.description??null,b.sourceDomain,json(b.parametersSchema),userId]);await this.audit(userId,'bi.report.created','bi_report',requiredRow(r).id);return r.rows[0];});
  }
  async requestReport(userId:string,id:string,b:any){
   if(!uuid(id))throw new BadRequestException('ID inválido.');
   if(b.parameters && (typeof b.parameters!=='object' || Array.isArray(b.parameters) || Object.keys(b.parameters).length>0))throw new BadRequestException('Os relatórios nativos desta versão não recebem parâmetros.');
-  return this.platform(userId,async()=>{const d=await this.db.query(`SELECT id,code,active FROM bi.report_definitions WHERE id=$1`,[id]);if(!d.rowCount||!d.rows[0].active)throw new NotFoundException('Relatório indisponível.');
-   if(!isBuiltinReportCode(d.rows[0].code))throw new ConflictException('Este relatório ainda não possui um executor homologado. Utilize um dos relatórios nativos disponíveis.');
+  return this.platform(userId,async()=>{const d=await this.db.query(`SELECT id,code,active FROM bi.report_definitions WHERE id=$1`,[id]);if(!d.rowCount||!requiredRow(d).active)throw new NotFoundException('Relatório indisponível.');
+   if(!isBuiltinReportCode(requiredRow(d).code))throw new ConflictException('Este relatório ainda não possui um executor homologado. Utilize um dos relatórios nativos disponíveis.');
    const r=await this.db.query(`INSERT INTO bi.report_runs(report_id,requested_by,parameters) VALUES($1,$2,$3::jsonb) RETURNING id,status,created_at AS \"createdAt\"`,[id,userId,json(b.parameters)]);
-   await this.db.query(`INSERT INTO jobs.queue(queue_name,job_type,payload,idempotency_key,max_attempts) VALUES('bi','bi.report.generate',$1::jsonb,$2,5) ON CONFLICT(queue_name,idempotency_key) DO NOTHING`,[json({reportRunId:r.rows[0].id}),`bi-report:${r.rows[0].id}`]);
-   await this.db.query(`INSERT INTO management.platform_outbox(event_type,aggregate_type,aggregate_id,payload) VALUES('bi.report.requested','bi_report_run',$1,$2::jsonb) ON CONFLICT(event_type,aggregate_type,aggregate_id) DO NOTHING`,[r.rows[0].id,json({reportRunId:r.rows[0].id,reportCode:d.rows[0].code})]);return r.rows[0];
+   await this.db.query(`INSERT INTO jobs.queue(queue_name,job_type,payload,idempotency_key,max_attempts) VALUES('bi','bi.report.generate',$1::jsonb,$2,5) ON CONFLICT(queue_name,idempotency_key) DO NOTHING`,[json({reportRunId:requiredRow(r).id}),`bi-report:${requiredRow(r).id}`]);
+   await this.db.query(`INSERT INTO management.platform_outbox(event_type,aggregate_type,aggregate_id,payload) VALUES('bi.report.requested','bi_report_run',$1,$2::jsonb) ON CONFLICT(event_type,aggregate_type,aggregate_id) DO NOTHING`,[requiredRow(r).id,json({reportRunId:requiredRow(r).id,reportCode:requiredRow(d).code})]);return r.rows[0];
   });
  }
  async reportRunDetails(userId:string,id:string){
@@ -123,26 +124,26 @@ export class TechnologyService {
  async createArticle(userId:string,b:any){
   if(!txt(b.code,2,80)||!txt(b.title,3,180)||!txt(b.bodyMarkdown,10,100000)||!['internal','partner','public'].includes(b.audience??'internal'))throw new BadRequestException('Artigo inválido.');
   return this.platform(userId,async()=>{const r=await this.db.query(`INSERT INTO knowledge.articles(code,title,summary,audience,owner_user_id) VALUES($1,$2,$3,$4,$5) RETURNING id,code,title,status`,[b.code,b.title,b.summary??null,b.audience??'internal',userId]);
-   const v=await this.db.query(`INSERT INTO knowledge.article_versions(article_id,version_number,body_markdown,change_summary,created_by) VALUES($1,1,$2,$3,$4) RETURNING id,version_number AS version,status`,[r.rows[0].id,b.bodyMarkdown,b.changeSummary??'Versão inicial',userId]);await this.db.query(`UPDATE knowledge.articles SET current_version_id=$2 WHERE id=$1`,[r.rows[0].id,v.rows[0].id]);await this.audit(userId,'knowledge.article.created','knowledge_article',r.rows[0].id);return {...r.rows[0],version:v.rows[0]};
+   const v=await this.db.query(`INSERT INTO knowledge.article_versions(article_id,version_number,body_markdown,change_summary,created_by) VALUES($1,1,$2,$3,$4) RETURNING id,version_number AS version,status`,[requiredRow(r).id,b.bodyMarkdown,b.changeSummary??'Versão inicial',userId]);await this.db.query(`UPDATE knowledge.articles SET current_version_id=$2 WHERE id=$1`,[requiredRow(r).id,requiredRow(v).id]);await this.audit(userId,'knowledge.article.created','knowledge_article',requiredRow(r).id);return {...r.rows[0],version:v.rows[0]};
   });
  }
  async submitArticleVersion(userId:string,id:string,b:any){
   if(!uuid(id)||!txt(b.bodyMarkdown,10,100000))throw new BadRequestException('Nova versão inválida.');
   return this.platform(userId,async()=>{const a=await this.db.query(`SELECT id FROM knowledge.articles WHERE id=$1 FOR UPDATE`,[id]);if(!a.rowCount)throw new NotFoundException('Artigo não encontrado.');
    const n=await this.db.query(`SELECT COALESCE(max(version_number),0)+1 AS next FROM knowledge.article_versions WHERE article_id=$1`,[id]);
-   const v=await this.db.query(`INSERT INTO knowledge.article_versions(article_id,version_number,body_markdown,change_summary,created_by) VALUES($1,$2,$3,$4,$5) RETURNING id,version_number AS version,status`,[id,n.rows[0].next,b.bodyMarkdown,b.changeSummary??null,userId]);await this.audit(userId,'knowledge.article.version_created','knowledge_article',id,{version:v.rows[0].version});return v.rows[0];
+   const v=await this.db.query(`INSERT INTO knowledge.article_versions(article_id,version_number,body_markdown,change_summary,created_by) VALUES($1,$2,$3,$4,$5) RETURNING id,version_number AS version,status`,[id,requiredRow(n).next,b.bodyMarkdown,b.changeSummary??null,userId]);await this.audit(userId,'knowledge.article.version_created','knowledge_article',id,{version:requiredRow(v).version});return v.rows[0];
   });
  }
  async decideArticleVersion(userId:string,id:string,b:any){
   if(!uuid(id)||!['approved','rejected'].includes(b.decision))throw new BadRequestException('Decisão inválida.');
-  return this.platform(userId,async()=>{const v=await this.db.query(`SELECT article_id,created_by,status FROM knowledge.article_versions WHERE id=$1 FOR UPDATE`,[id]);if(!v.rowCount)throw new NotFoundException('Versão não encontrada.');if(v.rows[0].created_by===userId)throw new ForbiddenException('O autor não pode aprovar a própria versão.');if(!['draft','in_review'].includes(v.rows[0].status))throw new ConflictException('Versão não está aguardando revisão.');
+  return this.platform(userId,async()=>{const v=await this.db.query(`SELECT article_id,created_by,status FROM knowledge.article_versions WHERE id=$1 FOR UPDATE`,[id]);if(!v.rowCount)throw new NotFoundException('Versão não encontrada.');if(requiredRow(v).created_by===userId)throw new ForbiddenException('O autor não pode aprovar a própria versão.');if(!['draft','in_review'].includes(requiredRow(v).status))throw new ConflictException('Versão não está aguardando revisão.');
    if(b.decision==='rejected'){await this.db.query(`UPDATE knowledge.article_versions SET status='superseded' WHERE id=$1`,[id]);return {id,status:'rejected'};}
-   await this.db.query(`UPDATE knowledge.article_versions SET status='approved',approved_by=$2 WHERE id=$1`,[id,userId]);await this.db.query(`UPDATE knowledge.articles SET current_version_id=$2,updated_at=now() WHERE id=$1`,[v.rows[0].article_id,id]);return {id,status:'approved'};
+   await this.db.query(`UPDATE knowledge.article_versions SET status='approved',approved_by=$2 WHERE id=$1`,[id,userId]);await this.db.query(`UPDATE knowledge.articles SET current_version_id=$2,updated_at=now() WHERE id=$1`,[requiredRow(v).article_id,id]);return {id,status:'approved'};
   });
  }
  async publishArticle(userId:string,id:string){
-  return this.platform(userId,async()=>{const v=await this.db.query(`SELECT article_id,status FROM knowledge.article_versions WHERE id=$1 FOR UPDATE`,[id]);if(!v.rowCount||v.rows[0].status!=='approved')throw new ConflictException('Somente versão aprovada pode ser publicada.');
-   await this.db.query(`UPDATE knowledge.article_versions SET status='published',published_at=now() WHERE id=$1`,[id]);await this.db.query(`UPDATE knowledge.articles SET status='published',current_version_id=$2,updated_at=now() WHERE id=$1`,[v.rows[0].article_id,id]);return {id,status:'published'};
+  return this.platform(userId,async()=>{const v=await this.db.query(`SELECT article_id,status FROM knowledge.article_versions WHERE id=$1 FOR UPDATE`,[id]);if(!v.rowCount||requiredRow(v).status!=='approved')throw new ConflictException('Somente versão aprovada pode ser publicada.');
+   await this.db.query(`UPDATE knowledge.article_versions SET status='published',published_at=now() WHERE id=$1`,[id]);await this.db.query(`UPDATE knowledge.articles SET status='published',current_version_id=$2,updated_at=now() WHERE id=$1`,[requiredRow(v).article_id,id]);return {id,status:'published'};
   });
  }
  async assignRead(userId:string,id:string,b:any){
@@ -163,15 +164,15 @@ export class TechnologyService {
  async listTemplates(userId:string){return this.platform(userId,async()=>{const r=await this.db.query(`SELECT id,code,channel,subject_template AS "subjectTemplate",body_template AS "bodyTemplate",active FROM notifications.templates ORDER BY code,channel`);return r.rows;});}
  async createTemplate(userId:string,b:any){
   if(!txt(b.code,2,100)||!['in_app','email','webhook'].includes(b.channel)||!txt(b.bodyTemplate,1,10000))throw new BadRequestException('Modelo de notificação inválido.');
-  return this.platform(userId,async()=>{const r=await this.db.query(`INSERT INTO notifications.templates(code,channel,subject_template,body_template,created_by) VALUES($1,$2,$3,$4,$5) RETURNING id,code,channel,active`,[b.code,b.channel,b.subjectTemplate??null,b.bodyTemplate,userId]);await this.audit(userId,'notification.template.created','notification_template',r.rows[0].id);return r.rows[0];});
+  return this.platform(userId,async()=>{const r=await this.db.query(`INSERT INTO notifications.templates(code,channel,subject_template,body_template,created_by) VALUES($1,$2,$3,$4,$5) RETURNING id,code,channel,active`,[b.code,b.channel,b.subjectTemplate??null,b.bodyTemplate,userId]);await this.audit(userId,'notification.template.created','notification_template',requiredRow(r).id);return r.rows[0];});
  }
  async enqueueNotification(userId:string,b:any){
   if(!uuid(b.recipientUserId)||!txt(b.eventType,2,120)||!txt(b.idempotencyKey,8,200)||!['in_app','email','webhook'].includes(b.channel))throw new BadRequestException('Notificação inválida.');
   return this.platform(userId,async()=>{const pref=await this.db.query(`SELECT enabled FROM notifications.preferences WHERE user_id=$1 AND channel=$2 AND event_type IN ($3,'*') ORDER BY CASE WHEN event_type=$3 THEN 0 ELSE 1 END LIMIT 1`,[b.recipientUserId,b.channel,b.eventType]);
-   if(pref.rowCount&&!pref.rows[0].enabled)return {suppressed:true,reason:'user_preference'};
+   if(pref.rowCount&&!requiredRow(pref).enabled)return {suppressed:true,reason:'user_preference'};
    const ev=await this.db.query(`INSERT INTO notifications.events(tenant_id,recipient_user_id,event_type,template_code,payload,idempotency_key) VALUES($1,$2,$3,$4,$5::jsonb,$6) ON CONFLICT(idempotency_key) DO UPDATE SET idempotency_key=EXCLUDED.idempotency_key RETURNING id,status`,[b.tenantId??null,b.recipientUserId,b.eventType,b.templateCode??null,json(b.payload),b.idempotencyKey]);
-   await this.db.query(`INSERT INTO notifications.deliveries(event_id,channel) VALUES($1,$2) ON CONFLICT(event_id,channel) DO NOTHING`,[ev.rows[0].id,b.channel]);
-   await this.db.query(`INSERT INTO management.platform_outbox(event_type,aggregate_type,aggregate_id,payload) VALUES('notification.delivery.requested','notification_event',$1,$2::jsonb) ON CONFLICT(event_type,aggregate_type,aggregate_id) DO NOTHING`,[ev.rows[0].id,json({notificationEventId:ev.rows[0].id,channel:b.channel})]);
+   await this.db.query(`INSERT INTO notifications.deliveries(event_id,channel) VALUES($1,$2) ON CONFLICT(event_id,channel) DO NOTHING`,[requiredRow(ev).id,b.channel]);
+   await this.db.query(`INSERT INTO management.platform_outbox(event_type,aggregate_type,aggregate_id,payload) VALUES('notification.delivery.requested','notification_event',$1,$2::jsonb) ON CONFLICT(event_type,aggregate_type,aggregate_id) DO NOTHING`,[requiredRow(ev).id,json({notificationEventId:requiredRow(ev).id,channel:b.channel})]);
    return ev.rows[0];
   });
  }
@@ -215,7 +216,7 @@ export class TechnologyService {
  async setConnectionStatus(userId:string,id:string,b:any){
   if(!uuid(id)||!['active','paused','revoked'].includes(b.status))throw new BadRequestException('Status de conexão inválido.');
   return this.platform(userId,async()=>{const c=await this.db.query(`SELECT c.id,c.secret_reference AS "secretReference",p.adapter_status AS "adapterStatus" FROM integration.connections c JOIN integration.providers p ON p.code=c.provider_code WHERE c.id=$1 FOR UPDATE`,[id]);if(!c.rowCount)throw new NotFoundException('Conexão não encontrada.');
-   if(b.status==='active'&&(!c.rows[0].secretReference||c.rows[0].adapterStatus!=='available'))throw new ConflictException('Conector sem adaptador homologado ou referência de segredo.');
+   if(b.status==='active'&&(!requiredRow(c).secretReference||requiredRow(c).adapterStatus!=='available'))throw new ConflictException('Conector sem adaptador homologado ou referência de segredo.');
    await this.db.query(`UPDATE integration.connections SET status=$2,updated_at=now() WHERE id=$1`,[id,b.status]);await this.audit(userId,'integration.connection.status','integration_connection',id,{status:b.status});return {id,status:b.status};
   });
  }
@@ -223,13 +224,13 @@ export class TechnologyService {
   if(!uuid(connectionId)||!b.mapping||typeof b.mapping!=='object'||Array.isArray(b.mapping))throw new BadRequestException('Mapeamento inválido.');
   return this.platform(userId,async()=>{const c=await this.db.query(`SELECT id FROM integration.connections WHERE id=$1`,[connectionId]);if(!c.rowCount)throw new NotFoundException('Conexão não encontrada.');
    const n=await this.db.query(`SELECT COALESCE(max(version),0)+1 AS next FROM integration.mapping_rules WHERE connection_id=$1`,[connectionId]);
-   const r=await this.db.query(`INSERT INTO integration.mapping_rules(connection_id,version,mapping,created_by) VALUES($1,$2,$3::jsonb,$4) RETURNING id,version,status`,[connectionId,n.rows[0].next,json(b.mapping),userId]);return r.rows[0];
+   const r=await this.db.query(`INSERT INTO integration.mapping_rules(connection_id,version,mapping,created_by) VALUES($1,$2,$3::jsonb,$4) RETURNING id,version,status`,[connectionId,requiredRow(n).next,json(b.mapping),userId]);return r.rows[0];
   });
  }
  async publishMappingRule(userId:string,id:string){
   if(!uuid(id))throw new BadRequestException('ID inválido.');
   return this.platform(userId,async()=>{const r=await this.db.query(`SELECT id,connection_id FROM integration.mapping_rules WHERE id=$1 FOR UPDATE`,[id]);if(!r.rowCount)throw new NotFoundException('Mapeamento não encontrado.');
-   await this.db.query(`UPDATE integration.mapping_rules SET status='retired' WHERE connection_id=$1 AND status='published'`,[r.rows[0].connection_id]);
+   await this.db.query(`UPDATE integration.mapping_rules SET status='retired' WHERE connection_id=$1 AND status='published'`,[requiredRow(r).connection_id]);
    await this.db.query(`UPDATE integration.mapping_rules SET status='published' WHERE id=$1`,[id]);await this.audit(userId,'integration.mapping.published','integration_mapping',id);return {id,status:'published'};
   });
  }

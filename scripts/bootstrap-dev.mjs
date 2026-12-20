@@ -49,62 +49,71 @@ if (!tokenResponse.ok) throw new Error(`Could not authenticate Keycloak admin: $
 const tokenPayload = await tokenResponse.json();
 const adminToken = tokenPayload.access_token;
 
-const usersPath = `/admin/realms/${realm}/users?username=${encodeURIComponent(username)}&exact=true`;
-let usersResponse = await request(usersPath, {}, adminToken);
-if (!usersResponse.ok) throw new Error(`Could not search Keycloak users: ${usersResponse.status}`);
-let users = await usersResponse.json();
-let user = users[0];
+async function provisionUser(username, email, fullName, password, roleName) {
+  if (!password) throw new Error('Run pnpm env:init to generate local credentials.');
+  const usersPath = `/admin/realms/${realm}/users?username=${encodeURIComponent(username)}&exact=true`;
+  let usersResponse = await request(usersPath, {}, adminToken);
+  if (!usersResponse.ok) throw new Error(`Could not search Keycloak users: ${usersResponse.status}`);
+  let users = await usersResponse.json();
+  let user = users[0];
 
-if (!user) {
-  const createResponse = await request(`/admin/realms/${realm}/users`, {
-    method: 'POST',
-    body: JSON.stringify({
-      username,
-      email,
-      firstName: fullName.split(' ')[0] ?? 'ORBE',
-      lastName: fullName.split(' ').slice(1).join(' ') || 'Admin',
-      enabled: true,
-      emailVerified: true,
-      credentials: [{ type: 'password', value: password, temporary: false }]
-    })
-  }, adminToken);
-  if (!createResponse.ok && createResponse.status !== 409) {
-    throw new Error(`Could not create Keycloak demo user: ${createResponse.status} ${await createResponse.text()}`);
+  if (!user) {
+    const createResponse = await request(`/admin/realms/${realm}/users`, {
+      method: 'POST',
+      body: JSON.stringify({
+        username,
+        email,
+        firstName: fullName.split(' ')[0] ?? 'ORBE',
+        lastName: fullName.split(' ').slice(1).join(' ') || 'Admin',
+        enabled: true,
+        emailVerified: true,
+        credentials: [{ type: 'password', value: password, temporary: false }]
+      })
+    }, adminToken);
+    if (!createResponse.ok && createResponse.status !== 409) {
+      throw new Error(`Could not create Keycloak demo user: ${createResponse.status} ${await createResponse.text()}`);
+    }
+    usersResponse = await request(usersPath, {}, adminToken);
+    users = await usersResponse.json();
+    user = users[0];
   }
-  usersResponse = await request(usersPath, {}, adminToken);
-  users = await usersResponse.json();
-  user = users[0];
+
+  if (!user?.id) throw new Error('Keycloak demo user could not be resolved.');
+
+  const updateUserResponse = await request(`/admin/realms/${realm}/users/${user.id}`, {
+    method: 'PUT',
+    body: JSON.stringify({ ...user, enabled: true, email, emailVerified: true })
+  }, adminToken);
+  if (!updateUserResponse.ok) throw new Error(`Could not enable Keycloak demo user: ${updateUserResponse.status}`);
+
+  const resetPasswordResponse = await request(`/admin/realms/${realm}/users/${user.id}/reset-password`, {
+    method: 'PUT',
+    body: JSON.stringify({ type: 'password', value: password, temporary: false })
+  }, adminToken);
+  if (!resetPasswordResponse.ok) throw new Error(`Could not set Keycloak demo password: ${resetPasswordResponse.status}`);
+
+  const roleResponse = await request(`/admin/realms/${realm}/roles/${roleName}`, {}, adminToken);
+  if (!roleResponse.ok) throw new Error(`Could not load ${roleName} realm role: ${roleResponse.status}`);
+  const role = await roleResponse.json();
+  const mappingResponse = await request(`/admin/realms/${realm}/users/${user.id}/role-mappings/realm`, {
+    method: 'POST',
+    body: JSON.stringify([role])
+  }, adminToken);
+  if (!mappingResponse.ok && mappingResponse.status !== 409) {
+    throw new Error(`Could not assign ${roleName} role: ${mappingResponse.status}`);
+  }
+  return user;
 }
 
-if (!user?.id) throw new Error('Keycloak demo user could not be resolved.');
-
-const updateUserResponse = await request(`/admin/realms/${realm}/users/${user.id}`, {
-  method: 'PUT',
-  body: JSON.stringify({ ...user, enabled: true, email, emailVerified: true })
-}, adminToken);
-if (!updateUserResponse.ok) throw new Error(`Could not enable Keycloak demo user: ${updateUserResponse.status}`);
-
-const resetPasswordResponse = await request(`/admin/realms/${realm}/users/${user.id}/reset-password`, {
-  method: 'PUT',
-  body: JSON.stringify({ type: 'password', value: password, temporary: false })
-}, adminToken);
-if (!resetPasswordResponse.ok) throw new Error(`Could not set Keycloak demo password: ${resetPasswordResponse.status}`);
-
-const roleResponse = await request(`/admin/realms/${realm}/roles/partner-admin`, {}, adminToken);
-if (!roleResponse.ok) throw new Error(`Could not load partner-admin realm role: ${roleResponse.status}`);
-const role = await roleResponse.json();
-const mappingResponse = await request(`/admin/realms/${realm}/users/${user.id}/role-mappings/realm`, {
-  method: 'POST',
-  body: JSON.stringify([role])
-}, adminToken);
-if (!mappingResponse.ok && mappingResponse.status !== 409) {
-  throw new Error(`Could not assign partner-admin role: ${mappingResponse.status}`);
-}
+const user = await provisionUser(username, email, fullName, password, 'partner-admin');
+const reviewer = await provisionUser('revisor', 'revisor@orbe.local', 'Revisor Local',
+  process.env.ORBE_DEV_REVIEWER_PASSWORD, 'orbe-manager');
 
 const psql = spawnSync('docker', [
   'compose', '--env-file', '.env', '-f', 'infra/docker/docker-compose.yml', 'exec', '-T', 'postgres',
   'psql', '-U', 'postgres', '-d', 'orbe', '-v', 'ON_ERROR_STOP=1',
   '-v', `idp_subject=${user.id}`,
+  '-v', `review_subject=${reviewer.id}`,
   '-v', `email=${email}`,
   '-v', `full_name=${fullName}`,
   '-v', `deployment_mode=${process.env.ORBE_DEPLOYMENT_MODE ?? 'shared'}`,
@@ -116,8 +125,9 @@ const identity = spawnSync('docker', [
   'compose', '--env-file', '.env', '-f', 'infra/docker/docker-compose.yml', 'exec', '-T', 'postgres',
   'psql', '-U', 'postgres', '-d', 'orbe', '-v', 'ON_ERROR_STOP=1', '-tA',
   '-v', `idp_subject=${user.id}`,
-  '-c', "SELECT id::text FROM core.users WHERE idp_subject=:'idp_subject' AND status='active'"
-], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+  '-f', '-'
+], { cwd: root, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'],
+  input: "SELECT id::text FROM core.users WHERE idp_subject=:'idp_subject' AND status='active';\n" });
 if (identity.status !== 0 || !/^[0-9a-f-]{36}$/i.test(identity.stdout.trim())) throw new Error('Could not resolve the active development automation identity.');
 const envPath = resolve(root, '.env');
 let envText = readFileSync(envPath, 'utf8');

@@ -1,3 +1,4 @@
+import { requiredRow } from '../database/required-row.js';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { TenantDatabaseService } from '../database/tenant-database.service.js';
 import { isValidCnpj, normalizeCnpj } from '../common/cnpj.js';
@@ -45,7 +46,7 @@ export class PlatformAdminService {
         'SELECT core.admin_create_tenant($1,$2,$3,$4,$5,$6,$7,$8) AS tenant_id',
         [slug, legalName, tradeName, cnpj, mode, deploymentKey, ownerUserId, role]
       );
-      return { id: result.rows[0].tenant_id, slug, legalName, deploymentMode: mode };
+      return { id: requiredRow(result).tenant_id, slug, legalName, deploymentMode: mode };
     });
   }
 
@@ -77,7 +78,7 @@ export class PlatformAdminService {
     const expiresAt=stringField(input.expiresAt,'expiresAt',10,40);
     return this.withAdmin(userId,async()=>{
       const r=await this.db.query<{grant_id:string}>('SELECT core.admin_grant_support($1,$2,$3,$4::timestamptz) AS grant_id',[tenantId,supportUserId,reason,expiresAt]);
-      return {grantId:r.rows[0].grant_id,tenantId,supportUserId,expiresAt};
+      return {grantId:requiredRow(r).grant_id,tenantId,supportUserId,expiresAt};
     });
   }
   async revokeSupport(userId:string,grantId:string) {

@@ -6,5 +6,5 @@ export const WORKFLOW_TRANSITIONS: Readonly<Record<string, readonly string[]>> =
   delivered: ['completed'], completed: [], cancelled: []
 };
 export function canTransition(from:string,to:string):boolean {
-  return Object.hasOwn(WORKFLOW_TRANSITIONS,from) && WORKFLOW_TRANSITIONS[from].includes(to);
+  return Object.hasOwn(WORKFLOW_TRANSITIONS,from) && WORKFLOW_TRANSITIONS[from]?.includes(to) === true;
 }

@@ -1,5 +1,7 @@
+import { requiredRow } from '../database/required-row.js';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID, X509Certificate, createSecureContext } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID, X509Certificate } from 'node:crypto';
+import { createSecureContext } from 'node:tls';
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,7 +9,7 @@ import { join } from 'node:path';
 import { TenantDatabaseService } from '../database/tenant-database.service.js';
 import { isValidCnpj, normalizeCnpj } from '../common/cnpj.js';
 
-export interface StoredCredentialMaterial { pfx: Buffer; passphrase: string; id: string; subject: string; validUntil: string; }
+export interface StoredCredentialMaterial { pfx: Buffer; passphrase: string; id: string; subject: string; validUntil: string; revocationStatus: string; }
 
 @Injectable()
 export class OfficialSecurityService {
@@ -76,7 +78,7 @@ export class OfficialSecurityService {
     const pfxHash = createHash('sha256').update(pfx).digest('hex');
     const fingerprint = certificate.fingerprint256.replace(/:/g,'').toLowerCase();
     const result = await this.db.query(`INSERT INTO government.integration_credentials(tenant_id,id,credential_name,purposes,encrypted_payload,nonce,auth_tag,pfx_sha256,certificate_subject,certificate_issuer,certificate_serial,certificate_fingerprint,valid_from,valid_until,revocation_status,revocation_checked_at,uploaded_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id,credential_name AS name,purposes,certificate_subject AS subject,certificate_issuer AS issuer,certificate_serial AS serial,certificate_fingerprint AS fingerprint,valid_from AS "validFrom",valid_until AS "validUntil",revocation_status AS "revocationStatus",revocation_checked_at AS "revocationCheckedAt",status,created_at AS "createdAt"`, [this.tenant(),id,input.name.trim(),purposes,encrypted.ciphertext,encrypted.nonce,encrypted.tag,pfxHash,certificate.subject,certificate.issuer,certificate.serialNumber,fingerprint,validFrom.toISOString(),validTo.toISOString(),revocationStatus.status,revocationStatus.checkedAt,userId]);
-    return result.rows[0];
+    return requiredRow(result);
   }
   async listCredentials() {
     const result = await this.db.query(`SELECT id,credential_name AS name,purposes,certificate_subject AS subject,certificate_issuer AS issuer,certificate_serial AS serial,certificate_fingerprint AS fingerprint,valid_from AS "validFrom",valid_until AS "validUntil",revocation_status AS "revocationStatus",revocation_checked_at AS "revocationCheckedAt",status,created_at AS "createdAt" FROM government.integration_credentials WHERE tenant_id=$1 ORDER BY created_at DESC`, [this.tenant()]);
@@ -85,7 +87,7 @@ export class OfficialSecurityService {
   async credentialMaterial(id: string, purpose: string): Promise<StoredCredentialMaterial> {
     const result = await this.db.query(`SELECT id,purposes,encrypted_payload,nonce,auth_tag,certificate_subject AS subject,valid_until AS "validUntil",revocation_status AS "revocationStatus",status FROM government.integration_credentials WHERE tenant_id=$1 AND id=$2`, [this.tenant(),id]);
     if (!result.rowCount) throw new NotFoundException('Government certificate not found.');
-    const row = result.rows[0];
+    const row = requiredRow(result);
     if (row.status !== 'active' || new Date(row.validUntil).getTime() <= Date.now()) throw new ConflictException('Government certificate is inactive or expired.');
     if(process.env.NODE_ENV==='production' && process.env.ORBE_REQUIRE_CERT_REVOCATION_CHECK!=='false' && row.revocationStatus!=='good') throw new ConflictException('Production government calls require a current successful ICP-Brasil certificate revocation check.');
     if (!(row.purposes as string[]).includes(purpose)) throw new ConflictException(`Certificate is not authorized for ${purpose}.`);
@@ -93,13 +95,13 @@ export class OfficialSecurityService {
     const payload = JSON.parse(plaintext.toString('utf8')) as { pfxBase64: string; passphrase: string };
     const pfx = Buffer.from(payload.pfxBase64,'base64');
     createSecureContext({ pfx, passphrase: payload.passphrase, minVersion: 'TLSv1.2' });
-    return { pfx, passphrase: payload.passphrase, id, subject: row.subject, validUntil: new Date(row.validUntil).toISOString() };
+    return { pfx, passphrase: payload.passphrase, id, subject: row.subject, validUntil: new Date(row.validUntil).toISOString(), revocationStatus: row.revocationStatus };
   }
   async createProcuration(userId: string, input: { credentialId: string; grantorCnpj: string; representativeCnpj: string; scopes: string[]; validFrom: string; validUntil: string; evidenceDocumentId: string }) {
     const grantor = normalizeCnpj(input.grantorCnpj); const representative = normalizeCnpj(input.representativeCnpj);
     const credential=await this.db.query(`SELECT id,status,certificate_subject AS subject,valid_until AS "validUntil" FROM government.integration_credentials WHERE tenant_id=$1 AND id=$2`,[this.tenant(),input.credentialId]);
-    if(!credential.rowCount || credential.rows[0].status!=='active' || new Date(credential.rows[0].validUntil).getTime()<=Date.now()) throw new ConflictException('An active, unexpired ICP-Brasil certificate must be linked to the procuration.');
-    const subject=String(credential.rows[0].subject);
+    if(!credential.rowCount || requiredRow(credential).status!=='active' || new Date(requiredRow(credential).validUntil).getTime()<=Date.now()) throw new ConflictException('An active, unexpired ICP-Brasil certificate must be linked to the procuration.');
+    const subject=String(requiredRow(credential).subject);
     const subjectCnpj=subject.match(/(?:serialNumber|SERIALNUMBER)\s*=\s*(?:[^0-9A-Z]*)([0-9A-Z]{12}[0-9]{2})/i)?.[1];
     if(subjectCnpj && normalizeCnpj(subjectCnpj)!==representative) throw new BadRequestException('Procuration representative CNPJ does not match the certificate subject serial number.');
     if (!isValidCnpj(grantor) || !isValidCnpj(representative) || grantor === representative) throw new BadRequestException('Grantor and representative CNPJs must be valid and different.');
@@ -110,12 +112,12 @@ export class OfficialSecurityService {
     const doc = await this.db.query(`SELECT id FROM docs.documents WHERE tenant_id=$1 AND id=$2 AND status='active'`, [this.tenant(),input.evidenceDocumentId]);
     if (!doc.rowCount) throw new NotFoundException('Active procuration evidence document not found.');
     const result = await this.db.query(`INSERT INTO government.integration_procurations(tenant_id,credential_id,grantor_cnpj,representative_cnpj,scopes,valid_from,valid_until,evidence_document_id,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,grantor_cnpj AS "grantorCnpj",representative_cnpj AS "representativeCnpj",scopes,valid_from AS "validFrom",valid_until AS "validUntil",status,evidence_document_id AS "evidenceDocumentId",created_at AS "createdAt"`, [this.tenant(),input.credentialId,grantor,representative,input.scopes,from.toISOString().slice(0,10),until.toISOString().slice(0,10),input.evidenceDocumentId,userId]);
-    return result.rows[0];
+    return requiredRow(result);
   }
   async approveProcuration(userId: string, id: string, approved: boolean) {
     const result = await this.db.query(`UPDATE government.integration_procurations SET status=$3,approved_by=$4,approved_at=now(),updated_at=now() WHERE tenant_id=$1 AND id=$2 AND status='pending_review' RETURNING id,status,grantor_cnpj AS "grantorCnpj",representative_cnpj AS "representativeCnpj",scopes,valid_until AS "validUntil"`, [this.tenant(),id,approved?'active':'rejected',userId]);
     if (!result.rowCount) throw new NotFoundException('Pending procuration not found.');
-    return result.rows[0];
+    return requiredRow(result);
   }
   async assertGrantorEstablishment(cnpj: string) {
     const normalized=normalizeCnpj(cnpj);
@@ -154,7 +156,7 @@ export class OfficialSecurityService {
     if(typeof extra.consultSoapAction==='string'&&(extra.consultSoapAction.length>512||/[\r\n\"]/.test(extra.consultSoapAction)))throw new BadRequestException('consultSoapAction must be a URI without control characters or quotes.');
     for(const key of ['soapBodyNamespace','esocialSoapNamespace','esocialConsultNamespace']){const value=extra[key];if(value!==undefined&&(typeof value!=='string'||!/^https:\/\//.test(value)||/[\"'<>\r\n]/.test(value)))throw new BadRequestException(`${key} must be a valid HTTPS XML namespace URI.`);}
     const result = await this.db.query(`INSERT INTO government.connector_configs(tenant_id,system_code,jurisdiction,environment,endpoint_url,api_version,certificate_id,procuration_id,soap_action,extra_config,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11) RETURNING id,system_code AS "systemCode",jurisdiction,environment,endpoint_url AS "endpointUrl",api_version AS "apiVersion",certificate_id AS "certificateId",procuration_id AS "procurationId",status`, [this.tenant(),input.systemCode,input.jurisdiction.trim().toUpperCase(),input.environment,url.toString(),input.apiVersion,input.certificateId??null,input.procurationId??null,input.soapAction??null,JSON.stringify(extra),userId]);
-    return result.rows[0];
+    return requiredRow(result);
   }
   async listConnectors() {
     const result = await this.db.query(`SELECT id,system_code AS "systemCode",jurisdiction,environment,endpoint_url AS "endpointUrl",api_version AS "apiVersion",certificate_id AS "certificateId",procuration_id AS "procurationId",status,last_tested_at AS "lastTestedAt",last_test_status AS "lastTestStatus",last_test_summary AS "lastTestSummary" FROM government.connector_configs WHERE tenant_id=$1 ORDER BY system_code,jurisdiction,environment`, [this.tenant()]);
@@ -163,18 +165,18 @@ export class OfficialSecurityService {
   async connectorForTest(id: string) {
     const result = await this.db.query(`SELECT id,system_code AS "systemCode",jurisdiction,environment,endpoint_url AS "endpointUrl",api_version AS "apiVersion",certificate_id AS "certificateId",procuration_id AS "procurationId",soap_action AS "soapAction",extra_config AS "extraConfig",status FROM government.connector_configs WHERE tenant_id=$1 AND id=$2 AND status IN ('draft','active')`, [this.tenant(),id]);
     if (!result.rowCount) throw new NotFoundException('Government connector not found.');
-    return result.rows[0];
+    return requiredRow(result);
   }
 
   async connector(id: string) {
     const result = await this.db.query(`SELECT id,system_code AS "systemCode",jurisdiction,environment,endpoint_url AS "endpointUrl",api_version AS "apiVersion",certificate_id AS "certificateId",procuration_id AS "procurationId",soap_action AS "soapAction",extra_config AS "extraConfig",status FROM government.connector_configs WHERE tenant_id=$1 AND id=$2 AND status='active'`, [this.tenant(),id]);
     if (!result.rowCount) throw new NotFoundException('Active government connector not found.');
-    return result.rows[0];
+    return requiredRow(result);
   }
   async activateConnector(id: string) {
     const result = await this.db.query(`SELECT id,system_code AS "systemCode",certificate_id AS "certificateId",procuration_id AS "procurationId",environment,last_test_status AS "lastTestStatus" FROM government.connector_configs WHERE tenant_id=$1 AND id=$2 AND status='draft'`, [this.tenant(),id]);
     if (!result.rowCount) throw new NotFoundException('Draft government connector not found.');
-    const row=result.rows[0];
+    const row=requiredRow(result);
     if(row.lastTestStatus!=='success') throw new ConflictException('Run a successful TLS/mTLS connector test before activation.');
     if (!row.certificateId || (row.systemCode!=='ESOCIAL' && !row.procurationId)) throw new ConflictException('Connector activation requires a valid client certificate and, except for eSocial, an approved procuration.');
     const purposes:Record<string,string>={SEFAZ_NFE:'NFE',SEFAZ_NFCE:'NFCE',SEFAZ_CTE:'CTE',NFSE_NACIONAL:'NFSE',NFSE_MUNICIPAL:'NFSE',ESOCIAL:'ESOCIAL',REDESIM:'REDESIM',JUNTA_COMERCIAL:'REDESIM',PREFEITURA:'NFSE'};

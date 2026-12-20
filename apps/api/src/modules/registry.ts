@@ -395,3 +395,5 @@ export const MODULES: ModuleDefinition[] = [
     "adminOnly": true
   }
 ];
+
+export const MODULE_BY_SLUG = new Map(MODULES.map(module => [module.slug, module]));

@@ -22,6 +22,9 @@ if (existsSync(envPath)) {
     chmodSync(envPath, 0o600);
     console.log('Added a new ORBE_CONTEXT_HMAC_SECRET to the existing .env file.');
   }
+  if (!/^ORBE_DEV_REVIEWER_PASSWORD=.+$/m.test(existing)) {
+    existing = existing.trimEnd() + '\nORBE_DEV_REVIEWER_PASSWORD=' + randomBytes(24).toString('base64url') + '\n';
+  }
   const backupKeyLine = existing.match(/^ORBE_BACKUP_ENCRYPTION_KEY=(.*)$/im);
   if (!backupKeyLine || !backupKeyLine[1].trim() || backupKeyLine[1].trim() === '__BACKUP_ENCRYPTION_KEY__') {
     const generatedBackupKey = randomBytes(32).toString('base64');
@@ -62,6 +65,7 @@ const secrets = {
   '__CONTEXT_HMAC_SECRET__': randomBytes(32).toString('hex'),
   '__KEYCLOAK_DB_PASSWORD__': randomBytes(32).toString('hex'),
   '__KC_ADMIN_PASSWORD__': randomBytes(32).toString('hex'),
+  '__DEV_REVIEWER_PASSWORD__': randomBytes(24).toString('base64url'),
   '__DEV_USER_PASSWORD__': randomBytes(24).toString('base64url'),
   '__PII_ENCRYPTION_KEY__': randomBytes(32).toString('base64'),
   '__BILLING_ENCRYPTION_KEY__': randomBytes(32).toString('base64'),
@@ -79,4 +83,4 @@ syncWebEnv();
 console.log('Created .env with locally generated secrets. Keep this file private.');
 console.log('Local Keycloak admin: admin / value of KC_BOOTSTRAP_ADMIN_PASSWORD in .env');
 console.log('Local demo user: gabriel@orbe.local');
-console.log(`Local demo password: ${secrets.__DEV_USER_PASSWORD__}`);
+console.log('Local demo password is stored in ORBE_DEV_USER_PASSWORD in .env.');

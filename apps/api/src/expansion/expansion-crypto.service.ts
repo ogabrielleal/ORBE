@@ -39,7 +39,7 @@ function isValidCpf(cpf: string): boolean {
   const digits = cpf.split('').map(Number);
   for (let position = 9; position < 11; position += 1) {
     let sum = 0;
-    for (let i = 0; i < position; i += 1) sum += digits[i] * ((position + 1) - i);
+    for (let i = 0; i < position; i += 1) sum += digits[i]! * ((position + 1) - i);
     const remainder = (sum * 10) % 11;
     const check = remainder === 10 ? 0 : remainder;
     if (digits[position] !== check) return false;

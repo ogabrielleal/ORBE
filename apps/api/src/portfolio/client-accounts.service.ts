@@ -1,3 +1,4 @@
+import { requiredRow } from '../database/required-row.js';
 import { ConflictException, Injectable } from '@nestjs/common';
 import { TenantDatabaseService } from '../database/tenant-database.service.js';
 
@@ -32,7 +33,7 @@ export class ClientAccountsService {
     const tenantId=this.tenantDatabase.currentTenantId();
     const limits=await this.tenantDatabase.query<{max_client_accounts:number}>(`SELECT max_client_accounts FROM core.tenant_limits WHERE tenant_id=$1 FOR UPDATE`,[tenantId]);
     const current=await this.tenantDatabase.query<{total:number}>(`SELECT count(*)::int AS total FROM crm.client_accounts WHERE tenant_id=$1`,[tenantId]);
-    if(limits.rows[0] && current.rows[0].total>=limits.rows[0].max_client_accounts) throw new ConflictException('O limite de contas de clientes deste parceiro foi atingido.');
+    if(limits.rows[0] && requiredRow(current).total>=requiredRow(limits).max_client_accounts) throw new ConflictException('O limite de contas de clientes deste parceiro foi atingido.');
     try {
       const result = await this.tenantDatabase.query(
         `INSERT INTO crm.client_accounts (tenant_id, legal_name, trade_name, external_code)
@@ -41,7 +42,7 @@ export class ClientAccountsService {
                    external_code AS "externalCode", status, created_at AS "createdAt"`,
         [tenantId, input.legalName, input.tradeName ?? null, input.externalCode ?? null]
       );
-      await this.tenantDatabase.query(`INSERT INTO audit.events(tenant_id,actor_user_id,action_code,entity_type,entity_id,details) VALUES($1,core.current_user_id(),$2,$3,$4,$5::jsonb)`,[tenantId,'portfolio.client_account.created','client_account',result.rows[0].id,JSON.stringify({legalName:input.legalName})]);
+      await this.tenantDatabase.query(`INSERT INTO audit.events(tenant_id,actor_user_id,action_code,entity_type,entity_id,details) VALUES($1,core.current_user_id(),$2,$3,$4,$5::jsonb)`,[tenantId,'portfolio.client_account.created','client_account',requiredRow(result).id,JSON.stringify({legalName:input.legalName})]);
       return result.rows[0];
     } catch (error) {
       if (isUniqueViolation(error)) {

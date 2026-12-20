@@ -3,7 +3,6 @@
 -- Platform-wide internal domains are protected by core.is_platform_admin(), not partner tenant RLS.
 
 BEGIN;
-BEGIN;
 CREATE SCHEMA IF NOT EXISTS support;
 CREATE SCHEMA IF NOT EXISTS quality;
 CREATE SCHEMA IF NOT EXISTS company_finance;
@@ -295,9 +294,8 @@ DO $$ DECLARE t regclass; BEGIN
  'hr.positions'::regclass,'hr.employees'::regclass,'hr.requisitions'::regclass,'hr.training_records'::regclass,
  'hr.performance_reviews'::regclass,'hr.lifecycle_events'::regclass,
  'itsm.tickets'::regclass,'itsm.assets'::regclass,'itsm.software_licenses'::regclass,'itsm.change_requests'::regclass,
- 'itsm.backup_jobs'::regclass,'itsm.audit_events'::regclass,'itsm.ticket_comments'::regclass,
- 'itsm.asset_movements'::regclass,'itsm.license_assignments'::regclass,'itsm.change_history'::regclass,
- 'management.platform_outbox'::regclass,'management.automation_runs'::regclass,'management.sla_breach_events'::regclass
+ 'itsm.backup_jobs'::regclass,'itsm.audit_events'::regclass,
+ 'management.platform_outbox'::regclass
  ] LOOP
   EXECUTE format('ALTER TABLE %s ENABLE ROW LEVEL SECURITY',t);
   EXECUTE format('ALTER TABLE %s FORCE ROW LEVEL SECURITY',t);

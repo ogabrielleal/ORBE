@@ -75,7 +75,6 @@ CREATE TABLE IF NOT EXISTS engine.executions (
   CHECK(competence IS NULL OR competence ~ '^\d{4}-(0[1-9]|1[0-2])$')
 );
 CREATE INDEX IF NOT EXISTS ix_engine_exec_lookup ON engine.executions(tenant_id,department_code,competence,created_at DESC);
-CREATE INDEX IF NOT EXISTS ix_tax_assessment_status ON tax.assessments(tenant_id,status,competence DESC);
 
 CREATE TABLE IF NOT EXISTS tax.assessments (
   tenant_id uuid NOT NULL,
@@ -97,6 +96,7 @@ CREATE TABLE IF NOT EXISTS tax.assessments (
   FOREIGN KEY(tenant_id,approved_by) REFERENCES core.tenant_memberships(tenant_id,user_id),
   CHECK(total_tax_cents >= 0)
 );
+CREATE INDEX IF NOT EXISTS ix_tax_assessment_status ON tax.assessments(tenant_id,status,competence DESC);
 
 CREATE TABLE IF NOT EXISTS accounting.chart_of_accounts (
   tenant_id uuid NOT NULL,

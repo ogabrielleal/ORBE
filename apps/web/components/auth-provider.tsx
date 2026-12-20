@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode
 } from 'react';
@@ -26,16 +27,30 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [keycloak] = useState<Keycloak>(() => createKeycloakClient());
+  const client = useRef<Keycloak | null>(null);
+  const initialization = useRef<Promise<boolean> | null>(null);
   const [status, setStatus] = useState<AuthStatus>('initializing');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let mounted = true;
 
-    keycloak.onAuthSuccess = () => {
-      if (mounted) setStatus('authenticated');
-    };
+    // Keycloak depends on the browser and only allows one init per instance.
+    // Strict Mode runs setup twice with the same refs in development.
+    let keycloak: Keycloak;
+    try {
+      keycloak = client.current ??= createKeycloakClient();
+      initialization.current ??= keycloak.init({
+        onLoad: 'check-sso',
+        pkceMethod: 'S256',
+        checkLoginIframe: false,
+        responseMode: 'query'
+      });
+    } catch {
+      setError('Confira a configuração do Keycloak no ambiente do ORBE.');
+      setStatus('error');
+      return;
+    }
     keycloak.onAuthLogout = () => {
       if (mounted) setStatus('anonymous');
     };
@@ -45,16 +60,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
     };
 
-    keycloak.init({
-      onLoad: 'check-sso',
-      pkceMethod: 'S256',
-      checkLoginIframe: false,
-      responseMode: 'query'
-    }).then((authenticated) => {
+    initialization.current.then((authenticated) => {
       if (mounted) setStatus(authenticated ? 'authenticated' : 'anonymous');
-    }).catch((initError: unknown) => {
+    }).catch(() => {
       if (mounted) {
-        setError(initError instanceof Error ? initError.message : 'Keycloak initialization failed.');
+        setError('Não foi possível conectar ao serviço de autenticação.');
         setStatus('error');
       }
     });
@@ -62,22 +72,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       mounted = false;
     };
-  }, [keycloak]);
+  }, []);
 
   const login = useCallback(async () => {
-    await keycloak.login({ redirectUri: window.location.origin });
-  }, [keycloak]);
+    try {
+      await client.current?.login({ redirectUri: window.location.href });
+    } catch {
+      setError('Não foi possível iniciar o login.');
+      setStatus('error');
+    }
+  }, []);
 
   const logout = useCallback(async () => {
-    await keycloak.logout({ redirectUri: window.location.origin });
-  }, [keycloak]);
+    try {
+      await client.current?.logout({ redirectUri: window.location.origin + '/' });
+    } catch {
+      setError('Falha ao encerrar a sessão. Tente novamente.');
+      setStatus('error');
+    }
+  }, []);
 
   const getAccessToken = useCallback(async () => {
-    if (!keycloak.authenticated) throw new Error('User is not authenticated.');
+    const keycloak = client.current;
+    if (!keycloak?.authenticated) throw new Error('Entre para acessar o sistema.');
     await keycloak.updateToken(30);
-    if (!keycloak.token) throw new Error('Keycloak did not return an access token.');
+    if (!keycloak.token) throw new Error('Sua sessão expirou. Entre novamente.');
     return keycloak.token;
-  }, [keycloak]);
+  }, []);
 
   const value = useMemo<AuthContextValue>(() => ({
     status,
@@ -88,6 +109,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     getAccessToken
   }), [status, error, login, logout, getAccessToken]);
 
+  if (status === 'initializing') {
+    return <main className="production-shell" role="status">Conectando ao ORBE…</main>;
+  }
+  if (status === 'error') {
+    return <main className="production-shell"><p role="alert">{error}</p>
+      <button onClick={() => window.location.reload()}>Tentar novamente</button>
+    </main>;
+  }
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

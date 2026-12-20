@@ -1,5 +1,6 @@
+import { requiredRow } from '../database/required-row.js';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { hashJson, calculateIrpf, toCents, validateIrpfRules, type IrpfRules } from './expansion.engines.js';
+import { hashJson, calculateIrpf, toCents, validateIrpfRules, type IrpfItemInput, type IrpfRules } from './expansion.engines.js';
 import { ExpansionCryptoService } from './expansion-crypto.service.js';
 import { ExpansionService } from './expansion.service.js';
 import { TenantDatabaseService } from '../database/tenant-database.service.js';
@@ -33,29 +34,29 @@ export class IrpfService {
     const current = await this.db.query(`SELECT coalesce(max(version_number),0)::int AS version FROM expansion.irpf_rule_versions WHERE tenant_id=$1 AND tax_year=$2`, [this.tenant(), input.taxYear]);
     const version = (current.rows[0]?.version ?? 0) + 1;
     const r = await this.db.query(`INSERT INTO expansion.irpf_rule_versions(tenant_id,tax_year,version_number,rules_json,source_references,created_by) VALUES($1,$2,$3,$4::jsonb,$5::jsonb,$6) RETURNING id,tax_year AS "taxYear",version_number AS "versionNumber",status,created_at AS "createdAt"`, [this.tenant(), input.taxYear, version, JSON.stringify(input.rules), JSON.stringify(input.sourceReferences ?? []), userId]);
-    await this.audit(userId, 'expansion.irpf.rule_version.created', 'irpf_rule_version', r.rows[0].id, { taxYear: input.taxYear, version });
+    await this.audit(userId, 'expansion.irpf.rule_version.created', 'irpf_rule_version', requiredRow(r).id, { taxYear: input.taxYear, version });
     return r.rows[0];
   }
 
   async approveRuleVersion(userId: string, id: string) {
     const current = await this.db.query(`SELECT created_by AS "createdBy",tax_year AS "taxYear",rules_json AS rules FROM expansion.irpf_rule_versions WHERE tenant_id=$1 AND id=$2 AND status IN ('draft','in_review') FOR UPDATE`, [this.tenant(), id]);
     if (!current.rowCount) throw new NotFoundException('Versão de regras não encontrada ou fora da etapa de aprovação.');
-    if (current.rows[0].createdBy === userId) throw new ConflictException('O autor do pacote de regras não pode aprová-lo.');
-    try { validateIrpfRules(current.rows[0].rules as IrpfRules); } catch (error) { throw new BadRequestException(error instanceof Error ? error.message : 'Pacote de regras inválido.'); }
+    if (requiredRow(current).createdBy === userId) throw new ConflictException('O autor do pacote de regras não pode aprová-lo.');
+    try { validateIrpfRules(requiredRow(current).rules as IrpfRules); } catch (error) { throw new BadRequestException(error instanceof Error ? error.message : 'Pacote de regras inválido.'); }
     const r = await this.db.query(`UPDATE expansion.irpf_rule_versions SET status='approved',approved_by=$3,approved_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING id,status,approved_by AS "approvedBy",approved_at AS "approvedAt"`, [this.tenant(), id, userId]);
-    await this.audit(userId, 'expansion.irpf.rule_version.approved', 'irpf_rule_version', id, { taxYear: current.rows[0].taxYear });
+    await this.audit(userId, 'expansion.irpf.rule_version.approved', 'irpf_rule_version', id, { taxYear: requiredRow(current).taxYear });
     return r.rows[0];
   }
 
   async activateRuleVersion(userId: string, id: string) {
     const current = await this.db.query(`SELECT tax_year AS "taxYear",status,created_by AS "createdBy",approved_by AS "approvedBy" FROM expansion.irpf_rule_versions WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, [this.tenant(), id]);
     if (!current.rowCount) throw new NotFoundException('Versão de regras não encontrada.');
-    if (current.rows[0].status !== 'approved') throw new ConflictException('Somente uma versão aprovada pode ser ativada.');
-    if (current.rows[0].createdBy === userId || current.rows[0].approvedBy === userId) throw new ConflictException('A ativação deve ser feita por uma terceira pessoa, diferente do autor e do aprovador.');
-    await this.db.query(`UPDATE expansion.irpf_rule_versions SET status='retired' WHERE tenant_id=$1 AND tax_year=$2 AND status='active'`, [this.tenant(), current.rows[0].taxYear]);
+    if (requiredRow(current).status !== 'approved') throw new ConflictException('Somente uma versão aprovada pode ser ativada.');
+    if (requiredRow(current).createdBy === userId || requiredRow(current).approvedBy === userId) throw new ConflictException('A ativação deve ser feita por uma terceira pessoa, diferente do autor e do aprovador.');
+    await this.db.query(`UPDATE expansion.irpf_rule_versions SET status='retired' WHERE tenant_id=$1 AND tax_year=$2 AND status='active'`, [this.tenant(), requiredRow(current).taxYear]);
     const r = await this.db.query(`UPDATE expansion.irpf_rule_versions SET status='active',activated_by=$3,activated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING id,tax_year AS "taxYear",version_number AS "versionNumber",status,activated_at AS "activatedAt"`, [this.tenant(), id, userId]);
-    await this.audit(userId, 'expansion.irpf.rule_version.activated', 'irpf_rule_version', id, { taxYear: current.rows[0].taxYear });
-    await this.emit('expansion.irpf.rule_version.activated', 'irpf_rule_version', id, { taxYear: current.rows[0].taxYear });
+    await this.audit(userId, 'expansion.irpf.rule_version.activated', 'irpf_rule_version', id, { taxYear: requiredRow(current).taxYear });
+    await this.emit('expansion.irpf.rule_version.activated', 'irpf_rule_version', id, { taxYear: requiredRow(current).taxYear });
     return r.rows[0];
   }
 
@@ -81,8 +82,8 @@ export class IrpfService {
       scope: { taxYear: input.taxYear, dataPrivacy: 'cpf_encrypted_and_blind_indexed' }
     });
     const r = await this.db.query(`INSERT INTO expansion.irpf_cases(tenant_id,engagement_id,tax_year,declarant_name,cpf_ciphertext,cpf_blind_index,cpf_last4,client_reference,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,engagement_id AS "engagementId",tax_year AS "taxYear",declarant_name AS "declarantName",cpf_last4 AS "cpfLast4",status,created_at AS "createdAt"`, [this.tenant(), engagement.id, input.taxYear, input.declarantName.trim(), encrypted, blindIndex, input.cpf.replace(/\D/g, '').slice(-4), input.clientReference ?? null, userId]);
-    await this.event(userId, r.rows[0].id, 'case.created', 'Caso de IRPF criado; CPF armazenado criptografado e sem exposição em respostas.', { engagementId: engagement.id, taxYear: input.taxYear });
-    await this.audit(userId, 'expansion.irpf.case.created', 'irpf_case', r.rows[0].id, { taxYear: input.taxYear, cpfLast4: r.rows[0].cpfLast4 });
+    await this.event(userId, requiredRow(r).id, 'case.created', 'Caso de IRPF criado; CPF armazenado criptografado e sem exposição em respostas.', { engagementId: engagement.id, taxYear: input.taxYear });
+    await this.audit(userId, 'expansion.irpf.case.created', 'irpf_case', requiredRow(r).id, { taxYear: input.taxYear, cpfLast4: requiredRow(r).cpfLast4 });
     return r.rows[0];
   }
 
@@ -110,19 +111,19 @@ export class IrpfService {
     if (containsSensitiveIdentifier(input.details ?? {}) || /(?:^|\D)\d{11}(?:\D|$)/.test(input.description)) throw new BadRequestException('Não inclua CPF completo ou identificadores pessoais em texto livre. Use os campos protegidos do dossiê.');
     const current = await this.db.query(`SELECT status FROM expansion.irpf_cases WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, [this.tenant(), caseId]);
     if (!current.rowCount) throw new NotFoundException('Caso de IRPF não encontrado.');
-    if (['approved', 'filed', 'closed', 'cancelled'].includes(current.rows[0].status)) throw new ConflictException('O caso foi aprovado ou encerrado e não aceita alteração de itens.');
+    if (['approved', 'filed', 'closed', 'cancelled'].includes(requiredRow(current).status)) throw new ConflictException('O caso foi aprovado ou encerrado e não aceita alteração de itens.');
     if (input.supportingDocumentId) await this.assertDocument(input.supportingDocumentId);
     const r = await this.db.query(`INSERT INTO expansion.irpf_items(tenant_id,case_id,item_type,category_code,description,source_name,amount_cents,tax_withheld_cents,taxable,deductible,supporting_document_id,details_json,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13) RETURNING id,item_type AS "itemType",category_code AS "categoryCode",description,amount_cents::text AS "amountCents",tax_withheld_cents::text AS "taxWithheldCents",taxable,deductible,supporting_document_id AS "supportingDocumentId"`, [this.tenant(), caseId, input.itemType, input.categoryCode, input.description, input.sourceName ?? null, amount.toString(), withheld.toString(), input.taxable ?? false, input.deductible ?? false, input.supportingDocumentId ?? null, JSON.stringify(input.details ?? {}), userId]);
     await this.db.query(`UPDATE expansion.irpf_cases SET status='collecting',updated_at=now() WHERE tenant_id=$1 AND id=$2 AND status IN ('calculated','in_review')`, [this.tenant(), caseId]);
-    await this.event(userId, caseId, 'item.added', 'Item fiscal adicionado ao dossiê.', { itemId: r.rows[0].id, itemType: input.itemType });
-    await this.audit(userId, 'expansion.irpf.item.created', 'irpf_item', r.rows[0].id, { caseId, itemType: input.itemType });
+    await this.event(userId, caseId, 'item.added', 'Item fiscal adicionado ao dossiê.', { itemId: requiredRow(r).id, itemType: input.itemType });
+    await this.audit(userId, 'expansion.irpf.item.created', 'irpf_item', requiredRow(r).id, { caseId, itemType: input.itemType });
     return r.rows[0];
   }
 
   async linkDocument(userId: string, caseId: string, input: { documentId: string; documentType: string }) {
     const c = await this.db.query(`SELECT id,status FROM expansion.irpf_cases WHERE tenant_id=$1 AND id=$2`, [this.tenant(), caseId]);
     if (!c.rowCount) throw new NotFoundException('Caso de IRPF não encontrado.');
-    if (['filed', 'closed', 'cancelled'].includes(c.rows[0].status)) throw new ConflictException('O caso foi encerrado e não aceita novos documentos.');
+    if (['filed', 'closed', 'cancelled'].includes(requiredRow(c).status)) throw new ConflictException('O caso foi encerrado e não aceita novos documentos.');
     await this.assertDocument(input.documentId);
     const r = await this.db.query(`INSERT INTO expansion.irpf_case_documents(tenant_id,case_id,document_id,document_type,linked_by) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING case_id AS "caseId",document_id AS "documentId",document_type AS "documentType",linked_at AS "linkedAt"`, [this.tenant(), caseId, input.documentId, input.documentType, userId]);
     await this.event(userId, caseId, 'document.linked', 'Documento vinculado ao dossiê IRPF.', { documentId: input.documentId, documentType: input.documentType });
@@ -132,31 +133,31 @@ export class IrpfService {
   async calculateCase(userId: string, caseId: string, input?: { deductionMethod?: 'auto' | 'legal' | 'simplified' }) {
     const current = await this.db.query(`SELECT tax_year AS "taxYear",deduction_method AS "deductionMethod",status FROM expansion.irpf_cases WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, [this.tenant(), caseId]);
     if (!current.rowCount) throw new NotFoundException('Caso de IRPF não encontrado.');
-    if (['approved', 'filed', 'closed', 'cancelled'].includes(current.rows[0].status)) throw new ConflictException('O caso está aprovado ou encerrado. Reabra formalmente o caso antes de recalcular.');
-    const rules = await this.db.query(`SELECT id,version_number AS "versionNumber",rules_json AS rules FROM expansion.irpf_rule_versions WHERE tenant_id=$1 AND tax_year=$2 AND status='active'`, [this.tenant(), current.rows[0].taxYear]);
-    if (!rules.rowCount) throw new ConflictException(`Não existe pacote de regras IRPF aprovado e ativo para o ano-calendário ${current.rows[0].taxYear}. Cadastre, revise e ative uma versão antes de calcular.`);
-    const items = await this.db.query(`SELECT item_type AS "itemType",amount_cents::text AS "amountCents",tax_withheld_cents::text AS "taxWithheldCents",taxable,deductible FROM expansion.irpf_items WHERE tenant_id=$1 AND case_id=$2 ORDER BY created_at,id`, [this.tenant(), caseId]);
+    if (['approved', 'filed', 'closed', 'cancelled'].includes(requiredRow(current).status)) throw new ConflictException('O caso está aprovado ou encerrado. Reabra formalmente o caso antes de recalcular.');
+    const rules = await this.db.query(`SELECT id,version_number AS "versionNumber",rules_json AS rules FROM expansion.irpf_rule_versions WHERE tenant_id=$1 AND tax_year=$2 AND status='active'`, [this.tenant(), requiredRow(current).taxYear]);
+    if (!rules.rowCount) throw new ConflictException(`Não existe pacote de regras IRPF aprovado e ativo para o ano-calendário ${requiredRow(current).taxYear}. Cadastre, revise e ative uma versão antes de calcular.`);
+    const items = await this.db.query<IrpfItemInput>(`SELECT item_type AS "itemType",amount_cents::text AS "amountCents",tax_withheld_cents::text AS "taxWithheldCents",taxable,deductible FROM expansion.irpf_items WHERE tenant_id=$1 AND case_id=$2 ORDER BY created_at,id`, [this.tenant(), caseId]);
     if (!items.rowCount) throw new ConflictException('Inclua e classifique os rendimentos, deduções e pagamentos antes de calcular.');
-    const method = input?.deductionMethod ?? current.rows[0].deductionMethod;
+    const method = input?.deductionMethod ?? requiredRow(current).deductionMethod;
     if (!['auto','legal','simplified'].includes(method)) throw new BadRequestException('Método de dedução inválido.');
     let result: ReturnType<typeof calculateIrpf>;
-    try { result = calculateIrpf(items.rows, rules.rows[0].rules as IrpfRules, method); }
+    try { result = calculateIrpf(items.rows, requiredRow(rules).rules as IrpfRules, method); }
     catch (error) { throw new BadRequestException(error instanceof Error ? error.message : 'Não foi possível calcular a declaração.'); }
-    const inputHash = hashJson({ caseId, taxYear: current.rows[0].taxYear, ruleVersionId: rules.rows[0].id, method, items: items.rows });
+    const inputHash = hashJson({ caseId, taxYear: requiredRow(current).taxYear, ruleVersionId: requiredRow(rules).id, method, items: items.rows });
     await this.db.query(`UPDATE expansion.irpf_calculations SET status='superseded' WHERE tenant_id=$1 AND case_id=$2 AND status='calculated'`, [this.tenant(), caseId]);
-    const saved = await this.db.query(`INSERT INTO expansion.irpf_calculations(tenant_id,case_id,rule_version_id,input_hash,result_json,taxable_income_cents,deduction_cents,taxable_base_cents,tax_due_cents,refund_cents,created_by) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11) RETURNING id,status,rule_version_id AS "ruleVersionId",taxable_income_cents::text AS "taxableIncomeCents",deduction_cents::text AS "deductionCents",taxable_base_cents::text AS "taxableBaseCents",tax_due_cents::text AS "taxDueCents",refund_cents::text AS "refundCents",created_at AS "createdAt"`, [this.tenant(), caseId, rules.rows[0].id, inputHash, JSON.stringify(result), result.taxableIncomeCents, result.selectedDeductionCents, result.taxableBaseCents, result.taxDueCents, result.refundCents, userId]);
+    const saved = await this.db.query(`INSERT INTO expansion.irpf_calculations(tenant_id,case_id,rule_version_id,input_hash,result_json,taxable_income_cents,deduction_cents,taxable_base_cents,tax_due_cents,refund_cents,created_by) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11) RETURNING id,status,rule_version_id AS "ruleVersionId",taxable_income_cents::text AS "taxableIncomeCents",deduction_cents::text AS "deductionCents",taxable_base_cents::text AS "taxableBaseCents",tax_due_cents::text AS "taxDueCents",refund_cents::text AS "refundCents",created_at AS "createdAt"`, [this.tenant(), caseId, requiredRow(rules).id, inputHash, JSON.stringify(result), result.taxableIncomeCents, result.selectedDeductionCents, result.taxableBaseCents, result.taxDueCents, result.refundCents, userId]);
     await this.db.query(`UPDATE expansion.irpf_cases SET status='calculated',deduction_method=$3,updated_at=now() WHERE tenant_id=$1 AND id=$2`, [this.tenant(), caseId, method]);
-    await this.event(userId, caseId, 'calculation.completed', 'Cálculo determinístico concluído com versão de regras ativa; exige revisão técnica e aprovação do declarante.', { calculationId: saved.rows[0].id, ruleVersionId: rules.rows[0].id, inputHash });
-    await this.audit(userId, 'expansion.irpf.calculated', 'irpf_case', caseId, { calculationId: saved.rows[0].id, ruleVersionId: rules.rows[0].id, inputHash });
-    await this.emit('expansion.irpf.calculated', 'irpf_case', caseId, { calculationId: saved.rows[0].id, ruleVersionId: rules.rows[0].id, inputHash });
-    return { calculation: saved.rows[0], result, ruleVersion: { id: rules.rows[0].id, versionNumber: rules.rows[0].versionNumber, taxYear: current.rows[0].taxYear } };
+    await this.event(userId, caseId, 'calculation.completed', 'Cálculo determinístico concluído com versão de regras ativa; exige revisão técnica e aprovação do declarante.', { calculationId: requiredRow(saved).id, ruleVersionId: requiredRow(rules).id, inputHash });
+    await this.audit(userId, 'expansion.irpf.calculated', 'irpf_case', caseId, { calculationId: requiredRow(saved).id, ruleVersionId: requiredRow(rules).id, inputHash });
+    await this.emit('expansion.irpf.calculated', 'irpf_case', caseId, { calculationId: requiredRow(saved).id, ruleVersionId: requiredRow(rules).id, inputHash });
+    return { calculation: saved.rows[0], result, ruleVersion: { id: requiredRow(rules).id, versionNumber: requiredRow(rules).versionNumber, taxYear: requiredRow(current).taxYear } };
   }
 
   async approveCalculation(userId: string, caseId: string, calculationId: string, notes?: string) {
     const current = await this.db.query(`SELECT c.created_by AS "caseCreator",c.status AS "caseStatus",x.created_by AS "calculationCreator",x.status AS "calculationStatus" FROM expansion.irpf_cases c JOIN expansion.irpf_calculations x ON x.tenant_id=c.tenant_id AND x.case_id=c.id WHERE c.tenant_id=$1 AND c.id=$2 AND x.id=$3 FOR UPDATE`, [this.tenant(), caseId, calculationId]);
     if (!current.rowCount) throw new NotFoundException('Cálculo não encontrado para este caso.');
-    if (current.rows[0].calculationStatus !== 'calculated' || !['calculated', 'in_review'].includes(current.rows[0].caseStatus)) throw new ConflictException('Somente o cálculo vigente pode ser aprovado.');
-    if (current.rows[0].caseCreator === userId || current.rows[0].calculationCreator === userId) throw new ConflictException('A aprovação deve ser realizada por pessoa diferente de quem abriu o caso e executou o cálculo.');
+    if (requiredRow(current).calculationStatus !== 'calculated' || !['calculated', 'in_review'].includes(requiredRow(current).caseStatus)) throw new ConflictException('Somente o cálculo vigente pode ser aprovado.');
+    if (requiredRow(current).caseCreator === userId || requiredRow(current).calculationCreator === userId) throw new ConflictException('A aprovação deve ser realizada por pessoa diferente de quem abriu o caso e executou o cálculo.');
     await this.db.query(`UPDATE expansion.irpf_calculations SET status='approved',approved_by=$4,approved_at=now() WHERE tenant_id=$1 AND case_id=$2 AND id=$3`, [this.tenant(), caseId, calculationId, userId]);
     await this.db.query(`UPDATE expansion.irpf_cases SET status='approved',approved_by=$3,approved_at=now(),updated_at=now() WHERE tenant_id=$1 AND id=$2`, [this.tenant(), caseId, userId]);
     await this.event(userId, caseId, 'calculation.approved', 'Cálculo aprovado tecnicamente. A transmissão continua dependendo de autorização e operação no canal oficial.', { calculationId, notes });
@@ -189,7 +190,7 @@ function parseCents(value: string | number | bigint, field = 'amountCents'): big
 
 function isIsoDate(value: string): boolean {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const [year, month, day] = value.split('-').map(Number);
+  const year = Number(value.slice(0, 4)), month = Number(value.slice(5, 7)), day = Number(value.slice(8));
   const date = new Date(Date.UTC(year, month - 1, day));
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }

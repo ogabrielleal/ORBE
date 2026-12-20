@@ -1,0 +1,16 @@
+-- Include inside a test transaction. Create unique fixtures as the bootstrap role;
+-- callers run all assertions as orbe_app and end with ROLLBACK.
+SELECT gen_random_uuid() AS test_user_id,
+       gen_random_uuid() AS tenant_a,
+       gen_random_uuid() AS tenant_b \gset
+INSERT INTO core.users(id,idp_subject,email,full_name)
+VALUES (:'test_user_id', :'test_user_id', :'test_user_id' || '@orbe.invalid', 'Smoke Test');
+INSERT INTO core.tenants(id,slug,legal_name)
+VALUES (:'tenant_a', 'smoke-' || :'tenant_a', 'Smoke A'),
+       (:'tenant_b', 'smoke-' || :'tenant_b', 'Smoke B');
+INSERT INTO core.tenant_memberships(tenant_id,user_id,status,joined_at)
+VALUES (:'tenant_a', :'test_user_id', 'active', now());
+INSERT INTO crm.client_accounts(tenant_id,legal_name)
+VALUES (:'tenant_a','A - Visível'), (:'tenant_b','B - Não visível');
+\set test_tenant_id :tenant_a
+\set user_a :test_user_id

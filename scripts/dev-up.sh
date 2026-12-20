@@ -3,9 +3,7 @@ set -Eeuo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-if [[ ! -f .env ]]; then
-  node scripts/init-env.mjs
-fi
+node scripts/init-env.mjs
 
 set -a
 source .env
@@ -25,12 +23,12 @@ docker compose --env-file .env -f infra/docker/docker-compose.yml exec -T postgr
 
 echo "Waiting for Keycloak..."
 for _ in $(seq 1 90); do
-  if curl -fsS http://localhost:9000/health/ready >/dev/null 2>&1; then
+  if curl -fsS http://localhost:8080/realms/orbe/.well-known/openid-configuration >/dev/null 2>&1; then
     break
   fi
   sleep 2
 done
-curl -fsS http://localhost:9000/health/ready >/dev/null
+curl -fsS http://localhost:8080/realms/orbe/.well-known/openid-configuration >/dev/null
 
 echo "Applying PostgreSQL foundation migration..."
 pnpm db:migrate

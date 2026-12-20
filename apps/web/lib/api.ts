@@ -1,13 +1,11 @@
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001/api/v1';
 
-export async function apiRequest<T>(
-  path: string,
-  token: string,
-  options: { tenantId?: string; method?: string; body?: unknown; idempotencyKey?: string } = {}
-): Promise<T> {
+type RequestOptions = { tenantId?: string; method?: string; body?: unknown; idempotencyKey?: string };
+
+async function request(path: string, token: string, options: RequestOptions, binary = false, signal?: AbortSignal) {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
-    Accept: 'application/json'
+    Accept: binary ? '*/*' : 'application/json'
   };
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   if (options.tenantId) headers['X-Tenant-Id'] = options.tenantId;
@@ -17,14 +15,27 @@ export async function apiRequest<T>(
     method: options.method ?? 'GET',
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
-    cache: 'no-store'
+    cache: 'no-store',
+    signal
   });
 
   if (!response.ok) {
     const payload = await response.json().catch(() => null) as { message?: string | string[] } | null;
     const message = Array.isArray(payload?.message) ? payload.message.join(', ') : payload?.message;
-    throw new Error(message ?? `API request failed with status ${response.status}.`);
+    throw new Error(message ?? `Falha ao acessar a API (HTTP ${response.status}).`);
   }
+  return response;
+}
 
-  return response.json() as Promise<T>;
+export async function documentBlob(id: string, token: string, tenantId: string, signal?: AbortSignal) {
+  if (!tenantId || !id || !token) throw new Error('Selecione o escritório e o documento.');
+  const path = `/tenants/current/documents/${encodeURIComponent(id)}/download`;
+  return (await request(path, token, {tenantId}, true, signal)).blob();
+}
+
+export async function apiRequest<T>(path: string, token: string, options: RequestOptions = {}): Promise<T> {
+  const response = await request(path, token, options);
+  // Nest sends an empty body for a null result, e.g. no active subscription.
+  const content = await response.text();
+  return (content === '' ? null : JSON.parse(content)) as T;
 }

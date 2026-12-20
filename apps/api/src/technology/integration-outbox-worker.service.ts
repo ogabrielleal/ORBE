@@ -234,7 +234,7 @@ export class IntegrationOutboxWorkerService implements OnModuleInit, OnModuleDes
         FROM candidate c WHERE d.id=c.id
       RETURNING d.id,d.endpoint_id,d.event_id,d.source_tenant_id,d.event_type,d.payload,d.idempotency_key,d.attempts,d.max_attempts
     `, [this.workerId]);
-    if (!claimed.rowCount) return false;
+    if (!claimed.rows[0]) return false;
     const delivery = claimed.rows[0];
     try {
       const endpoint = await this.db.query<any>(`SELECT target_url,secret_reference FROM integration.webhook_endpoints WHERE id=$1 AND status='active'`, [delivery.endpoint_id]);
@@ -267,15 +267,15 @@ export class IntegrationOutboxWorkerService implements OnModuleInit, OnModuleDes
       FROM candidate c WHERE r.id=c.id
       RETURNING r.id,r.connection_id,r.operation_code,r.direction,r.payload,r.attempt_count,r.max_attempts
     `, [this.workerId]);
-    if (!claimed.rowCount) return false;
     const run = claimed.rows[0];
+    if (!run) return false;
     try {
       const connection = await this.db.query<any>(`
         SELECT c.provider_code,c.secret_reference,c.config,p.adapter_status
           FROM integration.connections c JOIN integration.providers p ON p.code=c.provider_code
          WHERE c.id=$1 AND c.status='active'
       `, [run.connection_id]);
-      if (!connection.rowCount) throw new Error('INTEGRATION_CONNECTION_NOT_ACTIVE');
+      if (!connection.rows[0]) throw new Error('INTEGRATION_CONNECTION_NOT_ACTIVE');
       const c = connection.rows[0];
       if (c.provider_code !== 'webhook.generic' || c.adapter_status !== 'available') {
         throw new TerminalIntegrationError(`NO_ADAPTER:${c.provider_code}`);

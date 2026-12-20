@@ -1,0 +1,46 @@
+# Inventário funcional do ORBE 0.20.0
+
+O frontend tem **12 rotas de aplicação**. Os 24 cartões da tela inicial abrem essas rotas e suas abas. Esta revisão cobre o que o código da interface oferece e quais etapas ainda precisam de integração ou de evidência de funcionamento. Abrir a página comprova o acesso à tela. Para aprovar o processo completo, é preciso conferir o resultado persistido, as permissões e as falhas esperadas.
+
+## Mapa das telas
+
+Os caminhos entre crases são relativos ao endereço do frontend. Cada página está em `apps/web/app/<rota>/page.tsx`.
+
+| Rota | O que o usuário pode fazer pela tela | Lacuna ou teste de aceite restante |
+|---|---|---|
+| `/` | Entrar, sair, buscar módulos, filtrar por área e abrir as telas pelo menu ou pelos cartões. | Os indicadores descrevem o catálogo. Faltam indicadores operacionais dinâmicos e visibilidade dos atalhos conforme o perfil e o plano. |
+| `/admin/foundation` | Gerir parceiros, usuários e permissões, registrar oportunidades, propostas, contratos, implantação, carteira, perfis departamentais e configuração visual. | Há operações com IDs técnicos e campos JSON digitados à mão. Falta um fluxo web de aceite do convite. Testar a entrega do convite, a conversão de uma oportunidade até a ativação do contrato e a revisão da implantação. |
+| `/portal` | Escolher escritório e CNPJ, registrar solicitação com anexos, consultar protocolos e notificações, ver os identificadores e baixar os documentos de entregas autorizadas e confirmar recebimento. | Testar o download com usuário autorizado e com acesso revogado. Verificar o destino dos anexos quando o cadastro da solicitação falha depois do envio. |
+| `/operations` | Consultar fila e detalhes da tarefa, mudar estado, editar checklist, comentar, enviar arquivos, consultar identificadores do GED, baixar documentos ativos e publicar entrega de tarefa aprovada. | A interface ainda não oferece todas as rotinas da API de atribuições, dependências e aprovações. Testar envio, revisão e entrega com usuários diferentes. |
+| `/departments` | Escolher o departamento e abrir o formulário correspondente, as integrações oficiais ou o portal. | É uma página de navegação. Indicadores de pendências, prazos e fechamentos por competência ainda não aparecem aqui. |
+| `/departments/operations` | Executar as 71 operações listadas por área abaixo. Consultar resultados e iniciar as próximas etapas. | Parte das operações exige copiar UUIDs e revisar dados de exemplo. Faltam seleção guiada dos registros relacionados e testes completos de cada fluxo com dados aprovados. |
+| `/departments/official` | Importar XML fiscal, validar a estrutura de arquivos SPED, preparar eventos do eSocial e consultar pacotes, protocolos e pré-requisitos. | O cadastro de certificados, procurações, conectores e evidências do PVA, a assinatura e a transmissão exigem etapas fora da tela. Seguir o [checklist oficial](official-layouts/P3_OFFICIAL_HOMOLOGATION_CHECKLIST.md) por conector e ambiente. |
+| `/management` | Abrir chamados, registrar não conformidades, lançamentos internos, funcionários, ativos e licenças de TI. | Exercitar fechamento de chamados, tratamento das não conformidades e conferência financeira. Confirmar a separação entre dados do escritório e da administração da plataforma. |
+| `/technology` | Consultar indicadores, janelas de manutenção, conexões, relatórios e execuções, cadastrar artigos e enviar notificações internas. | Validar as credenciais nos serviços externos, a execução de relatórios, as novas tentativas após falhas e a entrega de mensagens pelos canais contratados. |
+| `/expansion` | Gerir BPO financeiro, importar OFX, projetar caixa, registrar lotes, trabalhar com dossiês e regras anuais de IRPF e gerenciar projetos especializados. | O IRPF registra o protocolo de uma transmissão externa. Validar regras e resultados por exercício, conciliação de extratos, aprovação de lotes e rastreabilidade dos projetos. |
+| `/saas` | Administrar planos, versões, assinaturas, adicionais, cupons, ciclos de cobrança, baixa manual, estornos, consumo e registro da nota emitida externamente. | Executar ciclos com assinatura de teste, renovação, falha, recuperação e cancelamento. Verificar duplicidade em notificações de pagamento e liberação de funcionalidades conforme o contrato. |
+| `/billing` | Consultar assinatura, solicitar alteração e cancelamento, gerir adicionais, conferir faturas e consumo, abrir checkout e registrar referências tokenizadas. | O [fluxo de cobrança](runbooks/saas-billing.md) usa checkout por fatura e mudança de plano para o próximo ciclo. Débito automático recorrente por cartão, prorrata e emissão automática da nota da assinatura permanecem fora desse fluxo. |
+
+## Operações departamentais
+
+O catálogo em [department-actions.ts](../apps/web/lib/department-actions.ts) corresponde aos métodos e caminhos de [engines.controller.ts](../apps/api/src/engines/engines.controller.ts). Os números abaixo contam consultas e comandos distintos. Um formulário disponível pode depender de cadastro prévio, permissões, recursos contratados e aprovação independente.
+
+| Área | Consultas | Comandos | Fluxo a verificar de ponta a ponta |
+|---|---:|---:|---|
+| Regras | 1 | 4 | Cadastrar pacote, enviar arquivo JSON com versão, vigência e fontes, aprovar e ativar com perfis autorizados. Conferir qual versão é aplicada a cada competência. |
+| Fiscal | 4 | 7 | Receber lote, consultar e revisar documentos, calcular e aprovar apuração, criar obrigação, registrar preparo, revisão, aprovação e evidência de transmissão e fechar a competência. Testar documentos duplicados e períodos já fechados. |
+| Contábil | 4 | 16 | Cadastrar contas, validar, aprovar, postar e estornar lançamentos. Integrar fiscal, folha e depreciação. Conferir conciliação, balancete e demonstrativos contra resultados conhecidos. Obter aprovação independente dos demonstrativos e conciliações antes de fechar. |
+| Pessoal | 8 | 21 | Cadastrar empregador e colaborador, validar eventos, instrumentos coletivos, reajustes, apontamentos e afastamentos. Calcular e revisar folha mensal, férias, 13º e rescisão. Conferir folha e fechamento por competência. |
+| Societário | 2 | 4 | Abrir processo, anexar documentos faltantes, revisar requisitos, registrar protocolo externo, acompanhar exigências e concluir o caso. Conferir rejeições de transições inválidas e de documentos de outro escritório. |
+| **Total** | **19** | **52** | **71 operações** |
+
+## Evidência e prioridades
+
+O comando `node --test apps/web/test/*.test.mjs` executa nove testes locais. Eles comparam o catálogo com o controlador, verificam parâmetros e corpos das requisições, conferem as duas referências da revisão societária e a evidência específica de cada estado da obrigação fiscal, validam a leitura de JSON para regras e eventos e simulam uma resposta sem assinatura ativa. Também conferem a montagem da aprovação contábil e a integridade dos bytes, o contexto do escritório e a recusa de acesso no download com resposta simulada da API. Esses testes não transmitem documentos e não acessam o banco.
+
+Antes de trabalhar com dados reais, priorizar os seguintes cenários.
+
+1. **Troca de escritório e revogação de acesso.** Em cada tela com seletor, iniciar um cadastro, alternar o escritório e simular demora ou erro na consulta. Conferir se tabelas, arquivos, seleções, rascunhos e mensagens da empresa anterior são limpos. Há telas em que a troca apenas atualiza o identificador e dispara a consulta.
+2. **Documentos e aprovações.** Completar o percurso de uma solicitação até a entrega com pelo menos dois perfis. Conferir a leitura dos documentos somente por quem recebeu a autorização e a trilha de auditoria. Incluir rejeição, correção e tentativa de aprovação pelo próprio autor.
+3. **Cálculos e obrigações.** Registrar empresa fictícia, competência, versão das regras, fonte, entradas, resultado esperado, resultado obtido e responsável pela conferência. Anexar evidências dos validadores e recibos oficiais antes de liberar cada integração.
+4. **Usabilidade e falhas.** Testar teclado, celular, ausência de dados, formulários incompletos, arquivos inválidos, expiração de sessão e repetição de uma operação após perda de conexão. Conferir mensagens, persistência e ausência de duplicidade.

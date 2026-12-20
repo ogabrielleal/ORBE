@@ -1,3 +1,4 @@
+import { requiredRow } from '../database/required-row.js';
 import {
   BadRequestException, ConflictException, ForbiddenException, Injectable,
   NotFoundException, PayloadTooLargeException
@@ -81,8 +82,8 @@ export class ProductionService {
           AND cs.service_code=$3 AND cs.active=true
         ORDER BY c.starts_on DESC LIMIT 1`,[tenantId,input.establishmentId,input.serviceCode,input.departmentCode]);
       if (!coverage.rowCount) throw new ForbiddenException('Não existe contrato ativo cobrindo este CNPJ e serviço. Solicite ao administrador do escritório a regularização do escopo.');
-      contractId=coverage.rows[0].contract_id;
-      slaHours=Math.min(Math.max(coverage.rows[0].sla_hours??72,1),24*90);
+      contractId=requiredRow(coverage).contract_id;
+      slaHours=Math.min(Math.max(requiredRow(coverage).sla_hours??72,1),24*90);
     }
     const requestId=randomUUID(), requestCode=this.code('INT');
     const req=await this.db.query(`INSERT INTO ops.intake_requests(tenant_id,id,request_code,establishment_id,requested_by,department_code,service_code,competence,subject,description,priority,idempotency_key)
@@ -93,7 +94,7 @@ export class ProductionService {
     const work=await this.db.query(`INSERT INTO ops.work_items(tenant_id,id,establishment_id,contract_id,process_version_id,work_code,title,competence,status,priority,source_channel,due_at,sla_due_at,created_by,intake_request_id,metadata)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,'received',$9,'portal',$10,$10,$11,$12,$13::jsonb)
       RETURNING id,work_code AS "workCode",status,due_at AS "dueAt"`,
-      [tenantId,workId,input.establishmentId,contractId,process.rows[0].id,workCode,input.subject.trim(),input.competence??null,input.priority??'normal',due,userId,requestId,JSON.stringify({departmentCode:input.departmentCode,serviceCode:input.serviceCode,slaHours})]);
+      [tenantId,workId,input.establishmentId,contractId,requiredRow(process).id,workCode,input.subject.trim(),input.competence??null,input.priority??'normal',due,userId,requestId,JSON.stringify({departmentCode:input.departmentCode,serviceCode:input.serviceCode,slaHours})]);
     const checklistItems = [
       ['INTAKE.DOCS','Conferir documentação recebida',true],
       ['INTAKE.SCOPE','Validar escopo contratual e CNPJ',true],
@@ -143,10 +144,10 @@ export class ProductionService {
     const limits=await this.db.query<{max_storage_bytes:string}>(`SELECT max_storage_bytes FROM core.tenant_limits WHERE tenant_id=$1`,[tenantId]);
     if(limits.rowCount) {
       const used=await this.db.query<{bytes:string}>(`SELECT COALESCE(sum(byte_size),0)::bigint AS bytes FROM docs.documents WHERE tenant_id=$1 AND status IN ('active','archived')`,[tenantId]);
-      if(BigInt(used.rows[0].bytes)+BigInt(bytes.length)>BigInt(limits.rows[0].max_storage_bytes)) throw new ConflictException('Limite de armazenamento do parceiro atingido.');
+      if(BigInt(requiredRow(used).bytes)+BigInt(bytes.length)>BigInt(requiredRow(limits).max_storage_bytes)) throw new ConflictException('Limite de armazenamento do parceiro atingido.');
     }
     const duplicate=await this.db.query(`SELECT id,file_name AS "fileName",byte_size AS "byteSize",department_code AS "departmentCode" FROM docs.documents WHERE tenant_id=$1 AND sha256=$2 AND status='active' AND department_code IN ('GENERAL',$3) LIMIT 1`,[tenantId,hash,departmentCode]);
-    if(duplicate.rowCount) { if(duplicate.rows[0].departmentCode!=='GENERAL' && duplicate.rows[0].departmentCode!==departmentCode) throw new ConflictException('O mesmo arquivo já existe classificado em outro departamento.'); await this.ensureDocumentAccess(duplicate.rows[0].id,departmentCode); return {...duplicate.rows[0],duplicate:true}; }
+    if(duplicate.rowCount) { if(requiredRow(duplicate).departmentCode!=='GENERAL' && requiredRow(duplicate).departmentCode!==departmentCode) throw new ConflictException('O mesmo arquivo já existe classificado em outro departamento.'); await this.ensureDocumentAccess(requiredRow(duplicate).id,departmentCode); return {...duplicate.rows[0],duplicate:true}; }
     const classification=input.classification??'confidential';
     if(!['internal','confidential','sensitive'].includes(classification)) throw new BadRequestException('Classificação documental inválida.');
     if(classification==='sensitive') {
@@ -158,29 +159,69 @@ export class ProductionService {
       const r=await this.db.query(`INSERT INTO docs.documents(tenant_id,storage_key,file_name,media_type,byte_size,sha256,classification,uploaded_by,retention_until,department_code,storage_driver,scan_status,scan_completed_at)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,CASE WHEN $12='clean' THEN now() ELSE NULL END) RETURNING id,file_name AS "fileName",media_type AS "mediaType",byte_size AS "byteSize",sha256,classification,uploaded_at AS "uploadedAt"`,
         [tenantId,storageKey,input.fileName,input.mediaType,bytes.length,hash,classification,userId,input.retentionUntil??null,departmentCode,this.storage.driver,env.ORBE_ANTIVIRUS_MODE==='clamav'?'clean':'not_configured']);
-      await this.audit('documents.uploaded','document',r.rows[0].id,{fileName:input.fileName,byteSize:bytes.length,sha256:hash});
-      return r.rows[0];
+      await this.audit('documents.uploaded','document',requiredRow(r).id,{fileName:input.fileName,byteSize:bytes.length,sha256:hash});
+      return requiredRow(r);
     } catch(error) { await this.storage.delete(storageKey); throw error; }
   }
 
+  // The GED list may include archived records. Downloads and delivery items
+  // use the same active-document, subscription, role and sensitivity checks.
+  private async accessibleDocuments(ids: string[] | null, limit: number | null = null) {
+    const result = await this.db.query<{
+      id: string; fileName: string; mediaType: string; storageKey: string;
+      byteSize: string; sha256: string; classification: string; status: string;
+      uploadedAt: Date; retentionUntil: string | null
+    }>(`
+      SELECT d.id,d.file_name AS "fileName",d.media_type AS "mediaType",d.storage_key AS "storageKey",
+             d.byte_size AS "byteSize",d.sha256,d.classification,d.status,d.uploaded_at AS "uploadedAt",
+             d.retention_until AS "retentionUntil"
+      FROM docs.documents d
+      WHERE d.tenant_id=$1
+        AND (($2::uuid[] IS NULL AND d.status IN ('active','archived'))
+          OR (d.id=ANY($2::uuid[]) AND d.status='active' AND saas.has_feature('documents.storage')))
+        AND EXISTS (
+          SELECT 1 FROM core.membership_roles mr
+          JOIN core.roles r ON r.id=mr.role_id
+          JOIN core.role_permissions rp ON rp.role_id=r.id
+          JOIN core.permissions p ON p.id=rp.permission_id
+          WHERE mr.tenant_id=d.tenant_id AND mr.user_id=core.current_user_id()
+            AND p.code=CASE WHEN $2::uuid[] IS NULL THEN 'documents.read' ELSE 'documents.download' END
+            AND (mr.department_code IN ('ALL','ADMIN') OR d.department_code='GENERAL' OR mr.department_code=d.department_code)
+            AND (r.code<>'partner-operator' OR d.uploaded_by=core.current_user_id() OR EXISTS (
+              SELECT 1 FROM ops.delivery_items di
+              JOIN ops.deliveries dl ON dl.tenant_id=di.tenant_id AND dl.id=di.delivery_id
+              JOIN ops.work_items w ON w.tenant_id=di.tenant_id AND w.id=di.work_item_id
+              JOIN ops.intake_requests i ON i.tenant_id=w.tenant_id AND i.id=w.intake_request_id
+              WHERE di.tenant_id=d.tenant_id AND di.document_id=d.id
+                AND dl.status IN ('delivered','acknowledged') AND i.requested_by=core.current_user_id()
+            ))
+        )
+        AND (d.classification<>'sensitive' OR EXISTS (
+          SELECT 1 FROM core.membership_roles sm JOIN core.roles sr ON sr.id=sm.role_id
+          WHERE sm.tenant_id=d.tenant_id AND sm.user_id=core.current_user_id()
+            AND (sr.code IN ('partner-admin','orbe-manager','orbe-coordinator')
+              OR (sm.department_code='PAYROLL' AND sr.code IN ('orbe-analyst','orbe-reviewer')))
+        ))
+      ORDER BY d.uploaded_at DESC LIMIT $3`, [this.tenant(), ids, limit]);
+    return result.rows;
+  }
   async listDocuments(limit=50) {
-    const r=await this.db.query(`SELECT id,file_name AS "fileName",media_type AS "mediaType",byte_size AS "byteSize",sha256,classification,status,uploaded_at AS "uploadedAt",retention_until AS "retentionUntil"
-      FROM docs.documents d WHERE tenant_id=$1 AND status IN ('active','archived') AND EXISTS(SELECT 1 FROM core.membership_roles mr WHERE mr.tenant_id=d.tenant_id AND mr.user_id=core.current_user_id() AND (mr.department_code IN ('ALL','ADMIN') OR d.department_code='GENERAL' OR mr.department_code=d.department_code)) AND (d.classification<>'sensitive' OR EXISTS(SELECT 1 FROM core.membership_roles sm JOIN core.roles sr ON sr.id=sm.role_id WHERE sm.tenant_id=d.tenant_id AND sm.user_id=core.current_user_id() AND (sr.code IN ('partner-admin','orbe-manager','orbe-coordinator') OR (sm.department_code='PAYROLL' AND sr.code IN ('orbe-analyst','orbe-reviewer'))))) ORDER BY uploaded_at DESC LIMIT $2`,[this.tenant(),Math.min(Math.max(limit||50,1),100)]);
-    return r.rows;
+    const rows = await this.accessibleDocuments(null, Math.min(Math.max(limit || 50,1),100));
+    return rows.map(({storageKey, ...record}) => record);
   }
   async downloadDocument(id:string) {
-    const r=await this.db.query<{storage_key:string;file_name:string;media_type:string;classification:string}>(`SELECT storage_key,file_name,media_type,classification FROM docs.documents d WHERE tenant_id=$1 AND id=$2 AND status='active' AND EXISTS(SELECT 1 FROM core.membership_roles mr WHERE mr.tenant_id=d.tenant_id AND mr.user_id=core.current_user_id() AND (mr.department_code IN ('ALL','ADMIN') OR d.department_code='GENERAL' OR mr.department_code=d.department_code)) AND (d.classification<>'sensitive' OR EXISTS(SELECT 1 FROM core.membership_roles sm JOIN core.roles sr ON sr.id=sm.role_id WHERE sm.tenant_id=d.tenant_id AND sm.user_id=core.current_user_id() AND (sr.code IN ('partner-admin','orbe-manager','orbe-coordinator') OR (sm.department_code='PAYROLL' AND sr.code IN ('orbe-analyst','orbe-reviewer')))))`,[this.tenant(),id]);
-    if(!r.rowCount) throw new NotFoundException('Documento não encontrado.');
-    const bytes=await this.storage.get(r.rows[0].storage_key);
-    await this.audit('documents.downloaded','document',id,{fileName:r.rows[0].file_name});
-    return {bytes,fileName:r.rows[0].file_name,mediaType:r.rows[0].media_type};
+    const [document] = await this.accessibleDocuments([id]);
+    if (!document) throw new NotFoundException('Documento não encontrado.');
+    const bytes = await this.storage.get(document.storageKey);
+    await this.audit('documents.downloaded','document',id,{fileName:document.fileName});
+    return {bytes,fileName:document.fileName,mediaType:document.mediaType};
   }
   async linkDocument(workItemId:string,documentId:string,relationType='supporting') {
     await this.ensureTaskDepartmentAccess(workItemId);
     await this.ensureDocumentAccess(documentId);
     const match=await this.db.query(`SELECT p.department_code AS "departmentCode",d.department_code AS "documentDepartment" FROM ops.work_items w JOIN ops.process_versions v ON v.id=w.process_version_id JOIN ops.process_definitions p ON p.id=v.process_definition_id JOIN docs.documents d ON d.tenant_id=w.tenant_id WHERE w.tenant_id=$1 AND w.id=$2 AND d.id=$3 AND d.status='active'`,[this.tenant(),workItemId,documentId]);
     if(!match.rowCount) throw new NotFoundException('Tarefa ou documento não encontrado.');
-    if(match.rows[0].documentDepartment!=='GENERAL' && match.rows[0].documentDepartment!==match.rows[0].departmentCode) throw new ForbiddenException('Documento pertence a outro departamento.');
+    if(requiredRow(match).documentDepartment!=='GENERAL' && requiredRow(match).documentDepartment!==requiredRow(match).departmentCode) throw new ForbiddenException('Documento pertence a outro departamento.');
     const r=await this.db.query(`INSERT INTO docs.work_item_documents(tenant_id,work_item_id,document_id,relation_type)
       VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING work_item_id AS "workItemId",document_id AS "documentId",relation_type AS "relationType"`,[this.tenant(),workItemId,documentId,relationType]);
     if(!r.rowCount) {
@@ -222,7 +263,7 @@ export class ProductionService {
     if(!Object.hasOwn(WORKFLOW_TRANSITIONS,toStatus)) throw new BadRequestException('Status desconhecido.');
     const q=await this.db.query<{status:string;work_code:string}>(`SELECT status,work_code FROM ops.work_items WHERE tenant_id=$1 AND id=$2 FOR UPDATE`,[this.tenant(),id]);
     if(!q.rowCount) throw new NotFoundException('Tarefa não encontrada.');
-    const from=q.rows[0].status;
+    const from=requiredRow(q).status;
     if(!canTransition(from,toStatus)) throw new ConflictException(`Transição ${from} → ${toStatus} não permitida.`);
     if(toStatus==='in_progress') {
       const blockers=await this.db.query(`SELECT 1 FROM ops.work_item_dependencies d JOIN ops.work_items w ON w.tenant_id=d.tenant_id AND w.id=d.depends_on_work_item_id WHERE d.tenant_id=$1 AND d.work_item_id=$2 AND w.status NOT IN ('completed','delivered','approved') LIMIT 1`,[this.tenant(),id]);
@@ -249,8 +290,8 @@ export class ProductionService {
     await this.audit('workflow.task.transitioned','work_item',id,{from,to:toStatus,reason});
     const requestor=await this.db.query<{requested_by:string;request_code:string}>(`SELECT i.requested_by,i.request_code FROM ops.intake_requests i JOIN ops.work_items w ON w.tenant_id=i.tenant_id AND w.intake_request_id=i.id WHERE w.tenant_id=$1 AND w.id=$2`,[this.tenant(),id]);
     if(requestor.rowCount && ['waiting_partner','approved','delivered','completed','correction'].includes(toStatus)) {
-      const message=`A solicitação ${requestor.rows[0].request_code} foi atualizada para ${toStatus}${reason?`: ${reason}`:''}.`;
-      await this.db.query(`INSERT INTO ops.portal_notifications(tenant_id,recipient_user_id,notification_type,title,body,entity_type,entity_id) VALUES($1,$2,'workflow.status.changed','Atualização da solicitação',$3,'work_item',$4)`,[this.tenant(),requestor.rows[0].requested_by,message,id]);
+      const message=`A solicitação ${requiredRow(requestor).request_code} foi atualizada para ${toStatus}${reason?`: ${reason}`:''}.`;
+      await this.db.query(`INSERT INTO ops.portal_notifications(tenant_id,recipient_user_id,notification_type,title,body,entity_type,entity_id) VALUES($1,$2,'workflow.status.changed','Atualização da solicitação',$3,'work_item',$4)`,[this.tenant(),requiredRow(requestor).requested_by,message,id]);
     }
     return update.rows[0];
   }
@@ -261,18 +302,18 @@ export class ProductionService {
       VALUES($1,$2,$3,'partner',$4) RETURNING id,message,created_at AS "createdAt"`,[this.tenant(),id,userId,message.trim()]);
     if(!r.rowCount) throw new NotFoundException('Tarefa não encontrada.');
     const requestor=await this.db.query<{requested_by:string}>(`SELECT i.requested_by FROM ops.intake_requests i JOIN ops.work_items w ON w.tenant_id=i.tenant_id AND w.intake_request_id=i.id WHERE w.tenant_id=$1 AND w.id=$2`,[this.tenant(),id]);
-    if(requestor.rowCount && requestor.rows[0].requested_by!==userId) await this.db.query(`INSERT INTO ops.portal_notifications(tenant_id,recipient_user_id,notification_type,title,body,entity_type,entity_id) VALUES($1,$2,'workflow.comment.created','Novo comentário na solicitação',$3,'work_item',$4)`,[this.tenant(),requestor.rows[0].requested_by,'A equipe adicionou um comentário à sua solicitação.',id]);
+    if(requestor.rowCount && requiredRow(requestor).requested_by!==userId) await this.db.query(`INSERT INTO ops.portal_notifications(tenant_id,recipient_user_id,notification_type,title,body,entity_type,entity_id) VALUES($1,$2,'workflow.comment.created','Novo comentário na solicitação',$3,'work_item',$4)`,[this.tenant(),requiredRow(requestor).requested_by,'A equipe adicionou um comentário à sua solicitação.',id]);
     await this.audit('workflow.comment.created','work_item',id,{});
-    return r.rows[0];
+    return requiredRow(r);
   }
   async updateChecklist(userId:string,taskId:string,itemId:string,status:string,notes?:string) {
     await this.ensureTaskDepartmentAccess(taskId);
     if(!['completed','not_applicable','pending'].includes(status)) throw new BadRequestException('Status de checklist inválido.');
-    const r=await this.db.query(`UPDATE ops.work_item_checklist_items SET status=$4,completed_by=CASE WHEN $4='pending' THEN NULL ELSE $3 END,completed_at=CASE WHEN $4='pending' THEN NULL ELSE now() END,notes=$5
+    const r=await this.db.query(`UPDATE ops.work_item_checklist_items SET status=$4,completed_by=CASE WHEN $4='pending' THEN NULL ELSE $3::uuid END,completed_at=CASE WHEN $4='pending' THEN NULL ELSE now() END,notes=$5
       WHERE tenant_id=$1 AND work_item_id=$2 AND id=$6 RETURNING id,item_code AS "itemCode",title,status,completed_at AS "completedAt"`,[this.tenant(),taskId,userId,status,notes??null,itemId]);
     if(!r.rowCount) throw new NotFoundException('Item de checklist não encontrado.');
     await this.audit('workflow.checklist.updated','work_item',taskId,{itemId,status});
-    return r.rows[0];
+    return requiredRow(r);
   }
   async assignTask(userId:string,taskId:string,assigneeId:string,type:string) {
     await this.ensureTaskDepartmentAccess(taskId);
@@ -285,35 +326,35 @@ export class ProductionService {
     if(!r.rowCount) return {taskId,userId:assigneeId,assignmentType:type,alreadyAssigned:true};
     await this.db.query(`INSERT INTO ops.portal_notifications(tenant_id,recipient_user_id,notification_type,title,body,entity_type,entity_id) VALUES($1,$2,'workflow.assigned','Nova tarefa atribuída','Uma tarefa foi atribuída a você. Consulte sua fila de produção.','work_item',$3)`,[this.tenant(),assigneeId,taskId]);
     await this.audit('workflow.task.assigned','work_item',taskId,{assigneeId,type});
-    return r.rows[0];
+    return requiredRow(r);
   }
   async addDependency(taskId:string,dependsOnId:string) {
     await this.ensureTaskDepartmentAccess(taskId); await this.ensureTaskDepartmentAccess(dependsOnId);
     const cycle=await this.db.query(`WITH RECURSIVE reach(id) AS (SELECT depends_on_work_item_id FROM ops.work_item_dependencies WHERE tenant_id=$1 AND work_item_id=$2 UNION SELECT d.depends_on_work_item_id FROM ops.work_item_dependencies d JOIN reach r ON d.work_item_id=r.id WHERE d.tenant_id=$1) SELECT 1 FROM reach WHERE id=$3 LIMIT 1`,[this.tenant(),dependsOnId,taskId]);
     if(taskId===dependsOnId||cycle.rowCount) throw new ConflictException('Dependência criaria ciclo no workflow.');
     const r=await this.db.query(`INSERT INTO ops.work_item_dependencies(tenant_id,work_item_id,depends_on_work_item_id) VALUES($1,$2,$3) RETURNING work_item_id AS "workItemId",depends_on_work_item_id AS "dependsOnWorkItemId"`,[this.tenant(),taskId,dependsOnId]);
-    return r.rows[0];
+    return requiredRow(r);
   }
   async createApproval(userId:string,taskId:string,type:string,approverId?:string) {
     await this.ensureTaskDepartmentAccess(taskId);
     if(!['partner_acceptance','technical_release','delivery_acceptance'].includes(type)) throw new BadRequestException('Tipo de aprovação inválido.');
     const r=await this.db.query(`INSERT INTO ops.work_item_approvals(tenant_id,work_item_id,requested_by,approver_user_id,approval_type) VALUES($1,$2,$3,$4,$5) RETURNING id,status,approval_type AS "approvalType",requested_at AS "requestedAt"`,[this.tenant(),taskId,userId,approverId??null,type]);
-    if(approverId) await this.db.query(`INSERT INTO ops.portal_notifications(tenant_id,recipient_user_id,notification_type,title,body,entity_type,entity_id) VALUES($1,$2,'workflow.approval.requested','Aprovação solicitada','Há uma tarefa aguardando sua aprovação.','work_item_approval',$3)`,[this.tenant(),approverId,r.rows[0].id]);
-    await this.audit('workflow.approval.created','work_item_approval',r.rows[0].id,{taskId,type});
-    return r.rows[0];
+    if(approverId) await this.db.query(`INSERT INTO ops.portal_notifications(tenant_id,recipient_user_id,notification_type,title,body,entity_type,entity_id) VALUES($1,$2,'workflow.approval.requested','Aprovação solicitada','Há uma tarefa aguardando sua aprovação.','work_item_approval',$3)`,[this.tenant(),approverId,requiredRow(r).id]);
+    await this.audit('workflow.approval.created','work_item_approval',requiredRow(r).id,{taskId,type});
+    return requiredRow(r);
   }
   async decideApproval(userId:string,approvalId:string,decision:string,notes?:string) {
     const approvalTask=await this.db.query<{work_item_id:string}>(`SELECT work_item_id FROM ops.work_item_approvals WHERE tenant_id=$1 AND id=$2`,[this.tenant(),approvalId]);
     if(!approvalTask.rowCount) throw new NotFoundException('Aprovação não encontrada.');
-    await this.ensureTaskDepartmentAccess(approvalTask.rows[0].work_item_id);
+    await this.ensureTaskDepartmentAccess(requiredRow(approvalTask).work_item_id);
     if(!['approved','rejected'].includes(decision)) throw new BadRequestException('Decisão inválida.');
     const r=await this.db.query(`UPDATE ops.work_item_approvals SET status=$3,approver_user_id=$2,decision_notes=$4,decided_at=now()
       WHERE tenant_id=$1 AND id=$5 AND status='pending' AND (approver_user_id IS NULL OR approver_user_id=$2) RETURNING id,work_item_id AS "workItemId",status,approval_type AS "approvalType"`,[this.tenant(),userId,decision,notes??null,approvalId]);
     if(!r.rowCount) throw new ConflictException('Aprovação inexistente, já decidida ou atribuída a outro usuário.');
     const requestor=await this.db.query<{requested_by:string}>(`SELECT a.requested_by FROM ops.work_item_approvals a WHERE a.tenant_id=$1 AND a.id=$2`,[this.tenant(),approvalId]);
-    if(requestor.rowCount) await this.db.query(`INSERT INTO ops.portal_notifications(tenant_id,recipient_user_id,notification_type,title,body,entity_type,entity_id) VALUES($1,$2,'workflow.approval.decided','Aprovação decidida',$3,'work_item_approval',$4)`,[this.tenant(),requestor.rows[0].requested_by,`Sua solicitação de aprovação foi ${decision}.`,approvalId]);
+    if(requestor.rowCount) await this.db.query(`INSERT INTO ops.portal_notifications(tenant_id,recipient_user_id,notification_type,title,body,entity_type,entity_id) VALUES($1,$2,'workflow.approval.decided','Aprovação decidida',$3,'work_item_approval',$4)`,[this.tenant(),requiredRow(requestor).requested_by,`Sua solicitação de aprovação foi ${decision}.`,approvalId]);
     await this.audit('workflow.approval.decided','work_item_approval',approvalId,{decision});
-    return r.rows[0];
+    return requiredRow(r);
   }
   async listApprovals(taskId:string) {
     await this.ensureTaskDepartmentAccess(taskId);
@@ -333,7 +374,7 @@ export class ProductionService {
       if(item.workItemId) {
         await this.ensureTaskDepartmentAccess(item.workItemId);
         const task=await this.db.query(`SELECT w.status,w.establishment_id,p.department_code FROM ops.work_items w JOIN ops.process_versions v ON v.id=w.process_version_id JOIN ops.process_definitions p ON p.id=v.process_definition_id WHERE w.tenant_id=$1 AND w.id=$2`,[tenant,item.workItemId]);
-        if(!task.rowCount || task.rows[0].establishment_id!==input.establishmentId || task.rows[0].department_code!==input.departmentCode || !['approved','delivered','completed'].includes(task.rows[0].status)) throw new ConflictException('A entrega só pode incluir documentos de tarefas aprovadas do mesmo CNPJ e departamento.');
+        if(!task.rowCount || requiredRow(task).establishment_id!==input.establishmentId || requiredRow(task).department_code!==input.departmentCode || !['approved','delivered','completed'].includes(requiredRow(task).status)) throw new ConflictException('A entrega só pode incluir documentos de tarefas aprovadas do mesmo CNPJ e departamento.');
       }
     }
     await this.db.query(`INSERT INTO ops.deliveries(tenant_id,id,delivery_code,establishment_id,competence,department_code,status,created_by) VALUES($1,$2,$3,$4,$5,$6,'ready',$7)`,[tenant,id,code,input.establishmentId,input.competence??null,input.departmentCode,userId]);
@@ -355,9 +396,33 @@ export class ProductionService {
     return this.db.query(`UPDATE ops.deliveries SET status='delivered',delivered_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING id,delivery_code AS "deliveryCode",status,delivered_at AS "deliveredAt"`,[tenant,id]).then(r=>r.rows[0]);
   }
   async listDeliveries(limit=50) {
-    const r=await this.db.query(`SELECT d.id,d.delivery_code AS "deliveryCode",d.establishment_id AS "establishmentId",d.competence,d.department_code AS "departmentCode",d.status,d.delivered_at AS "deliveredAt",count(i.document_id)::int AS "documentCount"
-      FROM ops.deliveries d LEFT JOIN ops.delivery_items i ON i.tenant_id=d.tenant_id AND i.delivery_id=d.id WHERE d.tenant_id=$1 GROUP BY d.tenant_id,d.id ORDER BY d.created_at DESC LIMIT $2`,[this.tenant(),Math.min(Math.max(limit,1),100)]);
-    return r.rows;
+    const r = await this.db.query<{id: string; documentIds: string[]}>(`
+      SELECT d.id,d.delivery_code AS "deliveryCode",d.establishment_id AS "establishmentId",
+             d.competence,d.department_code AS "departmentCode",d.status,d.delivered_at AS "deliveredAt",
+             array_agg(i.document_id ORDER BY i.item_label,i.document_id) AS "documentIds"
+      FROM ops.deliveries d JOIN ops.delivery_items i ON i.tenant_id=d.tenant_id AND i.delivery_id=d.id
+      WHERE d.tenant_id=$1 AND d.status IN ('delivered','acknowledged')
+        AND EXISTS (
+          SELECT 1 FROM core.membership_roles mr JOIN core.roles r ON r.id=mr.role_id
+          JOIN core.role_permissions rp ON rp.role_id=r.id JOIN core.permissions p ON p.id=rp.permission_id
+          WHERE mr.tenant_id=d.tenant_id AND mr.user_id=core.current_user_id() AND p.code='portal.delivery.read'
+            AND (mr.department_code IN ('ALL','ADMIN') OR mr.department_code=d.department_code)
+            AND (r.code<>'partner-operator' OR EXISTS (
+              SELECT 1 FROM ops.work_items w
+              JOIN ops.intake_requests ir ON ir.tenant_id=w.tenant_id AND ir.id=w.intake_request_id
+              WHERE w.tenant_id=i.tenant_id AND w.id=i.work_item_id AND ir.requested_by=core.current_user_id()
+            ))
+        )
+      GROUP BY d.tenant_id,d.id ORDER BY d.created_at DESC LIMIT $2`,
+      [this.tenant(), Math.min(Math.max(limit || 50,1),100)]);
+    const ids = [...new Set(r.rows.flatMap(row => row.documentIds))];
+    if (!ids.length) return [];
+    const documents = await this.accessibleDocuments(ids);
+    const byId = new Map(documents.map(({id, fileName}) => [id, {id, fileName}]));
+    return r.rows.map(({documentIds, ...delivery}) => {
+      const items = documentIds.flatMap(id => byId.get(id) ?? []);
+      return {...delivery, documentCount: items.length, items};
+    });
   }
   async acknowledgeDelivery(userId:string,id:string) {
     const r=await this.db.query(`UPDATE ops.deliveries SET status='acknowledged',acknowledged_at=now() WHERE tenant_id=$1 AND id=$2 AND status='delivered' RETURNING id,delivery_code AS "deliveryCode",status,acknowledged_at AS "acknowledgedAt"`,[this.tenant(),id]);
@@ -368,7 +433,7 @@ export class ProductionService {
       if(done.rowCount) await this.db.query(`INSERT INTO ops.work_item_status_history(tenant_id,work_item_id,old_status,new_status,changed_by,reason) VALUES($1,$2,'delivered','completed',$3,'Recebimento da entrega confirmado pelo parceiro')`,[this.tenant(),task.work_item_id,userId]);
     }
     await this.audit('portal.delivery.acknowledged','delivery',id,{userId,completedTasks:tasks.rowCount});
-    return r.rows[0];
+    return requiredRow(r);
   }
   async listNotifications(limit=50) {
     const r=await this.db.query(`SELECT id,notification_type AS type,title,body,entity_type AS "entityType",entity_id AS "entityId",read_at AS "readAt",created_at AS "createdAt" FROM ops.portal_notifications WHERE tenant_id=$1 AND recipient_user_id=core.current_user_id() ORDER BY created_at DESC LIMIT $2`,[this.tenant(),Math.min(Math.max(limit,1),100)]);
@@ -376,6 +441,6 @@ export class ProductionService {
   }
   async markNotificationRead(id:string) {
     const r=await this.db.query(`UPDATE ops.portal_notifications SET read_at=now() WHERE tenant_id=$1 AND id=$2 AND recipient_user_id=core.current_user_id() RETURNING id,read_at AS "readAt"`,[this.tenant(),id]);
-    if(!r.rowCount) throw new NotFoundException('Notificação não encontrada.'); return r.rows[0];
+    if(!r.rowCount) throw new NotFoundException('Notificação não encontrada.'); return requiredRow(r);
   }
 }

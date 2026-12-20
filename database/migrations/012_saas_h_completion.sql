@@ -1,6 +1,6 @@
 -- ORBE ERP 0.13.0 — H completion: coupon duration, refunds, add-on uniqueness and billing observability.
 BEGIN;
-SET ROLE orbe_owner;
+-- Seed the FORCE RLS catalog and replace the identity-owned function as migration administrator.
 
 INSERT INTO saas.features(code,name,description,meter_unit,is_metered) VALUES
  ('contracts.core','Contratos e catálogo','Gestão de serviços, contratos e precificação',NULL,false),
@@ -40,18 +40,35 @@ ALTER FUNCTION saas.has_feature(text) OWNER TO orbe_identity_owner;
 REVOKE ALL ON FUNCTION saas.has_feature(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION saas.has_feature(text) TO orbe_app,orbe_owner,orbe_identity_owner;
 
+ALTER TABLE saas.plan_versions
+  ADD COLUMN IF NOT EXISTS late_fee_bps smallint NOT NULL DEFAULT 0 CHECK(late_fee_bps BETWEEN 0 AND 10000),
+  ADD COLUMN IF NOT EXISTS late_fee_fixed_cents bigint NOT NULL DEFAULT 0 CHECK(late_fee_fixed_cents >= 0),
+  ADD COLUMN IF NOT EXISTS daily_interest_bps smallint NOT NULL DEFAULT 0 CHECK(daily_interest_bps BETWEEN 0 AND 1000);
 ALTER TABLE saas.invoices
+  ADD COLUMN IF NOT EXISTS late_fee_cents bigint NOT NULL DEFAULT 0 CHECK(late_fee_cents >= 0),
+  ADD COLUMN IF NOT EXISTS interest_cents bigint NOT NULL DEFAULT 0 CHECK(interest_cents >= 0),
+  ADD COLUMN IF NOT EXISTS late_fee_applied_at timestamptz,
+  ADD COLUMN IF NOT EXISTS interest_calculated_through date,
   ADD COLUMN IF NOT EXISTS late_fee_bps smallint NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS late_fee_fixed_cents bigint NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS daily_interest_bps smallint NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS grace_days smallint NOT NULL DEFAULT 7;
 DO $$ BEGIN
+  -- Replace the original principal-only limit. Preserve any unrelated custom checks.
+  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='saas.invoices'::regclass
+             AND conname='invoices_check1' AND pg_get_constraintdef(oid)='CHECK ((paid_cents <= total_cents))') THEN
+    ALTER TABLE saas.invoices DROP CONSTRAINT invoices_check1;
+  END IF;
+  ALTER TABLE saas.invoices ADD CONSTRAINT ck_saas_invoice_paid_limit
+    CHECK(paid_cents <= total_cents + late_fee_cents + interest_cents);
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='ck_saas_invoice_late_fee_snapshot') THEN
     ALTER TABLE saas.invoices ADD CONSTRAINT ck_saas_invoice_late_fee_snapshot
       CHECK (late_fee_bps BETWEEN 0 AND 10000 AND late_fee_fixed_cents >= 0 AND daily_interest_bps BETWEEN 0 AND 1000 AND grace_days BETWEEN 0 AND 90);
   END IF;
 END $$;
 -- Backfill the policy snapshot from the plan version recorded on the invoice's plan line.
+-- The table stays exclusively locked until commit. Re-enable the guard before any other DML.
+ALTER TABLE saas.invoices DISABLE TRIGGER trg_saas_invoice_guard;
 UPDATE saas.invoices i SET
   late_fee_bps=pv.late_fee_bps,
   late_fee_fixed_cents=pv.late_fee_fixed_cents,
@@ -62,6 +79,7 @@ JOIN saas.plan_versions pv ON pv.id=(il.metadata->>'planVersionId')::uuid
 WHERE il.tenant_id=i.tenant_id AND il.invoice_id=i.id AND il.line_type='plan'
   AND il.metadata ? 'planVersionId'
   AND (il.metadata->>'planVersionId') ~ '^[0-9a-fA-F-]{36}$';
+ALTER TABLE saas.invoices ENABLE TRIGGER trg_saas_invoice_guard;
 
 ALTER TABLE saas.promo_codes
   ADD COLUMN IF NOT EXISTS duration_type text NOT NULL DEFAULT 'once',
@@ -92,7 +110,7 @@ DO $$ BEGIN
 END $$;
 
 CREATE TEMP TABLE saas_active_addon_dedup ON COMMIT DROP AS
-  SELECT tenant_id,subscription_id,addon_version_id,min(id) keep_id,sum(quantity)::integer total_quantity
+  SELECT tenant_id,subscription_id,addon_version_id,min(id::text)::uuid keep_id,sum(quantity)::integer total_quantity
     FROM saas.subscription_addons WHERE status='active'
    GROUP BY tenant_id,subscription_id,addon_version_id HAVING count(*)>1;
 UPDATE saas.subscription_addons sa SET quantity=d.total_quantity
@@ -104,6 +122,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_saas_subscription_addon_active
   ON saas.subscription_addons(tenant_id,subscription_id,addon_version_id)
   WHERE status='active';
 
+SET ROLE orbe_owner;
 CREATE TABLE IF NOT EXISTS saas.payment_refunds (
   tenant_id uuid NOT NULL,
   id uuid NOT NULL DEFAULT gen_random_uuid(),

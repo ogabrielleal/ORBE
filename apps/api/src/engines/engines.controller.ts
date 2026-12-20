@@ -31,6 +31,12 @@ export class EnginesController {
   @RequireFeatures('department.accounting') @Post('accounting/journals/validate') @RequirePermissions('accounting.journal.manage') journal(@Req() req:AuthenticatedRequest,@Body() body:any){return this.service.validateJournal(req.user!.id,body);}
   @RequireFeatures('department.accounting') @Post('accounting/trial-balance') @RequirePermissions('accounting.engine.calculate') trialBalance(@Body() body:any){return this.service.buildTrialBalance(body);}
   @RequireFeatures('department.accounting') @Post('accounting/statements/calculate') @RequirePermissions('accounting.engine.calculate') statement(@Req() req:AuthenticatedRequest,@Body() body:any){return this.service.calculateStatement(req.user!.id,body);}
+  @RequireFeatures('department.accounting')
+  @Post('accounting/executions/:id/approve')
+  @RequirePermissions('accounting.journal.approve')
+  approveAccountingExecution(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    return this.service.approveAccountingExecution(req.user!.id, id);
+  }
   @RequireFeatures('department.accounting') @Post('accounting/fixed-assets') @RequirePermissions('accounting.asset.manage') createAsset(@Body() body:any){return this.service.createFixedAsset(body);}
   @RequireFeatures('department.accounting') @Post('accounting/fixed-assets/:id/depreciation') @RequirePermissions('accounting.engine.calculate') depreciation(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() body:any){return this.service.depreciateFixedAsset(req.user!.id,id,body);}
   @RequireFeatures('department.accounting') @Post('accounting/reconciliations/calculate') @RequirePermissions('accounting.reconciliation.manage') reconciliation(@Req() req:AuthenticatedRequest,@Body() body:any){return this.service.reconcile(req.user!.id,body);}
@@ -73,6 +79,16 @@ export class EnginesController {
   @RequireFeatures('department.payroll') @Post('payroll/special-runs/calculate') @RequirePermissions('payroll.engine.calculate') specialPayroll(@Req() req:AuthenticatedRequest,@Body() body:any){return this.service.calculateSpecialPayroll(req.user!.id,body);}
   @RequireFeatures('department.corporate') @Get('corporate/cases') @RequirePermissions('corporate.case.read') corporateCases(@Query('limit') limit?:string){return this.service.listCorporateCases(Number(limit??50));}
   @RequireFeatures('department.corporate') @Post('corporate/cases/validate') @RequirePermissions('corporate.case.manage') corporate(@Req() req:AuthenticatedRequest,@Body() body:any){return this.service.validateCorporateCase(req.user!.id,body);}
+  @RequireFeatures('department.corporate')
+  @Post('corporate/cases/:caseId/documents')
+  @RequirePermissions('corporate.case.manage', 'documents.read')
+  attachCorporateDocument(
+    @Req() req: AuthenticatedRequest,
+    @Param('caseId') caseId: string,
+    @Body() body: { documentId: string; requirementCode: string },
+  ) {
+    return this.service.attachCorporateDocument(req.user!.id, caseId, body);
+  }
   @RequireFeatures('department.corporate') @Post('corporate/cases/:caseId/documents/:documentId/review') @RequirePermissions('corporate.case.document.review') reviewCorporateDocument(@Req() req:AuthenticatedRequest,@Param('caseId') caseId:string,@Param('documentId') documentId:string,@Body() body:{decision:'validated'|'rejected';notes?:string}){return this.service.reviewCorporateDocument(req.user!.id,caseId,documentId,body.decision,body.notes);}
   @RequireFeatures('department.corporate') @Get('corporate/cases/:caseId/protocols') @RequirePermissions('corporate.case.read') corporateProtocols(@Param('caseId') caseId:string){return this.service.listCorporateProtocols(caseId);}
   @RequireFeatures('department.corporate') @Post('corporate/cases/:caseId/transition') @RequirePermissions('corporate.case.transition') transitionCorporateCase(@Req() req:AuthenticatedRequest,@Param('caseId') caseId:string,@Body() body:any){return this.service.transitionCorporateCase(req.user!.id,caseId,body);}

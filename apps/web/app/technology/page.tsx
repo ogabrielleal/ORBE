@@ -1,4 +1,5 @@
 'use client';
+import { initialSelection } from '../../lib/initial-selection';
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../components/auth-provider';
 import { apiRequest } from '../../lib/api';
@@ -11,7 +12,7 @@ const tabs:{id:Tab;label:string}[]=[
  {id:'knowledge',label:'Conhecimento'},{id:'notifications',label:'Notificações'}
 ];
 export default function TechnologyPage(){
- const auth=useAuth();const [tab,setTab]=useState<Tab>('overview');const [rows,setRows]=useState<Row[]>([]);const [dash,setDash]=useState<Row|null>(null);
+ const auth=useAuth();const [tab,setTab]=useState<Tab>(() => initialSelection(tabs.map(t => t.id), 'overview'));const [rows,setRows]=useState<Row[]>([]);const [dash,setDash]=useState<Row|null>(null);
  const [error,setError]=useState('');const [message,setMessage]=useState('');const [busy,setBusy]=useState(false);
  const [reportRuns,setReportRuns]=useState<Row[]>([]);const [reportId,setReportId]=useState('');const [reportCode,setReportCode]=useState('orbe.platform.summary');const [reportName,setReportName]=useState('Resumo operacional da plataforma');const [selectedReport,setSelectedReport]=useState<Row|null>(null);
  const [title,setTitle]=useState('');const [description,setDescription]=useState('');const [priority,setPriority]=useState('normal');
@@ -54,14 +55,14 @@ export default function TechnologyPage(){
     </div>
     <h3>Execuções recentes</h3>
     {!reportRuns.length?<p>Nenhuma execução solicitada.</p>:<div className="management-table-wrap"><table className="management-table"><thead><tr><th>Relatório</th><th>Status</th><th>Linhas</th><th>Gerado em</th><th>Detalhes</th></tr></thead><tbody>{reportRuns.map(run=><tr key={String(run.id)}><td>{String(run.name??run.reportCode)}</td><td>{String(run.status)}</td><td>{String(run.rowCount??'—')}</td><td>{String(run.generatedAt??'—')}</td><td><button disabled={busy} onClick={()=>void act(async()=>setSelectedReport(await req<Row>(`/platform/technology/bi/report-runs/${run.id}`)))}>Consultar</button></td></tr>)}</tbody></table></div>}
-    {selectedReport&&<div className="management-alert success"><strong>{String(selectedReport.reportCode)} · {String(selectedReport.status)}</strong><p>Gerado em: {String(selectedReport.generatedAt??'aguardando processamento')}</p><p>Registros: {String(selectedReport.rowCount??'—')}</p><p>Integridade SHA-256: {String(selectedReport.outputSha256??'ainda não disponível')}</p>{selectedReport.errorSummary&&<p>Falha: {String(selectedReport.errorSummary)}</p>}<Rows rows={reportResultRows(selectedReport.outputPayload)}/></div>}
+    {selectedReport&&<div className="management-alert success"><strong>{String(selectedReport.reportCode)} · {String(selectedReport.status)}</strong><p>Gerado em: {String(selectedReport.generatedAt??'aguardando processamento')}</p><p>Registros: {String(selectedReport.rowCount??'—')}</p><p>Integridade SHA-256: {String(selectedReport.outputSha256??'ainda não disponível')}</p>{Boolean(selectedReport.errorSummary)&&<p>Falha: {String(selectedReport.errorSummary)}</p>}<Rows rows={reportResultRows(selectedReport.outputPayload)}/></div>}
    </section>
   </>}
   {tab==='knowledge'&&<><section className="management-card"><h2>Criar artigo ou POP</h2><div className="management-form"><input value={code} onChange={e=>setCode(e.target.value)} placeholder="Código (ex.: POP-FIS-001)"/><input value={title} onChange={e=>setTitle(e.target.value)} placeholder="Título"/><textarea value={body} onChange={e=>setBody(e.target.value)} placeholder="Conteúdo Markdown"/><button disabled={busy} onClick={()=>void act(()=>req('/platform/technology/knowledge/articles','POST',{code,title,bodyMarkdown:body,audience:'internal'}))}>Criar artigo</button></div></section><section className="management-card"><h2>Biblioteca</h2><Rows rows={rows}/></section></>}
   {tab==='notifications'&&<><section className="management-card"><h2>Enviar notificação interna</h2><div className="management-form"><input value={recipient} onChange={e=>setRecipient(e.target.value)} placeholder="ID do usuário destinatário"/><input value={title} onChange={e=>setTitle(e.target.value)} placeholder="Tipo de evento"/><textarea value={body} onChange={e=>setBody(e.target.value)} placeholder="Mensagem"/><button disabled={busy} onClick={()=>void act(()=>req('/platform/technology/notifications/enqueue','POST',{recipientUserId:recipient,eventType:title,idempotencyKey:crypto.randomUUID(),channel:'in_app',payload:{message:body}}))}>Enfileirar notificação</button></div></section><section className="management-card"><h2>Caixa de entrada</h2><Rows rows={rows}/></section></>}
  </main>;
 }
-function Rows({rows}:{rows:Row[]}){if(!rows.length)return <p>Nenhum registro encontrado.</p>;return <div className="management-table-wrap"><table className="management-table"><thead><tr>{Object.keys(rows[0]).slice(0,7).map(k=><th key={k}>{k}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={String(r.id??i)}>{Object.keys(rows[0]).slice(0,7).map(k=><td key={k}>{typeof r[k]==='object'?JSON.stringify(r[k]):String(r[k]??'—')}</td>)}</tr>)}</tbody></table></div>}
+function Rows({rows}:{rows:Row[]}){if(!rows.length)return <p>Nenhum registro encontrado.</p>;return <div className="management-table-wrap"><table className="management-table"><thead><tr>{Object.keys(rows[0] ?? {}).slice(0,7).map(k=><th key={k}>{k}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={String(r.id??i)}>{Object.keys(rows[0] ?? {}).slice(0,7).map(k=><td key={k}>{typeof r[k]==='object'?JSON.stringify(r[k]):String(r[k]??'—')}</td>)}</tr>)}</tbody></table></div>}
 
 function reportResultRows(value:unknown):Row[]{
  if(!value||typeof value!=='object'||Array.isArray(value))return [];

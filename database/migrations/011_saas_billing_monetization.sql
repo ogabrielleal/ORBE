@@ -281,7 +281,6 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
-CREATE TRIGGER trg_saas_payment_attempt_guard BEFORE UPDATE ON saas.payment_attempts FOR EACH ROW EXECUTE FUNCTION saas.guard_payment_attempt_update();
 
 CREATE OR REPLACE FUNCTION saas.guard_usage_event_update() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -290,7 +289,6 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
-CREATE TRIGGER trg_saas_usage_event_guard BEFORE UPDATE ON saas.usage_events FOR EACH ROW EXECUTE FUNCTION saas.guard_usage_event_update();
 
 CREATE OR REPLACE FUNCTION saas.prevent_invoice_line_mutation() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -384,6 +382,8 @@ CREATE TABLE IF NOT EXISTS saas.usage_events (
 CREATE INDEX IF NOT EXISTS ix_saas_usage_period ON saas.usage_events(tenant_id,feature_code,occurred_at);
 
 ALTER TABLE saas.usage_events ADD COLUMN IF NOT EXISTS billed_invoice_id uuid;
+CREATE TRIGGER trg_saas_payment_attempt_guard BEFORE UPDATE ON saas.payment_attempts FOR EACH ROW EXECUTE FUNCTION saas.guard_payment_attempt_update();
+CREATE TRIGGER trg_saas_usage_event_guard BEFORE UPDATE ON saas.usage_events FOR EACH ROW EXECUTE FUNCTION saas.guard_usage_event_update();
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_saas_usage_invoice') THEN
     ALTER TABLE saas.usage_events ADD CONSTRAINT fk_saas_usage_invoice FOREIGN KEY(tenant_id,billed_invoice_id) REFERENCES saas.invoices(tenant_id,id);
@@ -496,6 +496,8 @@ SET search_path=pg_catalog,saas,core AS $$
       AND af.feature_code=p_feature_code AND af.enabled=true
   ) END
 $$;
+-- Only the migration administrator may transfer ownership between the isolated roles.
+RESET ROLE;
 ALTER FUNCTION saas.has_feature(text) OWNER TO orbe_identity_owner;
 REVOKE ALL ON FUNCTION saas.has_feature(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION saas.has_feature(text) TO orbe_app,orbe_owner,orbe_identity_owner;
@@ -518,6 +520,7 @@ ALTER FUNCTION saas.apply_subscription_limits(uuid,uuid) OWNER TO orbe_identity_
 REVOKE ALL ON FUNCTION saas.apply_subscription_limits(uuid,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION saas.apply_subscription_limits(uuid,uuid) TO orbe_app,orbe_owner,orbe_identity_owner;
 GRANT SELECT,INSERT,UPDATE ON core.tenant_limits TO orbe_identity_owner;
+SET ROLE orbe_owner;
 
 -- RLS: public catalog reads only published/active rows; all mutations remain platform-admin only.
 ALTER TABLE saas.plans ENABLE ROW LEVEL SECURITY; ALTER TABLE saas.plans FORCE ROW LEVEL SECURITY;
@@ -566,6 +569,8 @@ GRANT SELECT,INSERT,UPDATE ON saas.plans,saas.plan_versions,saas.features,saas.p
 GRANT SELECT,INSERT,UPDATE ON saas.subscriptions,saas.subscription_addons,saas.subscription_events,saas.invoices,saas.invoice_lines,saas.invoice_tax_documents,saas.payment_attempts,saas.payment_methods,saas.usage_events,saas.promo_redemptions,saas.webhook_events,saas.platform_events TO orbe_app;
 GRANT USAGE,SELECT ON SEQUENCE saas.invoice_number_seq TO orbe_app;
 
+-- The catalog is now FORCE RLS. Seed as migration administrator, never as a runtime role.
+RESET ROLE;
 INSERT INTO saas.features(code,name,description,meter_unit,is_metered) VALUES
  ('portal.access','Portal do parceiro','Acesso ao portal de solicitações e entregas',NULL,false),
  ('department.fiscal','Departamento Fiscal','Operações e motores fiscais',NULL,false),

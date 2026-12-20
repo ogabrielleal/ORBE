@@ -1,6 +1,6 @@
 -- ORBE P2 closure: durable integration dispatch, webhook deliveries and backup metadata.
 BEGIN;
-SET ROLE orbe_owner;
+-- The outboxes and their related tables have different owners from migrations 001, 005 and 006.
 
 -- Durable, lease-based processing for tenant and platform outboxes.
 ALTER TABLE integration.outbox_events
@@ -101,13 +101,8 @@ CREATE POLICY platform_outbox_worker ON integration.outbox_events FOR ALL
 RESET ROLE;
 SET ROLE orbe_identity_owner;
 UPDATE integration.providers SET adapter_status='available' WHERE code='webhook.generic';
-RESET ROLE;
-SET ROLE orbe_owner;
-
 -- Read an IdP subject for offboarding without granting the worker broad access
 -- to core.users. The function only returns a subject for a platform-admin context.
-RESET ROLE;
-SET ROLE orbe_identity_owner;
 CREATE OR REPLACE FUNCTION core.get_user_idp_subject(p_user_id uuid)
 RETURNS text
 LANGUAGE sql
@@ -122,7 +117,6 @@ $$;
 REVOKE ALL ON FUNCTION core.get_user_idp_subject(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION core.get_user_idp_subject(uuid) TO orbe_app,orbe_identity_owner;
 RESET ROLE;
-SET ROLE orbe_owner;
 
 -- Backup jobs keep a machine-readable manifest reference and encryption metadata.
 ALTER TABLE itsm.backup_jobs

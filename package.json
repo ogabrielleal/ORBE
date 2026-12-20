@@ -1,0 +1,35 @@
+{
+  "name": "orbe",
+  "private": true,
+  "version": "0.20.0",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "env:init": "node scripts/init-env.mjs",
+    "db:migrate": "node scripts/migrate.mjs",
+    "bootstrap:dev": "node scripts/bootstrap-dev.mjs",
+    "dev": "pnpm --parallel --filter @orbe/api --filter @orbe/web dev",
+    "worker": "pnpm --filter @orbe/api worker",
+    "typecheck": "pnpm -r typecheck",
+    "build": "pnpm -r build",
+    "test": "pnpm --filter @orbe/api test && node --test scripts/test/*.test.mjs apps/web/test/*.test.mjs",
+    "test:p0p3": "pnpm --filter @orbe/api exec tsx --test test/engines.test.ts test/department-operations.test.ts test/saas-billing.test.ts",
+    "test:backup-crypto": "node --test scripts/test/backup-crypto.test.mjs",
+    "test:integration-worker-rules": "node --test scripts/test/integration-worker-rules.test.mjs",
+    "test:official": "pnpm --filter @orbe/api test:official",
+    "homologate:p0-p3": "node scripts/homologate-p0-p3.mjs",
+    "backup": "node scripts/backup.mjs",
+    "backup:verify": "node scripts/backup-verify.mjs",
+    "restore": "node scripts/restore.mjs",
+    "test:ui": "node scripts/check-ui.mjs",
+    "test:departments": "node scripts/check-departments.mjs",
+    "test:sql": "pnpm --filter @orbe/api exec node test/prepare-sql.mjs",
+    "storage:init": "node scripts/storage-init.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.56.0"
+  },
+  "type": "module"
+}
