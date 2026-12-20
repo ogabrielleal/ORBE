@@ -2,6 +2,7 @@
 
 Monorepositório com API NestJS, frontend Next.js, PostgreSQL, autenticação Keycloak e worker. A configuração deste repositório é local. Use dados fictícios até validar as regras, integrações e permissões para o escopo contratado.
 
+- [Guia dos três módulos, padrões e comparação de competências](docs/GUIA_CALCULOS.md)
 - [Auditoria de cálculos fiscais, folha e convenções](docs/AUDITORIA_MOTORES.md)
 - [Inventário das 12 telas](docs/INVENTARIO_TELAS.md)
 - [Validação técnica e limites da entrega](docs/VALIDACAO_LOCAL.md)

@@ -1,4 +1,5 @@
 'use client';
+import { OfficeDefaults, withDefaults, type Office } from '../../../components/office-defaults';
 import { initialSelection } from '../../../lib/initial-selection';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -6,9 +7,10 @@ import { useAuth } from '../../../components/auth-provider';
 import { apiRequest } from '../../../lib/api';
 
 type Membership = { tenantId: string; legalName: string };
-import { actions, departmentRequest, movement, specialEmployee, statementLine, type ActionKey, type JsonValue } from '../../../lib/department-actions';
+import { actions, payrollFields, departmentRequest, movement, specialEmployee, statementLine, type ActionKey, type JsonValue } from '../../../lib/department-actions';
 
 const fieldLabels: Record<string,string> = {
+  lineId:'Identificação da linha',ruleCode:'Código da regra (vazio para automático)',rbt12Cents:'Receita bruta dos 12 meses (R$)',metadata:'Enquadramento automático',operation:'Natureza da operação',origin:'Origem',destination:'Destino',customerType:'Tipo de destinatário',serviceCode:'Código de serviço',
   requirementCode:'Código da exigência', documentId:'Identificador do documento no GED',
   documentBatchId:'Lote fiscal validado (UUID, opcional)', receiptDocumentId:'Recibo no GED (UUID)',
   sourceReferences:'Fontes oficiais', title:'Título', url:'Endereço HTTPS', checkedAt:'Conferido em',
@@ -35,7 +37,14 @@ const fieldLabels: Record<string,string> = {
   admissionDate:'Data de admissão', monthlySalaryCents:'Salário mensal (R$)', categoryCode:'Categoria laboral', agreementCode:'Código do instrumento',
   instrumentType:'Tipo de instrumento', unionName:'Sindicato', registrationNumber:'Registro MTE', validFrom:'Início da vigência', validTo:'Fim da vigência',
   baseDate:'Data-base', rules:'Regras coletivas', generalAdjustmentBps:'Reajuste geral (pontos-base)',
-  advancePaidCents:'Adiantamento de 13º já pago (R$)', dependentCount:'Dependentes para IRRF',progressionMode:'Progressão salarial (somar ou usar apenas o último patamar)',repeatEveryMonths:'Repetir a cada N meses (0 = sem repetição)',maximumOccurrences:'Limite de adicionais (0 = sem limite)',minimumSalaryCents:'Piso salarial (R$)', progressions:'Progressões', additionalRubrics:'Rubricas adicionais', code:'Código', minimumServiceMonths:'Tempo mínimo (meses)',
+  grossCents:'Pró-labore bruto (R$)',otherContributionBaseCents:'Base de outros vínculos (R$)',originalRunId:'ID da folha mensal fechada (só complementar)',correctedSalaryCents:'Novo salário contratual (complementar, zero mantém o original)',installment:'Parcela do 13º',priorSocialBaseCents:'Base anterior de INSS no mês (R$)',priorSocialWithheldCents:'INSS já descontado no mês (R$)',fgtsFineBaseCents:'Base da multa do FGTS (R$)',otherDeductionsCents:'Outros descontos (R$)',advancePaidCents:'Adiantamento já pago (R$)', dependentCount:'Dependentes para IRRF',progressionMode:'Progressão salarial (somar ou usar apenas o último patamar)',repeatEveryMonths:'Repetir a cada N meses (0 = sem repetição)',maximumOccurrences:'Limite de adicionais (0 = sem limite)',minimumSalaryCents:'Piso salarial (R$)', progressions:'Progressões', additionalRubrics:'Rubricas adicionais', code:'Código', minimumServiceMonths:'Tempo mínimo (meses)',
+  advanceAccount:'Conta de adiantamentos a empregados',esocialInssCents:'eSocial · INSS retido nesta folha (R$)',esocialIrrfCents:'eSocial · IRRF dos pagamentos correspondentes (R$)',
+  fgtsDigitalCents:'FGTS Digital · depósitos desta folha, sem multa (R$)',dctfPayrollCents:'DCTFWeb · INSS, CPP, RAT e terceiros desta folha antes de créditos (R$)',
+  checked:'Valores conferidos',differences:'Divergências',section:'Seção',field:'Campo',key:'Identificação',matched:'Valores conferem',reportedCents:'Referência (R$)',calculatedCents:'Calculado (R$)',differenceCents:'Diferença (R$)',transmissionAttempted:'Tentativa de transmissão',
+  reflections:'Integra a remuneração das seguintes verbas',VACATION:'Férias',THIRTEENTH:'13º salário',TERMINATION:'Rescisão',
+  fs12Cents:'Folha dos 12 meses (R$)',accountingLossCents:'Prejuízo contábil (R$)',additionsCents:'Adições (R$)',exclusionsCents:'Exclusões (R$)',
+  lossCarryforwardCents:'Saldo anterior de prejuízos (R$)',taxClass:'cClassTrib (6 dígitos)',unit:'Unidade do IS',
+  collective:'Base coletiva',contractualSalaryCents:'Salário contratual (R$)',netCents:'Líquido (R$)',incomeTaxCents:'IRRF (R$)',socialSecurityCents:'INSS (R$)',
   adjustmentBps:'Percentual (pontos-base)', description:'Descrição', rateBps:'Percentual (pontos-base)', nature:'Natureza', incidences:'Incidências',
   socialSecurity:'INSS', incomeTax:'IRRF', fgts:'FGTS', employeeId:'Colaborador', agreementId:'Convenção / acordo', effectiveDate:'Data de efeito',
   caseType:'Tipo de processo', rulePackCode:'Pacote de regras', openedAt:'Data de abertura', externalSystem:'Órgão externo', externalProtocol:'Número do protocolo', note:'Observação'
@@ -51,18 +60,35 @@ function arrayTemplate(path:string, actionKey:ActionKey):JsonValue {
   if(path.endsWith('.accountCodes')||path.endsWith('.childLineCodes'))return '';
   if(path==='bank'||path==='ledger')return movement;
   if(path==='sourceReferences')return {title:'',url:'',checkedAt:''};
-  if(path==='items')return {lineId:'ITEM-001',ruleCode:'TRIBUTO-CONFIGURADO',amountCents:'0'};
-  if(path==='employees'&&(actionKey==='payrollCalculate'||actionKey==='payrollSpecial'))return actionKey==='payrollSpecial'?specialEmployee:{employeeId:'UUID-COLABORADOR',dependentCount:0,events:[]};
+  if(path==='items')return {lineId:'ITEM-001',ruleCode:'',amountCents:'0',rbt12Cents:'0',fs12Cents:'0',quantityMilli:'0',unit:'',accountingLossCents:'0',additionsCents:'0',exclusionsCents:'0',lossCarryforwardCents:'0',metadata:{operation:'',cfop:'',ncm:'',cest:'',cst:'',csosn:'',origin:'',destination:'',serviceCode:'',customerType:'',taxClass:'',cnae:''}};
+  if(path==='employees'&&actionKey==='partnerPay')return {employeeId:'',grossCents:'0',otherContributionBaseCents:'0',dependentCount:0,otherDeductionsCents:'0'};
+  if(path==='employees'&&(actionKey==='payrollCalculate'||actionKey==='payrollSpecial'))return actionKey==='payrollSpecial'?specialEmployee:{employeeId:'UUID-COLABORADOR',dependentCount:0,advancePaidCents:'0',correctedSalaryCents:'0',events:[]};
   if(path.endsWith('.events')||path==='events')return {rubricCode:'HORA_EXTRA',quantityMilli:1000};
   if(path==='documents'&&actionKey==='corporateValidate')return {requirementCode:'DOCUMENTO-OBRIGATORIO',documentId:'UUID-DOCUMENTO-GED'};
   if(path==='documents')return {sourceDocumentId:'UUID-DOCUMENTO-GED',documentType:'NFE',documentKey:'CHAVE-UNICA-DO-DOCUMENTO',issuedAt:'2026-12-01',competence:'2026-12',grossAmountCents:'0',taxAmountCents:'0',contentHash:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',normalizedPayload:{}};
   if(path==='rules.progressions')return {code:'BIENIO',minimumServiceMonths:24,adjustmentBps:200};
-  if(path==='rules.additionalRubrics')return {code:'ADICIONAL_CCT',description:'Adicional previsto no instrumento',rateBps:1000,minimumServiceMonths:0,repeatEveryMonths:0,maximumOccurrences:0,nature:'EARNING',incidences:{socialSecurity:true,incomeTax:true,fgts:true}};
+  if(path==='rules.additionalRubrics')return {code:'ADICIONAL_CCT',description:'Adicional previsto no instrumento',rateBps:1000,minimumServiceMonths:0,repeatEveryMonths:0,maximumOccurrences:0,reflections:{VACATION:false,THIRTEENTH:false,TERMINATION:false},nature:'EARNING',incidences:{socialSecurity:true,incomeTax:true,fgts:true}};
   if(path.endsWith('.lines')||path==='lines')return {accountCode:'1.1.01',description:'Lançamento',debitCents:'0',creditCents:'0'};
   return {code:'NOVO-ITEM',description:'Descrição'};
 }
 
-function MoneyField({label,value,onChange}:{label:string;value:unknown;onChange:(value:JsonValue)=>void}){const [display,setDisplay]=useState(formatMoney(value));useEffect(()=>setDisplay(formatMoney(value)),[value]);return <label className="engine-label">{label}<div className="engine-input-prefix"><span>R$</span><input inputMode="decimal" value={display} onChange={e=>setDisplay(e.target.value)} onBlur={()=>{try{onChange(parseMoney(display));}catch{setDisplay(formatMoney(value));}}}/></div><small>O valor será convertido para centavos ao sair do campo.</small></label>; }
+function MoneyField({label,value,onChange}:{label:string;value:unknown;onChange:(value:JsonValue)=>void}){
+  const [display,setDisplay]=useState(formatMoney(value));
+  const [invalid,setInvalid]=useState(false);
+  useEffect(()=>{setDisplay(formatMoney(value));setInvalid(false);},[value]);
+  return <label className="engine-label">{label}
+    <div className="engine-input-prefix"><span>R$</span>
+      <input inputMode="decimal" value={display} aria-invalid={invalid} onChange={e=>{
+        setDisplay(e.target.value);
+        try{parseMoney(e.target.value);setInvalid(false);}catch{setInvalid(true);}
+      }} onBlur={()=>{
+        try{const cents=parseMoney(display);onChange(cents);setDisplay(formatMoney(cents));}
+        catch{setInvalid(true);}
+      }}/>
+    </div>
+    {invalid?<small role="alert">Valor inválido. Use até duas casas decimais.</small>:<small>Valor em reais, por exemplo 1250,90.</small>}
+  </label>;
+}
 
 function FormEditor({label,value,onChange,path,actionKey}:{label:string;value:JsonValue;onChange:(value:JsonValue)=>void;path:string;actionKey:ActionKey}){
   if(Array.isArray(value))return <fieldset className="engine-nested"><legend>{label}</legend>{value.map((item,index)=><div className="engine-array-item" key={`${path}-${index}`}><FormEditor label={`${label} ${index+1}`} value={item} path={`${path}.${index}`} actionKey={actionKey} onChange={next=>onChange(value.map((old,i)=>i===index?next:old))}/><button type="button" className="secondary" onClick={()=>onChange(value.filter((_,i)=>i!==index))}>Remover item</button></div>)}<button type="button" className="secondary" onClick={()=>onChange([...value,arrayTemplate(path,actionKey)])}>Adicionar item</button></fieldset>;
@@ -73,15 +99,18 @@ function FormEditor({label,value,onChange,path,actionKey}:{label:string;value:Js
   if(isMoneyKey(path.split('.').at(-1)??''))return <MoneyField label={label} value={value} onChange={onChange}/>;
   const leaf=path.split('.').at(-1)??'';
   const type=/(Date|At|From|To|On|^date)$/.test(leaf)?'date':leaf==='competence'?'month':'text';
+  const captions:Record<string,string>={ADVANCE:'Adiantamento',FINAL:'Quitação',MONTHLY:'Mensal',COMPLEMENTARY:'Complementar',
+    VACATION:'Férias',THIRTEENTH:'13º salário',TERMINATION:'Rescisão',PRO_LABORE:'Pró-labore'};
   const options:Record<string,string[]>={
+    installment:['FINAL','ADVANCE'],
     progressionMode:['CUMULATIVE','HIGHEST_THRESHOLD'],
     departmentCode:['FISCAL','ACCOUNTING','PAYROLL','CORPORATE'],
-    runType:actionKey==='payrollSpecial'?['VACATION','THIRTEENTH','TERMINATION']:['MONTHLY','COMPLEMENTARY'],
+    runType:actionKey==='partnerPay'?['PRO_LABORE']:actionKey==='payrollSpecial'?['VACATION','THIRTEENTH','TERMINATION']:['MONTHLY','COMPLEMENTARY'],
     accountType:['ASSET','LIABILITY','EQUITY','REVENUE','EXPENSE','COST','TRANSITORY'],
     normalSide:['DEBIT','CREDIT'], lineType:['DETAIL','SUBTOTAL'],
     statementType:['BALANCE_SHEET','INCOME_STATEMENT','CASH_FLOW'],
     documentType:['NFE','NFCE','NFSE','CTE','OTHER'],sourceCode:['PORTAL','MANUAL','INTEGRATION','MIGRATION'],decision:(actionKey==='fiscalReview'||actionKey==='corporateReview')?['validated','rejected']:['approved','rejected'],jurisdictionType:actionKey==='rulesCreate'?['NATIONAL','FEDERAL','STATE','MUNICIPAL','EMPLOYER','CUSTOM']:['FEDERAL','STATE','MUNICIPAL','OTHER'],instrumentType:['CCT','ACT','POLICY'],nature:['EARNING','DEDUCTION','EMPLOYER_CHARGE'],leaveType:['VACATION','SICK_LEAVE','MATERNITY','PATERNITY','UNPAID','OTHER'],status:actionKey==='corporateTransition'?['pending_documents','ready_review','protocolled','under_analysis','requirement','approved','rejected','closed','cancelled']:['in_progress','prepared','reviewed','approved','transmitted','cancelled']};
-  if(options[leaf])return <label className="engine-label">{label}<select value={stringValue} onChange={e=>onChange(e.target.value)}>{options[leaf].map(option=><option key={option} value={option}>{option}</option>)}</select></label>;
+  if(options[leaf])return <label className="engine-label">{label}<select value={stringValue} onChange={e=>onChange(e.target.value)}>{options[leaf].map(option=><option key={option} value={option}>{captions[option]??option}</option>)}</select></label>;
   return <label className="engine-label">{label}<input type={type} value={stringValue} onChange={e=>onChange(e.target.value)} placeholder={type==='text'?'Preencha este campo':''}/></label>;
 }
 
@@ -95,15 +124,35 @@ function ReadonlyResult({value,label}:{value:unknown;label:string}){
 
 export default function DepartmentOperationsPage(){
   const auth=useAuth();const [members,setMembers]=useState<Membership[]>([]);const [tenant,setTenant]=useState('');const [actionKey,setActionKey]=useState<ActionKey>(() => initialSelection(Object.keys(actions) as ActionKey[], 'fiscalBatch'));const [targetId,setTargetId]=useState('');const [formData,setFormData]=useState<JsonValue>(() => actions[actionKey].body);const [result,setResult]=useState<unknown>(null);const [error,setError]=useState('');const [busy,setBusy]=useState(false);
+  const [office,setOffice]=useState<Office>();
   const action=actions[actionKey];
+  const current=formData && typeof formData==='object' && !Array.isArray(formData)?payrollFields(actionKey,formData):{};
+  function editForm(next:JsonValue){
+    setResult(null);
+    if(!next || typeof next!=='object'||Array.isArray(next)||!Array.isArray(next.employees)||!['payrollSpecial','payrollCalculate'].includes(actionKey)){
+      setFormData(next);
+      return;
+    }
+    const changed=next.runType!==current.runType;
+    const defaults=withDefaults(actionKey,office);
+    const blank=(defaults.employees as Record<string,JsonValue>[])[0]!;
+    const employees=next.employees.map(e=>{
+      const prior=e as Record<string,JsonValue>;
+      // A different payroll event must not inherit a payment or hours from the previous form.
+      if(changed)return {...blank,employeeId:prior.employeeId??'',dependentCount:prior.dependentCount??0};
+      return {...blank,...prior};
+    });
+    setFormData({...defaults,...next,employees});
+    setError('');
+  }
   const [documentId,setDocumentId]=useState('');
   const [attachment,setAttachment]=useState<File>();
   const [formRevision,setFormRevision]=useState(0);
   const refresh=useCallback(async()=>{if(!auth.authenticated)return;const token=await auth.getAccessToken();const me=await apiRequest<{memberships:Membership[]}>('/me',token);setMembers(me.memberships);if(me.memberships[0])setTenant(me.memberships[0].tenantId);},[auth]);
   useEffect(()=>{void refresh().catch(e=>setError(e instanceof Error?e.message:'Falha ao carregar escritórios.'));},[refresh]);
-  function resetForm(next: ActionKey) {
+  function resetForm(next: ActionKey, selected:Office|null=office??null) {
     setActionKey(next);
-    setFormData(actions[next].body);
+    setFormData(withDefaults(next,selected??undefined));
     setTargetId('');
     setDocumentId('');
     setAttachment(undefined);
@@ -113,6 +162,8 @@ export default function DepartmentOperationsPage(){
   }
 
   async function execute() {
+    const invalid=document.querySelector<HTMLInputElement>('.engine-fields input[aria-invalid="true"]');
+    if(invalid){invalid.focus();setError('Corrija o valor monetário destacado antes de calcular.');return;}
     setBusy(true);
     setError('');
     setResult(null);
@@ -129,18 +180,22 @@ export default function DepartmentOperationsPage(){
   }
   if(!auth.authenticated)return <main className="engine-shell"><h1>Operações departamentais</h1><button onClick={()=>void auth.login()}>Entrar</button></main>;
   return <main className="engine-shell"><header className="engine-header"><div><div className="engine-eyebrow">ORBE ERP · P3 DEPARTMENT OPERATIONS</div><h1>Operações departamentais</h1><p>Formulários operacionais, aprovações e históricos. Confira identificadores, valores e competências antes de enviar. Os dados pré-preenchidos são exemplos.</p></div><button onClick={()=>void auth.logout()}>Sair</button></header>
-    <section className="engine-toolbar"><label>Escritório parceiro<select value={tenant} disabled={busy} onChange={e=>{setTenant(e.target.value);resetForm(actionKey);}}>{members.map(m=><option key={m.tenantId} value={m.tenantId}>{m.legalName}</option>)}</select></label><span>{members.length} escritório(s) disponíveis</span></section>
+    <section className="engine-toolbar"><label>Escritório parceiro<select value={tenant} disabled={busy} onChange={e=>{setTenant(e.target.value);setOffice(undefined);resetForm(actionKey,null);}}>{members.map(m=><option key={m.tenantId} value={m.tenantId}>{m.legalName}</option>)}</select></label><span>{members.length} escritório(s) disponíveis</span></section>
+    {tenant&&<OfficeDefaults key={tenant} tenant={tenant} busy={busy} onSelect={o=>{setOffice(o);resetForm(actionKey,o??null);}}/>}
     <section className="engine-card"><h2>Executar operação</h2><label className="engine-label">Processo<select value={actionKey} disabled={busy} onChange={e=>resetForm(e.target.value as ActionKey)}>{Object.entries(actions).map(([key,value])=><option key={key} value={key}>{value.label}</option>)}</select></label>
       <fieldset key={formRevision} disabled={busy} className="engine-fields">
       {action.target&&<label className="engine-label">Identificador do registro<input value={targetId} onChange={e=>setTargetId(e.target.value)} placeholder="Informe o UUID do registro"/></label>}
       {actionKey==='corporateReview'&&<label className="engine-label">Documento no GED<input value={documentId} onChange={e=>setDocumentId(e.target.value)} placeholder="UUID do documento vinculado ao processo"/></label>}
-      {(actionKey==='rulesVersion'||actionKey==='payrollEmployeeEvent')&&<label className="engine-label">
-        {actionKey==='rulesVersion'?'Arquivo JSON de regras com schemaVersion 1':'Arquivo JSON do evento'}
+      {(actionKey==='comparePeriod'||actionKey==='rulesVersion'||actionKey==='payrollEmployeeEvent')&&<label className="engine-label">
+        {actionKey==='comparePeriod'?'Arquivo JSON de referência validada da empresa':actionKey==='rulesVersion'?'Arquivo JSON de regras com schemaVersion 1':'Arquivo JSON do evento'}
         <input type="file" accept=".json,application/json" onChange={e=>setAttachment(e.target.files?.[0])}/>
       </label>}
-      {Object.keys(action.body).length>0&&formData!==null&&typeof formData==='object'&&!Array.isArray(formData)?<FormEditor label="Dados da operação" value={formData} path="" actionKey={actionKey} onChange={setFormData}/>:null}
+      {Object.keys(action.body).length>0&&formData!==null&&typeof formData==='object'&&!Array.isArray(formData)?<FormEditor label="Dados da operação" value={current} path="" actionKey={actionKey} onChange={editForm}/>:null}
       </fieldset>
-      {actionKey==='payrollSpecial'&&<p role="note">Prévia de verbas. Os valores de férias, 13º e rescisão exigem conferência de médias, incidências e descontos antes do pagamento.</p>}
+      {actionKey==='payrollSpecial'&&<p role="note">Confira médias, adiantamentos e incidências do pacote aprovado. Para férias em mais de um mês, separe as bases por competência. No 13º, a quitação recupera a primeira parcela fechada. Informe manualmente apenas adiantamentos externos.</p>}
+      {actionKey==='payrollReconcile'&&<p role="note">Use os valores correspondentes apenas à folha selecionada. Exclua multas, compensações e débitos de outras origens. A conferência é local.</p>}
+      {actionKey==='comparePeriod'&&<p role="note">Compare os movimentos da competência fechada. Inclua contas, tributos e folhas no arquivo de referência, com valores em centavos.</p>}
+      {actionKey==='fiscalCalculate'&&<p role="note">Faça uma apuração por tributo. Deixe o código da regra vazio para enquadramento automático. No lucro real informe o lucro contábil no valor da linha ou o prejuízo em campo próprio.</p>}
       <div className="engine-actions"><button disabled={busy||!tenant} onClick={()=>void execute()}>{busy?'Executando...':'Executar operação'}</button><button className="secondary" disabled={busy} onClick={()=>resetForm(actionKey)}>Restaurar formulário</button><Link href="/departments" className="engine-link">Voltar aos motores</Link></div>
       {error&&<div className="engine-alert error">{error}</div>}{result!==null&&<><h3>Resultado da operação</h3><ReadonlyResult label="Retorno" value={result}/></>}
     </section>

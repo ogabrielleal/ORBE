@@ -85,18 +85,25 @@ export function buildDepreciationJournalLines(input: { amountCents: string | num
 }
 
 export function buildPayrollJournalLines(input: {
+  advanceAccount?:string; advanceGrantedCents?:string; advanceSettledCents?:string;
   grossCents: string | number; deductionsCents: string | number; netCents: string | number; employerChargesCents: string | number;
   salaryExpenseAccount: string; employerChargeExpenseAccount: string; netPayableAccount: string; deductionsPayableAccount: string; employerChargesPayableAccount: string;
 }) {
   const gross = toBigIntCents(input.grossCents), deductions = toBigIntCents(input.deductionsCents), net = toBigIntCents(input.netCents), charges = toBigIntCents(input.employerChargesCents);
   if ([gross, deductions, net, charges].some(x => x < 0n) || gross !== deductions + net) throw new Error('Payroll source totals are invalid or do not reconcile: gross must equal net plus deductions.');
+  const granted=toBigIntCents(input.advanceGrantedCents??0);
+  const settled=toBigIntCents(input.advanceSettledCents??0);
+  if(granted<0n||settled<0n||granted>gross||settled>deductions)throw new Error('Adiantamentos incompatíveis com os totais da folha.');
+  if((granted||settled)&&!input.advanceAccount?.trim())throw new Error('Informe a conta de adiantamentos.');
   const codes = [input.salaryExpenseAccount, input.employerChargeExpenseAccount, input.netPayableAccount, input.deductionsPayableAccount, input.employerChargesPayableAccount];
   if (codes.some(x => !x?.trim())) throw new Error('All payroll posting account mappings are required.');
   const lines = [
-    { accountCode: input.salaryExpenseAccount, description: 'Folha — remuneração bruta', debitCents: asCents(gross), creditCents: '0' },
+    { accountCode: input.salaryExpenseAccount, description: 'Folha — remuneração bruta', debitCents: asCents(gross-granted), creditCents: '0' },
+    { accountCode:input.advanceAccount??'', description:'Adiantamento concedido',debitCents:asCents(granted),creditCents:'0' },
+    { accountCode:input.advanceAccount??'', description:'Baixa de adiantamento',debitCents:'0',creditCents:asCents(settled) },
     { accountCode: input.employerChargeExpenseAccount, description: 'Folha — encargos patronais', debitCents: asCents(charges), creditCents: '0' },
     { accountCode: input.netPayableAccount, description: 'Folha — líquido a pagar', debitCents: '0', creditCents: asCents(net) },
-    { accountCode: input.deductionsPayableAccount, description: 'Folha — descontos e retenções', debitCents: '0', creditCents: asCents(deductions) },
+    { accountCode: input.deductionsPayableAccount, description: 'Folha — descontos e retenções', debitCents: '0', creditCents: asCents(deductions-settled) },
     { accountCode: input.employerChargesPayableAccount, description: 'Folha — encargos patronais a recolher', debitCents: '0', creditCents: asCents(charges) }
   ];
   return lines.filter(x => BigInt(x.debitCents) !== 0n || BigInt(x.creditCents) !== 0n);
@@ -126,7 +133,7 @@ export interface CollectiveAgreementInput {
     minimumSalaryCents?: string | number;
     progressionMode?: 'CUMULATIVE' | 'HIGHEST_THRESHOLD';
     progressions?: Array<{ code: string; minimumServiceMonths: number; adjustmentBps: number }>;
-    additionalRubrics?: Array<{ code: string; description: string; rateBps: number; minimumServiceMonths?: number; repeatEveryMonths?: number; maximumOccurrences?: number; nature: 'EARNING' | 'DEDUCTION' | 'EMPLOYER_CHARGE'; incidences: { socialSecurity: boolean; incomeTax: boolean; fgts: boolean } }>;
+    additionalRubrics?: Array<{ reflections?:Record<'VACATION'|'THIRTEENTH'|'TERMINATION',boolean>; code: string; description: string; rateBps: number; minimumServiceMonths?: number; repeatEveryMonths?: number; maximumOccurrences?: number; nature: 'EARNING' | 'DEDUCTION' | 'EMPLOYER_CHARGE'; incidences: { socialSecurity: boolean; incomeTax: boolean; fgts: boolean } }>;
   };
 }
 
@@ -160,6 +167,12 @@ export function validateCollectiveAgreement(input: CollectiveAgreementInput) {
       if (n !== undefined && (!Number.isSafeInteger(n) || n < 0)) throw new Error('Invalid seniority parameters.');
     }
     if (rubric.repeatEveryMonths && !rubric.minimumServiceMonths) throw new Error('A recurring bonus needs an initial service threshold.');
+    if(rubric.reflections!==undefined) {
+      const flags=rubric.reflections;
+      if(!flags || [flags.VACATION,flags.THIRTEENTH,flags.TERMINATION].some(v=>typeof v!=='boolean'))
+        throw new Error('Informe como o adicional reflete nas três verbas.');
+      if(rubric.nature!=='EARNING' && Object.values(flags).some(Boolean))throw new Error('Somente proventos integram a remuneração.');
+    }
     rubricCodes.add(rubric.code);
   }
   return { ...input, agreementCode: input.agreementCode.toUpperCase(), unionName: input.unionName.trim(), categoryCode: input.categoryCode.trim().toUpperCase(), rules: { ...rules, generalAdjustmentBps: rate, progressions, additionalRubrics: rules.additionalRubrics ?? [] } };

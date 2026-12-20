@@ -25,15 +25,16 @@ export function reductionForIncome(income:bigint, tax:bigint, config?:IncomeRedu
   return amount < 0n ? 0n : amount > tax ? tax : amount;
 }
 
-export function marginalContribution(base:bigint, bands:Array<{upToCents:Cents|null;rateBps:number;deductionCents?:Cents}>) {
+export function marginalContribution(base:bigint, bands:Array<{upToCents:Cents|null;rateBps:number;deductionCents?:Cents}>,truncateEachBand=false) {
   assertNonNegative(base,'socialSecurityBase');
   let start=0n, weighted=0n;
   for(const [bandIndex,band] of bands.entries()) {
     const end=band.upToCents===null?base:toBigIntCents(band.upToCents);
     if (end<start || !Number.isSafeInteger(band.rateBps) || band.rateBps<0 ||
         toBigIntCents(band.deductionCents??0)!==0n) throw new Error('Invalid marginal band or incompatible deduction.');
-    weighted+=((base<end?base:end)-start)*BigInt(band.rateBps);
-    if(base<=end) return {amount:roundRatio(weighted,10000n),bandIndex,rateBps:band.rateBps,deduction:0n};
+    const part=((base<end?base:end)-start)*BigInt(band.rateBps);
+    weighted+=truncateEachBand?part/10000n:part;
+    if(base<=end) return {amount:truncateEachBand?weighted:roundRatio(weighted,10000n),bandIndex,rateBps:band.rateBps,deduction:0n};
     start=end;
   }
   throw new Error('No contribution band covers the base.');

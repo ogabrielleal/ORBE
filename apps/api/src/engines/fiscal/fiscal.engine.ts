@@ -1,16 +1,22 @@
-import { assertNonNegative, asCents, mulBps, progressiveTax, toBigIntCents, type Cents, assertValidCompetence } from '../money.js';
+import { reformTax, type ReformParameters } from './reform.js';
+import { selectRule, validateSelector, type FiscalMatch } from './select-rule.js';
+import { assertNonNegative, asCents, mulBps, roundRatio, progressiveTax, toBigIntCents, type Cents, assertValidCompetence } from '../money.js';
 
-export type FiscalMethod = 'PERCENTAGE' | 'SIMPLES_PROGRESSIVE' | 'PRESUMPTIVE' | 'MVA_ST' | 'DIFAL' | 'ANTICIPATION_PARTIAL' | 'ANTICIPATION_TOTAL' | 'WITHHOLDING' | 'CREDIT';
-export interface FiscalRule {
+export type FiscalMethod = 'PERCENTAGE' | 'SIMPLES_PROGRESSIVE' | 'IBS' | 'CBS' | 'SELECTIVE' | 'ACTUAL_PROFIT' | 'PRESUMPTIVE' | 'MVA_ST' | 'DIFAL' | 'ANTICIPATION_PARTIAL' | 'ANTICIPATION_TOTAL' | 'WITHHOLDING' | 'CREDIT';
+export interface FiscalRule extends FiscalMatch, ReformParameters {
   taxCode?: string;
   code: string; method: FiscalMethod; description?: string;
   rateBps?: number; presumptionRateBps?: number; additionalRateBps?: number; additionalThresholdCents?: Cents;
   mvaBps?: number; internalRateBps?: number; interstateRateBps?: number; ownOperationRateBps?: number; fcpRateBps?: number;
+  factorR?: { thresholdBps:number; belowBands:Array<{upToCents:Cents|null;rateBps:number;deductionCents?:Cents}> };
+  excludedShareBps?:number;
+  lossOffsetCapBps?:number;
+  higherPresumption?:{revenueLimitCents:Cents;increaseBps:number};
   bands?: Array<{ upToCents: Cents | null; rateBps: number; deductionCents?: Cents }>;
   baseMode?: 'GROSS' | 'MVA_ADJUSTED';
   destinationShareBps?: number; balanceTreatment?: 'LIABILITY' | 'CREDIT';
 }
-export interface FiscalItemInput { lineId: string; ruleCode: string; amountCents: Cents; rbt12Cents?: Cents; metadata?: Record<string, unknown> }
+export interface FiscalItemInput { lineId: string; ruleCode: string; amountCents: Cents; rbt12Cents?: Cents;fs12Cents?:Cents;quantityMilli?:Cents;unit?:string;accountingLossCents?:Cents;additionsCents?:Cents;exclusionsCents?:Cents;lossCarryforwardCents?:Cents; metadata?: Record<string, unknown> }
 export interface FiscalRulePack { schemaVersion: 1; currency: 'BRL'; rules: FiscalRule[] }
 export interface FiscalInput { competence: string; regimeCode: string; jurisdiction: { type: 'FEDERAL'|'STATE'|'MUNICIPAL'; code: string }; items: FiscalItemInput[] }
 export interface FiscalLineResult { lineId: string; ruleCode: string; method: FiscalMethod; balanceTreatment: 'LIABILITY' | 'CREDIT'; baseCents: string; taxCents: string; components: Record<string,string|number>; formula: string }
@@ -20,11 +26,16 @@ function requiredRate(value: number | undefined, field: string): number {
   return value as number;
 }
 
-function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<string,bigint>): FiscalLineResult {
+function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<string,bigint>,periodRevenue:bigint): FiscalLineResult {
   const amount = toBigIntCents(item.amountCents, 'amountCents');
   assertNonNegative(amount, 'amountCents');
   let base = amount; let tax = 0n; const components: Record<string,string|number> = {};
   switch (rule.method) {
+    case 'IBS':
+    case 'CBS':
+    case 'SELECTIVE':
+      tax=reformTax(rule,item,base,components);
+      break;
     case 'PERCENTAGE':
     case 'WITHHOLDING':
     case 'CREDIT': {
@@ -38,18 +49,87 @@ function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<s
       if (!item.rbt12Cents || !rule.bands?.length) throw new Error('SIMPLES_PROGRESSIVE requires rbt12Cents and approved progressive bands.');
       const rbt12 = toBigIntCents(item.rbt12Cents, 'rbt12Cents'); assertNonNegative(rbt12, 'rbt12Cents');
       if (rbt12 === 0n) throw new Error('RBT12 cannot be zero for progressive effective-rate calculation.');
-      const band = progressiveTax(rbt12, rule.bands);
+      let bands=rule.bands;
+      if(rule.factorR){
+        if(item.fs12Cents===undefined) throw new Error('Informe a FS12 para calcular o fator R.');
+        const payroll=toBigIntCents(item.fs12Cents);
+        assertNonNegative(payroll,'FS12');
+        const threshold=requiredRate(rule.factorR.thresholdBps,'thresholdBps');
+        if(threshold>10000)throw new Error('Limite de fator R inválido.');
+        const above=payroll*10000n>=rbt12*BigInt(threshold);
+        if(!above)bands=rule.factorR.belowBands;
+        components.fs12Cents=asCents(payroll);
+        components.factorRBracket=above?'AT_OR_ABOVE':'BELOW';
+        components.factorRThresholdBps=threshold;
+      }
+      const band = progressiveTax(rbt12, bands);
       const numerator = BigInt(band.rateBps) * rbt12 - band.deduction * 10_000n;
       if (numerator < 0n) throw new Error('Effective rate cannot be negative; review the approved rule band.');
       tax = numerator === 0n ? 0n : (base * numerator + (rbt12 * 10_000n) / 2n) / (rbt12 * 10_000n);
+      if(rule.excludedShareBps!==undefined){
+        const share=requiredRate(rule.excludedShareBps,'excludedShareBps');
+        if(share>10000)throw new Error('Participação excluída acima do total.');
+        const excluded=mulBps(tax,share);
+        components.excludedCents=asCents(excluded);
+        tax-=excluded;
+      }
       components.rbt12Cents = asCents(rbt12); components.nominalRateBps = band.rateBps;
       components.deductionCents = asCents(band.deduction); components.effectiveRateNumerator = numerator.toString();
+      break;
+    }
+    case 'ACTUAL_PROFIT': {
+      if(!rule.taxCode)throw new Error('Identifique o tributo do lucro real.');
+      const readAdjustment=(field:'accountingLossCents'|'additionsCents'|'exclusionsCents'|'lossCarryforwardCents')=>{
+        const value=toBigIntCents(item[field]!,field);
+        assertNonNegative(value,field);
+        components[field]=asCents(value);
+        return value;
+      };
+      const loss=readAdjustment('accountingLossCents');
+      if(loss && amount)throw new Error('Informe lucro ou prejuízo contábil, nunca ambos.');
+      const adjusted=amount-loss+readAdjustment('additionsCents')-readAdjustment('exclusionsCents');
+      const carried=readAdjustment('lossCarryforwardCents');
+      const cap=requiredRate(rule.lossOffsetCapBps,'lossOffsetCapBps');
+      if(cap>10000)throw new Error('Limite de compensação acima de 100%.');
+      const positive=adjusted>0n?adjusted:0n;
+      const ceiling=positive*BigInt(cap)/10000n;
+      const offset=carried<ceiling?carried:ceiling;
+      base=positive-offset;
+      components.adjustedCents=asCents(adjusted);
+      components.offsetCents=asCents(offset);
+      components.closingLossCents=asCents(carried-offset+positive-adjusted);
+      components.rateBps=requiredRate(rule.rateBps,'rateBps');
+      tax=mulBps(base,components.rateBps);
+      if((rule.additionalThresholdCents===undefined)!==(rule.additionalRateBps===undefined))throw new Error('Informe limite e alíquota do adicional juntos.');
+      if(rule.additionalThresholdCents!==undefined){
+        const threshold=toBigIntCents(rule.additionalThresholdCents);
+        assertNonNegative(threshold,'additionalThresholdCents');
+        const extraBase=base>threshold?base-threshold:0n;
+        const extra=mulBps(extraBase,requiredRate(rule.additionalRateBps,'additionalRateBps'));
+        components.additionalBaseCents=asCents(extraBase);
+        components.additionalTaxCents=asCents(extra);
+        tax+=extra;
+      }
       break;
     }
     case 'PRESUMPTIVE': {
       const presumption = requiredRate(rule.presumptionRateBps, 'presumptionRateBps');
       const rate = requiredRate(rule.rateBps, 'rateBps');
-      base = mulBps(amount, presumption); tax = mulBps(base, rate);
+      base = mulBps(amount, presumption);
+      if(rule.higherPresumption){
+        const limit=toBigIntCents(rule.higherPresumption.revenueLimitCents,'revenueLimitCents');
+        assertNonNegative(limit,'revenueLimitCents');
+        const increase=requiredRate(rule.higherPresumption.increaseBps,'increaseBps');
+        const excess=periodRevenue>limit?periodRevenue-limit:0n;
+        // Keep the proportional allocation exact until the presumed base is rounded.
+        if(excess>0n){
+          base=roundRatio(amount*BigInt(presumption)*(periodRevenue*10000n+excess*BigInt(increase)),periodRevenue*100000000n);
+        }
+        components.periodRevenueCents=asCents(periodRevenue);
+        components.excessShareCents=asCents(excess===0n?0n:roundRatio(amount*excess,periodRevenue));
+        components.increaseBps=increase;
+      }
+      tax = mulBps(base, rate);
       const threshold = rule.additionalThresholdCents === undefined ? null : toBigIntCents(rule.additionalThresholdCents);
       if ((threshold === null) !== (rule.additionalRateBps === undefined)) throw new Error('Additional rate and threshold must be configured together.');
       if (threshold !== null && rule.additionalRateBps !== undefined) {
@@ -112,25 +192,44 @@ export function calculateFiscal(input: FiscalInput, pack: FiscalRulePack) {
   if (!input.items.length) throw new Error('At least one fiscal item is required.');
   const byCode = new Map(pack.rules.map((rule) => [rule.code,rule]));
   if (byCode.size !== pack.rules.length) throw new Error('Fiscal rule pack contains duplicated rule codes.');
+  pack.rules.forEach(validateSelector);
   const lineIds = new Set<string>();
   const cumulative = new Map<string,bigint>();
+  let revenue:bigint|undefined, payroll:bigint|undefined;
   const additive = new Map<string,string>();
   const taxes = new Set<string>();
-  const lines = input.items.map(item=>{
+  const resolved=input.items.map(item=>({item,rule:selectRule(pack.rules,{...item.metadata,regimeCode:input.regimeCode},item.ruleCode)}));
+  const presumed=resolved.filter(({rule})=>rule.method==='PRESUMPTIVE');
+  if(resolved.some(({rule})=>rule.method==='ACTUAL_PROFIT') && resolved.filter(({rule})=>!['CREDIT','WITHHOLDING'].includes(rule.method)).length!==1)
+    throw new Error('Informe um único resultado contábil agregado por apuração de lucro real.');
+  const periodRevenue=presumed.reduce((sum,{item})=>sum+toBigIntCents(item.amountCents),0n);
+  const policies=new Set(presumed.map(({rule:r})=>[r.higherPresumption?.revenueLimitCents,r.higherPresumption?.increaseBps,r.additionalThresholdCents,r.additionalRateBps].join('/')));
+  if(policies.size>1)throw new Error('Limites e adicionais inconsistentes na mesma apuração.');
+  const lines = resolved.map(({item,rule})=>{
     if (!item.lineId || lineIds.has(item.lineId)) throw new Error('Fiscal item lineId values must be non-empty and unique.');
     lineIds.add(item.lineId);
-    const rule=byCode.get(item.ruleCode);
+
     if (!rule) throw new Error(`No active rule ${item.ruleCode} in the selected version.`);
     if(rule.taxCode!==undefined && (!rule.taxCode.trim() || rule.taxCode.trim()!==rule.taxCode)) throw new Error('Invalid tax code.');
     taxes.add(rule.taxCode??'');
     if (taxes.size>1) throw new Error('Separate assessments are required for different taxes. Do not offset unrelated credits.');
+    if(rule.method==='SIMPLES_PROGRESSIVE'){
+      const current=toBigIntCents(item.rbt12Cents!,'RBT12');
+      if(revenue!==undefined && current!==revenue) throw new Error('RBT12 divergente na mesma apuração.');
+      revenue=current;
+      if(rule.factorR){
+        const fs=toBigIntCents(item.fs12Cents!,'FS12');
+        if(payroll!==undefined && fs!==payroll)throw new Error('FS12 divergente na mesma apuração.');
+        payroll=fs;
+      }
+    }
     if(rule.method==='PRESUMPTIVE' && rule.additionalRateBps!==undefined){
       const key=rule.taxCode??rule.code;
       const signature=String(rule.additionalThresholdCents)+'/'+rule.additionalRateBps;
       if(additive.size && additive.get(key)!==signature) throw new Error('Use a single taxCode and consistent additional rate and threshold for the assessment.');
       additive.set(key,signature);
     }
-    return calculateItem(item,rule,cumulative);
+    return calculateItem(item,rule,cumulative,periodRevenue);
   });
   // Tax credits are kept separate from gross tax liabilities. This preserves the legal
   // distinction between tax due and credit balances and avoids persisting negative tax totals.

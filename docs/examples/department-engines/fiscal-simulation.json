@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "currency": "BRL",
+  "rules": [
+    {
+      "code": "TESTE_VENDA",
+      "method": "IBS",
+      "taxCode": "IBS",
+      "match": {
+        "operation": "VENDA_TESTE",
+        "taxClass": "000001"
+      },
+      "stateRateBps": 1200,
+      "municipalRateBps": 300,
+      "reductionBps": 6000,
+      "deferralBps": 2500
+    },
+    {
+      "code": "TESTE_CBS",
+      "method": "CBS",
+      "taxCode": "CBS",
+      "match": {
+        "operation": "CBS_TESTE",
+        "taxClass": "000001"
+      },
+      "rateBps": 900,
+      "reductionBps": 5000
+    },
+    {
+      "code": "TESTE_IS",
+      "method": "SELECTIVE",
+      "taxCode": "IS",
+      "match": {
+        "operation": "IS_TESTE",
+        "taxClass": "000001"
+      },
+      "unit": "L",
+      "unitCents": "25",
+      "rateBps": 100
+    },
+    {
+      "code": "TESTE_REAL",
+      "method": "ACTUAL_PROFIT",
+      "taxCode": "IRPJ",
+      "match": {
+        "operation": "REAL_TESTE"
+      },
+      "rateBps": 1500,
+      "lossOffsetCapBps": 3000,
+      "additionalThresholdCents": "60000",
+      "additionalRateBps": 1000
+    },
+    {
+      "code": "TESTE_PRESUMIDO",
+      "method": "PRESUMPTIVE",
+      "taxCode": "IRPJ",
+      "match": {
+        "operation": "PRESUMIDO_TESTE"
+      },
+      "rateBps": 1500,
+      "presumptionRateBps": 800,
+      "higherPresumption": {
+        "revenueLimitCents": "100000",
+        "increaseBps": 1000
+      },
+      "additionalThresholdCents": "20000",
+      "additionalRateBps": 1000
+    },
+    {
+      "code": "TESTE_SIMPLES",
+      "method": "SIMPLES_PROGRESSIVE",
+      "taxCode": "DAS",
+      "match": {
+        "operation": "SIMPLES_TESTE"
+      },
+      "bands": [
+        {
+          "upToCents": null,
+          "rateBps": 600
+        }
+      ],
+      "factorR": {
+        "thresholdBps": 2800,
+        "belowBands": [
+          {
+            "upToCents": null,
+            "rateBps": 1550
+          }
+        ]
+      }
+    }
+  ]
+}

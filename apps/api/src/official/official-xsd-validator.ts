@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, isAbsolute, join, resolve, sep } from 'node:path';
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
@@ -58,7 +58,19 @@ export class OfficialXsdValidator {
           const baseReal = await realpath(packDirectory);
           if (!schemaReal.startsWith(`${baseReal}${sep}`)) throw new Error('Schema path escaped its installed package directory.');
           try {
-            await execFileAsync(this.binary, ['val', '--err', '--xsd', schemaReal, xmlPath], { timeout: 20_000, maxBuffer: 1024 * 1024, windowsHide: true });
+            const options={timeout:20_000,maxBuffer:1024*1024,windowsHide:true};
+            if(process.env.ORBE_LOCAL_XSD_DOCKER==='1' && process.env.NODE_ENV!=='production'){
+              // Dedicated local validator with only the selected schema package and one temporary input.
+              const schemaInContainer='/xsd/'+relative(baseReal,schemaReal).split(sep).join('/');
+              if([baseReal,work].some(path=>path.includes(',')))throw new Error('Unsupported path in validation volume.');
+              await execFileAsync('docker',['--context','default','run','--rm','--pull=never','--network','none','--read-only',
+                '--cap-drop=ALL','--security-opt=no-new-privileges','--memory=256m','--pids-limit=32',
+                '--mount','type=bind,source='+baseReal+',target=/xsd,readonly',
+                '--mount','type=bind,source='+work+',target=/input,readonly',
+                'orbe-official-local:validation','xmlstarlet','val','--err','--xsd',schemaInContainer,'/input/input.xml'],options);
+            }else{
+              await execFileAsync(this.binary,['val','--err','--xsd',schemaReal,xmlPath],options);
+            }
             return { valid: true, schemaInstalled: true, schemaVersion: pack.version, schemaFile: basename(schemaReal), schemaPackageHash: pack.sha256 ?? null, errors: [], validator: 'xmlstarlet-libxml2' };
           } catch (error) {
             const e = error as { stdout?: string; stderr?: string; message?: string };

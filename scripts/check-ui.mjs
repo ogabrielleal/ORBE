@@ -82,6 +82,60 @@ try {
       errors.add(current + ' ' + err.message.split('\n')[0]);
     }
   }
+  current='Configurações de cálculo em empresa simulada';
+  // The real GET is covered above. Test the editor with a separate fixture to avoid changing customer data.
+  const endpoint=api+'/tenants/current/calculation-defaults';
+  assert.ok(requests.includes('/tenants/current/calculation-defaults'));
+  const fixture={id:'10000000-0000-4000-8000-000000000003',name:'Teste da interface',cnpj:'00000000000000',preferences:{},revision:0};
+  const employerId='10000000-0000-4000-8000-000000000004',partnerId='10000000-0000-4000-8000-000000000005';
+  await page.route(endpoint,async route=>{
+    const req=route.request();
+    if(req.method()==='PUT'){
+      const body=req.postDataJSON();
+      assert.equal(body.establishmentId,fixture.id);
+      assert.equal(body.revision,fixture.revision);
+      fixture.preferences=body.preferences;
+      fixture.revision++;
+      await route.fulfill({json:fixture});
+    }else await route.fulfill({json:{offices:[fixture],employers:[{id:employerId,establishmentId:fixture.id,code:'E'}],
+      partners:[{id:partnerId,employerId,code:'P'}]}});
+  });
+  await page.goto(origin+'/departments/operations');
+  await settle();
+  const settings=page.locator('details.engine-card');
+  await settings.locator('summary').click();
+  await settings.getByLabel('Empresa e CNPJ').selectOption(fixture.id);
+  await settings.getByLabel('Empregador').selectOption(employerId);
+  await settings.getByLabel('Sócio (matrícula)').selectOption(partnerId);
+  await settings.getByLabel('Código do pacote de folha').fill('TESTE-DP');
+  const selectAction=page.getByLabel('Processo',{exact:false}).first();
+  const amount=page.locator('.engine-fields label').filter({hasText:'Pró-labore bruto'}).locator('input');
+  for(const value of ['2500,50','2680,15']){
+    await settings.getByLabel('Pró-labore mensal').fill(value);
+    await settings.getByRole('button',{name:'Salvar como padrão'}).click();
+    await settings.getByText('Padrões salvos',{exact:false}).waitFor();
+    await selectAction.selectOption('partnerPay');
+    await amount.waitFor();
+    assert.equal(await amount.inputValue(),value);
+    assert.equal(fixture.preferences.proLaboreCents,value.replace(',',''));
+  }
+  await page.reload();
+  await settle();
+  await page.locator('summary').filter({hasText:fixture.name}).waitFor();
+  await selectAction.selectOption('partnerPay');
+  assert.equal(await amount.inputValue(),'2680,15');
+  assert.equal(fixture.revision,2);
+  await selectAction.selectOption('payrollSpecial');
+  const runMode=page.getByLabel('Tipo de folha').first();
+  await runMode.selectOption('THIRTEENTH');
+  assert.equal(await page.getByLabel('Parcela do 13º').count(),1);
+  await runMode.selectOption('TERMINATION');
+  assert.equal(await page.getByLabel('Parcela do 13º').count(),0);
+  assert.equal(await page.getByLabel('Código da rescisão').count(),1);
+  await runMode.selectOption('VACATION');
+  assert.equal(await page.getByLabel('Código da rescisão').count(),0);
+  await page.unroute(endpoint);
+  console.log('Interface OK com empresa simulada, gravação, alteração e reaplicação de pró-labore');
   assert.ok(requests.includes('/me'),'O teste não acessou a identidade da API');
   await page.goto(origin);
   await page.getByRole('button',{name:'Sair',exact:true}).click();

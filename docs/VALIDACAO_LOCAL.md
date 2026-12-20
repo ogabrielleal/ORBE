@@ -1,5 +1,7 @@
 # ORBE | Evidências locais
 
+> Registro da revisão anterior. Consulte o [guia atualizado](GUIA_CALCULOS.md) para a migração 020, os cálculos e os limites de homologação.
+
 ## Execução
 
 A base de partida foi preservada no commit `ef2a5f1` e na tag `snapshot-0.20.0`. O desenvolvimento foi validado com Node 26.14.0, pnpm 12.26.0, PostgreSQL 19, Keycloak 26.8.2 e Docker Desktop. O pnpm foi executado com a versão fixada pelo projeto, sem substituir o executável que acompanha o Codex.

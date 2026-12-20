@@ -8,15 +8,16 @@ function operation(label: string, method: 'GET'|'POST'|'PATCH', path: string, bo
 export const statementLine = {lineCode:'', label:'', lineType:'DETAIL', accountCodes:[''], childLineCodes:[], sign:1};
 export const movement = {id:'', amountCents:'0', date:'', reference:''};
 export const specialEmployee = {
-  employeeId:'', advancePaidCents:'0', days:30, avos:12, workedDays:0, thirteenthAvos:0, vacationDays:0,
+  employeeId:'', dependentCount:0, installment:'FINAL', advancePaidCents:'0', otherDeductionsCents:'0', priorSocialBaseCents:'0', priorSocialWithheldCents:'0', fgtsFineBaseCents:'0', days:30, avos:12, workedDays:0, thirteenthAvos:0, vacationDays:0,
   noticeDays:0, averageVariableCents:'0', terminationCode:''
 };
 
 export const actions = {
+  comparePeriod: operation('Contábil · Comparar competência fechada dos três módulos', 'POST', 'accounting/periods/compare', {establishmentId:'UUID-ESTABELECIMENTO',competence:'2026-12'}),
   accountingJournal: operation('Contábil · Validar lançamento', 'POST', 'accounting/journals/validate', {establishmentId:'UUID-ESTABELECIMENTO',competence:'2026-12',entryDate:'2026-12-31',description:'Lançamento contábil',lines:[{accountCode:'1.1.01',debitCents:'100000',creditCents:'0'},{accountCode:'3.1.01',debitCents:'0',creditCents:'100000'}]}),
   accountingReverse: operation('Contábil · Criar estorno', 'POST', 'accounting/journals/:id/reverse', {entryDate:'2027-01-05',reason:'Correção documentada'}),
   accountingFiscalPost: operation('Contábil · Integrar apuração fiscal aprovada', 'POST', 'accounting/source-postings/fiscal/:id', {entryDate:'2026-12-31',debitAccountCode:'4.1.1',creditAccountCode:'2.1.1',creditDebitAccountCode:'1.1.8',creditCreditAccountCode:'4.1.9'}),
-  accountingPayrollPost: operation('Contábil · Integrar folha fechada', 'POST', 'accounting/source-postings/payroll/:id', {entryDate:'2026-12-31',salaryExpenseAccount:'5.1.1',employerChargeExpenseAccount:'5.1.2',netPayableAccount:'2.1.1',deductionsPayableAccount:'2.1.2',employerChargesPayableAccount:'2.1.3'}),
+  accountingPayrollPost: operation('Contábil · Integrar folha fechada', 'POST', 'accounting/source-postings/payroll/:id', {entryDate:'2026-12-31',advanceAccount:'',salaryExpenseAccount:'5.1.1',employerChargeExpenseAccount:'5.1.2',netPayableAccount:'2.1.1',deductionsPayableAccount:'2.1.2',employerChargesPayableAccount:'2.1.3'}),
   accountingDepreciationApprove: operation('Contábil · Aprovar depreciação', 'POST', 'accounting/depreciations/:id/approve', {}),
   accountingDepreciationPost: operation('Contábil · Integrar depreciação aprovada', 'POST', 'accounting/source-postings/depreciation/:id', {entryDate:'2026-12-31',expenseAccountCode:'5.1.3',accumulatedDepreciationAccountCode:'1.2.9'}),
   accountingClose: operation('Contábil · Fechar competência', 'POST', 'accounting/periods/close', {establishmentId:'UUID-ESTABELECIMENTO',competence:'2026-12'}),
@@ -45,7 +46,8 @@ export const actions = {
   }),
   accountingDepreciations: operation('Contábil · Consultar depreciações', 'GET', 'accounting/depreciations'),
   accountingSourcePostings: operation('Contábil · Consultar integrações', 'GET', 'accounting/source-postings'),
-  payrollCalculate: operation('DP · Calcular folha mensal', 'POST', 'payroll/calculate', {employerId:'UUID-EMPREGADOR',rulePackCode:'PAYROLL-2026',competence:'2026-12',runType:'MONTHLY',includeApprovedTimeEntries:true,employees:[{employeeId:'UUID-COLABORADOR',dependentCount:0,events:[]}]}),
+  payrollCalculate: operation('DP · Calcular folha mensal ou complementar', 'POST', 'payroll/calculate', {employerId:'UUID-EMPREGADOR',rulePackCode:'PAYROLL-2026',competence:'2026-12',runType:'MONTHLY',originalRunId:'',includeApprovedTimeEntries:true,employees:[{employeeId:'UUID-COLABORADOR',dependentCount:0,advancePaidCents:'0',correctedSalaryCents:'0',events:[]}]}),
+  partnerPay: operation('DP · Calcular pró-labore','POST','payroll/special-runs/calculate',{employerId:'',rulePackCode:'',competence:'2026-12',runType:'PRO_LABORE',employees:[{employeeId:'',grossCents:'0',otherContributionBaseCents:'0',dependentCount:0,otherDeductionsCents:'0'}]}),
   payrollSpecial: operation('DP · Calcular férias, 13º ou rescisão', 'POST', 'payroll/special-runs/calculate', {employerId:'UUID-EMPREGADOR',rulePackCode:'PAYROLL-2026',competence:'2026-12',runType:'VACATION',employees:[specialEmployee]}),
   payrollTimeEntry: operation('DP · Registrar apontamento', 'POST', 'payroll/employees/:id/time-entries', {workDate:'2026-12-01',rubricCode:'OVERTIME_50',quantityMilli:1000,notes:'Uma hora apontada em milésimos'}),
   payrollTimeReview: operation('DP · Aprovar/rejeitar apontamento', 'POST', 'payroll/time-entries/:id/review', {decision:'approved'}),
@@ -54,7 +56,7 @@ export const actions = {
   payrollClose: operation('DP · Fechar competência', 'POST', 'payroll/periods/close', {employerId:'UUID-EMPREGADOR',competence:'2026-12'}),
   payrollEmployee: operation('DP · Cadastrar colaborador e categoria laboral', 'POST', 'payroll/employers/:id/employees', {employeeCode:'EMP-0001',fullName:'Nome do colaborador',cpf:'00000000000',admissionDate:'2026-01-01',monthlySalaryCents:'250000',categoryCode:'ADMINISTRATIVO'}),
   payrollEmployeeCategory: operation('DP · Atualizar categoria laboral do colaborador', 'PATCH', 'payroll/employees/:id/category', {categoryCode:'ADMINISTRATIVO'}),
-  collectiveAgreement: operation('DP · Cadastrar convenção/acordo coletivo', 'POST', 'payroll/collective-agreements', {employerId:'UUID-EMPREGADOR',agreementCode:'CCT-2026-01',instrumentType:'CCT',unionName:'Sindicato da categoria',categoryCode:'ADMINISTRATIVO',registrationNumber:'REGISTRO-MTE',validFrom:'2026-01-01',validTo:'2026-12-31',baseDate:'2026-05-01',sourceDocumentId:'UUID-DOCUMENTO-GED',rules:{generalAdjustmentBps:500,minimumSalaryCents:'180000',progressionMode:'CUMULATIVE',progressions:[{code:'BIENIO',minimumServiceMonths:24,adjustmentBps:200},{code:'TRIENIO',minimumServiceMonths:36,adjustmentBps:300}],additionalRubrics:[{code:'ADICIONAL_CCT',description:'Adicional previsto em CCT',rateBps:1000,minimumServiceMonths:0,repeatEveryMonths:0,maximumOccurrences:0,nature:'EARNING',incidences:{socialSecurity:true,incomeTax:true,fgts:true}}]}}),
+  collectiveAgreement: operation('DP · Cadastrar convenção/acordo coletivo', 'POST', 'payroll/collective-agreements', {employerId:'UUID-EMPREGADOR',agreementCode:'CCT-2026-01',instrumentType:'CCT',unionName:'Sindicato da categoria',categoryCode:'ADMINISTRATIVO',registrationNumber:'REGISTRO-MTE',validFrom:'2026-01-01',validTo:'2026-12-31',baseDate:'2026-05-01',sourceDocumentId:'UUID-DOCUMENTO-GED',rules:{generalAdjustmentBps:500,minimumSalaryCents:'180000',progressionMode:'CUMULATIVE',progressions:[{code:'BIENIO',minimumServiceMonths:24,adjustmentBps:200},{code:'TRIENIO',minimumServiceMonths:36,adjustmentBps:300}],additionalRubrics:[{code:'ADICIONAL_CCT',description:'Adicional previsto em CCT',rateBps:1000,minimumServiceMonths:0,repeatEveryMonths:0,maximumOccurrences:0,reflections:{VACATION:false,THIRTEENTH:false,TERMINATION:false},nature:'EARNING',incidences:{socialSecurity:true,incomeTax:true,fgts:true}}]}}),
   collectiveAgreementApprove: operation('DP · Aprovar convenção/acordo coletivo', 'POST', 'payroll/collective-agreements/:id/approve', {}),
   collectiveAgreementActivate: operation('DP · Ativar convenção/acordo coletivo', 'POST', 'payroll/collective-agreements/:id/activate', {}),
   salaryAdjustment: operation('DP · Simular reajuste salarial', 'POST', 'payroll/salary-adjustments', {employeeId:'UUID-COLABORADOR',agreementId:'UUID-ACORDO-ATIVO',effectiveDate:'2026-05-01',reason:'Reajuste e progressão previstos no instrumento coletivo'}),
@@ -74,9 +76,10 @@ export const actions = {
   payrollDetails: operation('DP · Detalhar folha', 'GET', 'payroll/runs/:id'),
   payrollTimeEntries: operation('DP · Consultar apontamentos', 'GET', 'payroll/time-entries'),
   payrollLeaves: operation('DP · Consultar férias e afastamentos', 'GET', 'payroll/leave-periods'),
+  payrollReconcile: operation('DP · Conferir folha fechada com eSocial, FGTS Digital e DCTFWeb', 'POST', 'payroll/runs/:id/reconcile', {competence:'2026-12',esocialInssCents:'0',esocialIrrfCents:'0',fgtsDigitalCents:'0',dctfPayrollCents:'0'}),
   payrollRunApprove: operation('DP · Aprovar folha', 'POST', 'payroll/runs/:id/approve'),
   payrollRunClose: operation('DP · Fechar folha aprovada', 'POST', 'payroll/runs/:id/close'),
-  fiscalCalculate: operation('Fiscal · Calcular apuração', 'POST', 'fiscal/calculate', {establishmentId:'UUID-ESTABELECIMENTO',rulePackCode:'FISCAL-2026',documentBatchId:'',competence:'2026-12',regimeCode:'GENERAL',jurisdiction:{type:'FEDERAL',code:'BR'},items:[{lineId:'ITEM-001',ruleCode:'TRIBUTO-CONFIGURADO',amountCents:'100000'}]}),
+  fiscalCalculate: operation('Fiscal · Calcular apuração', 'POST', 'fiscal/calculate', {establishmentId:'UUID-ESTABELECIMENTO',rulePackCode:'FISCAL-2026',documentBatchId:'',competence:'2026-12',regimeCode:'GENERAL',jurisdiction:{type:'FEDERAL',code:'BR'},items:[{lineId:'ITEM-001',ruleCode:'',amountCents:'100000',rbt12Cents:'0',fs12Cents:'0',quantityMilli:'0',unit:'',accountingLossCents:'0',additionsCents:'0',exclusionsCents:'0',lossCarryforwardCents:'0',metadata:{operation:'',cfop:'',ncm:'',cest:'',cst:'',csosn:'',origin:'',destination:'',serviceCode:'',customerType:'',taxClass:'',cnae:''}}]}),
   fiscalBatch: operation('Fiscal · Receber lote de documentos', 'POST', 'fiscal/documents/batches', {establishmentId:'UUID-ESTABELECIMENTO',competence:'2026-12',sourceCode:'PORTAL',documents:[{sourceDocumentId:'UUID-DOCUMENTO-GED',documentType:'NFE',documentKey:'CHAVE-OU-ID-FISCAL-UNICO',issuedAt:'2026-12-01',competence:'2026-12',grossAmountCents:'100000',taxAmountCents:'18000',contentHash:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',normalizedPayload:{source:'XML-normalizado'}}]}),
   fiscalReview: operation('Fiscal · Validar/rejeitar documento', 'POST', 'fiscal/documents/:id/review', {decision:'validated',message:''}),
   fiscalObligation: operation('Fiscal · Criar obrigação', 'POST', 'fiscal/obligations', {establishmentId:'UUID-ESTABELECIMENTO',competence:'2026-12',obligationCode:'OBRIGACAO-CODIGO',jurisdictionType:'FEDERAL',dueDate:'2027-01-20'}),
@@ -118,6 +121,29 @@ function recordId(value: string) {
   return id;
 }
 
+export function payrollFields(key:ActionKey,form:FormData):FormData {
+  if(!['payrollSpecial','payrollCalculate'].includes(key)||!Array.isArray(form.employees))return form;
+  const run=String(form.runType);
+  const common=['employeeId','dependentCount','advancePaidCents','averageVariableCents','otherDeductionsCents'];
+  const prior=['priorSocialBaseCents','priorSocialWithheldCents'];
+  const visible:Record<string,string[]>={
+    VACATION:[...common,...prior,'days'],
+    THIRTEENTH:[...common,'installment','avos'],
+    TERMINATION:[...common,...prior,'fgtsFineBaseCents','workedDays','thirteenthAvos','vacationDays','noticeDays','terminationCode'],
+    MONTHLY:['employeeId','dependentCount','events','advancePaidCents'],
+    COMPLEMENTARY:['employeeId','correctedSalaryCents','events']
+  };
+  const fields=visible[run];
+  if(!fields)throw new Error('Tipo de folha inválido.');
+  const result:FormData={...form,employees:form.employees.map(item=>{
+    const original=item as FormData;
+    return Object.fromEntries(fields.filter(k=>k in original).map(k=>[k,original[k]!]));
+  })};
+  if(run!=='COMPLEMENTARY')delete result.originalRunId;
+  if(run==='COMPLEMENTARY')delete result.includeApprovedTimeEntries;
+  return result;
+}
+
 export function departmentRequest(key: ActionKey, target: string, document: string, data: JsonValue, attachment?: string) {
   const action = actions[key];
   let path = action.path;
@@ -125,8 +151,8 @@ export function departmentRequest(key: ActionKey, target: string, document: stri
   if (key === 'corporateReview') path = path.replace(':documentId', recordId(document));
   if (action.method === 'GET') return {path, method: action.method, body: undefined};
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Dados inválidos.');
-  const body = {...data};
-  if (key === 'rulesVersion' || key === 'payrollEmployeeEvent') {
+  const body = payrollFields(key,{...data});
+  if (key === 'comparePeriod' || key === 'rulesVersion' || key === 'payrollEmployeeEvent') {
     if (!attachment) throw new Error('Escolha o arquivo JSON com os dados da operação.');
     let content: JsonValue;
     try {
@@ -137,7 +163,7 @@ export function departmentRequest(key: ActionKey, target: string, document: stri
     if (!content || Array.isArray(content) || typeof content !== 'object') {
       throw new Error('O arquivo precisa conter um objeto JSON.');
     }
-    body[key === 'rulesVersion' ? 'rules' : 'payload'] = content;
+    body[key === 'comparePeriod' ? 'reference' : key === 'rulesVersion' ? 'rules' : 'payload'] = content;
   }
   for (const field of ['documentBatchId','preparedDocumentId','receiptDocumentId','sourceDocumentId','externalProtocol','validTo']) {
     if (body[field] === '') delete body[field];

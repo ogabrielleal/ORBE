@@ -13,7 +13,7 @@ Os caminhos entre crases são relativos ao endereço do frontend. Cada página e
 | `/portal` | Escolher escritório e CNPJ, registrar solicitação com anexos, consultar protocolos e notificações, ver os identificadores e baixar os documentos de entregas autorizadas e confirmar recebimento. | Testar o download com usuário autorizado e com acesso revogado. Verificar o destino dos anexos quando o cadastro da solicitação falha depois do envio. |
 | `/operations` | Consultar fila e detalhes da tarefa, mudar estado, editar checklist, comentar, enviar arquivos, consultar identificadores do GED, baixar documentos ativos e publicar entrega de tarefa aprovada. | A interface ainda não oferece todas as rotinas da API de atribuições, dependências e aprovações. Testar envio, revisão e entrega com usuários diferentes. |
 | `/departments` | Escolher o departamento e abrir o formulário correspondente, as integrações oficiais ou o portal. | É uma página de navegação. Indicadores de pendências, prazos e fechamentos por competência ainda não aparecem aqui. |
-| `/departments/operations` | Executar as 71 operações listadas por área abaixo. Consultar resultados e iniciar as próximas etapas. | Parte das operações exige copiar UUIDs e revisar dados de exemplo. Faltam seleção guiada dos registros relacionados e testes completos de cada fluxo com dados aprovados. |
+| `/departments/operations` | Executar as 74 operações listadas por área abaixo. Consultar resultados e iniciar as próximas etapas. | Parte das operações exige copiar UUIDs e revisar dados de exemplo. Faltam seleção guiada dos registros relacionados e testes completos de cada fluxo com dados aprovados. |
 | `/departments/official` | Importar XML fiscal, validar a estrutura de arquivos SPED, preparar eventos do eSocial e consultar pacotes, protocolos e pré-requisitos. | O cadastro de certificados, procurações, conectores e evidências do PVA, a assinatura e a transmissão exigem etapas fora da tela. Seguir o [checklist oficial](official-layouts/P3_OFFICIAL_HOMOLOGATION_CHECKLIST.md) por conector e ambiente. |
 | `/management` | Abrir chamados, registrar não conformidades, lançamentos internos, funcionários, ativos e licenças de TI. | Exercitar fechamento de chamados, tratamento das não conformidades e conferência financeira. Confirmar a separação entre dados do escritório e da administração da plataforma. |
 | `/technology` | Consultar indicadores, janelas de manutenção, conexões, relatórios e execuções, cadastrar artigos e enviar notificações internas. | Validar as credenciais nos serviços externos, a execução de relatórios, as novas tentativas após falhas e a entrega de mensagens pelos canais contratados. |
@@ -23,16 +23,16 @@ Os caminhos entre crases são relativos ao endereço do frontend. Cada página e
 
 ## Operações departamentais
 
-O catálogo em [department-actions.ts](../apps/web/lib/department-actions.ts) corresponde aos métodos e caminhos de [engines.controller.ts](../apps/api/src/engines/engines.controller.ts). Os números abaixo contam consultas e comandos distintos. Um formulário disponível pode depender de cadastro prévio, permissões, recursos contratados e aprovação independente.
+O catálogo em [department-actions.ts](../apps/web/lib/department-actions.ts) corresponde aos métodos e caminhos de [engines.controller.ts](../apps/api/src/engines/engines.controller.ts). Os números abaixo contam formulários. Pró-labore e demais folhas especiais compartilham o mesmo caminho de API. O painel de padrões por empresa fica no topo, fora da lista. Um formulário disponível pode depender de cadastro prévio, permissões, recursos contratados e aprovação independente.
 
 | Área | Consultas | Comandos | Fluxo a verificar de ponta a ponta |
 |---|---:|---:|---|
 | Regras | 1 | 4 | Cadastrar pacote, enviar arquivo JSON com versão, vigência e fontes, aprovar e ativar com perfis autorizados. Conferir qual versão é aplicada a cada competência. |
 | Fiscal | 4 | 7 | Receber lote, consultar e revisar documentos, calcular e aprovar apuração, criar obrigação, registrar preparo, revisão, aprovação e evidência de transmissão e fechar a competência. Testar documentos duplicados e períodos já fechados. |
-| Contábil | 4 | 16 | Cadastrar contas, validar, aprovar, postar e estornar lançamentos. Integrar fiscal, folha e depreciação. Conferir conciliação, balancete e demonstrativos contra resultados conhecidos. Obter aprovação independente dos demonstrativos e conciliações antes de fechar. |
-| Pessoal | 8 | 21 | Cadastrar empregador e colaborador, validar eventos, instrumentos coletivos, reajustes, apontamentos e afastamentos. Calcular e revisar folha mensal, férias, 13º e rescisão. Conferir folha e fechamento por competência. |
+| Contábil | 4 | 17 | Comparar competência com referência validada.  Cadastrar contas, validar, aprovar, postar e estornar lançamentos. Integrar fiscal, folha e depreciação. Conferir conciliação, balancete e demonstrativos contra resultados conhecidos. Obter aprovação independente dos demonstrativos e conciliações antes de fechar. |
+| Pessoal | 8 | 23 | Calcular pró-labore e conferir totais de órgãos por folha fechada.  Cadastrar empregador e colaborador, validar eventos, instrumentos coletivos, reajustes, apontamentos e afastamentos. Calcular e revisar folha mensal, férias, 13º e rescisão. Conferir folha e fechamento por competência. |
 | Societário | 2 | 4 | Abrir processo, anexar documentos faltantes, revisar requisitos, registrar protocolo externo, acompanhar exigências e concluir o caso. Conferir rejeições de transições inválidas e de documentos de outro escritório. |
-| **Total** | **19** | **52** | **71 operações** |
+| **Total** | **19** | **55** | **74 operações** |
 
 ## Evidência e prioridades
 

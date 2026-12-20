@@ -6,24 +6,153 @@
     "incomeTax": true,
     "fgts": true
   },
+  "admissionProration": "CALENDAR_DAYS",
   "rubrics": [],
   "socialSecurity": {
+    "method": "MARGINAL_TRUNCATED",
+    "maxBaseCents": "847555",
     "bands": [
-      { "upToCents": null, "rateBps": 0, "deductionCents": "0" }
+      {
+        "upToCents": "162100",
+        "rateBps": 750
+      },
+      {
+        "upToCents": "290284",
+        "rateBps": 900
+      },
+      {
+        "upToCents": "435427",
+        "rateBps": 1200
+      },
+      {
+        "upToCents": null,
+        "rateBps": 1400
+      }
     ]
   },
   "incomeTax": {
     "bands": [
-      { "upToCents": null, "rateBps": 0, "deductionCents": "0" }
+      {
+        "upToCents": "242880",
+        "rateBps": 0,
+        "deductionCents": "0"
+      },
+      {
+        "upToCents": "282665",
+        "rateBps": 750,
+        "deductionCents": "18216"
+      },
+      {
+        "upToCents": "375105",
+        "rateBps": 1500,
+        "deductionCents": "39416"
+      },
+      {
+        "upToCents": "466468",
+        "rateBps": 2250,
+        "deductionCents": "67549"
+      },
+      {
+        "upToCents": null,
+        "rateBps": 2750,
+        "deductionCents": "90873"
+      }
     ],
-    "dependentDeductionCents": "0",
-    "simplifiedDeductionCents": "0",
-    "useSimplifiedDeduction": false
+    "dependentDeductionCents": "18959",
+    "simplifiedDeductionCents": "60720",
+    "useSimplifiedDeduction": true,
+    "reduction": {
+      "fullUntilCents": "500000",
+      "endCents": "735000",
+      "maximumCents": "31289",
+      "interceptCents": "97862",
+      "slopeMillionths": 133145
+    }
   },
-  "fgtsRateBps": 0,
+  "fgtsRateBps": 800,
+  "employerRates": {
+    "cppBps": 2000,
+    "ratBps": 100,
+    "fapTenThousandths": 10000,
+    "thirdPartyBps": 500
+  },
   "events": {
-    "thirteenth": { "annualDivisor": 12 },
-    "vacation": { "divisor": 30, "additionalFractionDivisor": 3 },
-    "terminationProfiles": []
+    "proLabore": {
+      "contributionBps": 1100,
+      "maxBaseCents": "847555",
+      "cppBps": 2000
+    },
+    "thirteenth": {
+      "annualDivisor": 12,
+      "incidences": {
+        "socialSecurity": true,
+        "incomeTax": true,
+        "fgts": true
+      },
+      "advanceRateBps": 5000
+    },
+    "vacation": {
+      "divisor": 30,
+      "additionalFractionDivisor": 3,
+      "baseIncidences": {
+        "socialSecurity": true,
+        "incomeTax": true,
+        "fgts": true
+      },
+      "additionalIncidences": {
+        "socialSecurity": true,
+        "incomeTax": true,
+        "fgts": true
+      }
+    },
+    "terminationProfiles": [
+      {
+        "code": "EXEMPLO_REVISAO",
+        "components": [
+          {
+            "code": "SALDO",
+            "description": "Saldo de salário",
+            "method": "SALARY_BALANCE",
+            "group": "MONTHLY",
+            "incidences": {
+              "socialSecurity": true,
+              "incomeTax": true,
+              "fgts": true
+            },
+            "nature": "EARNING",
+            "daysDivisor": 30
+          },
+          {
+            "code": "DECIMO",
+            "description": "13º proporcional",
+            "method": "THIRTEENTH_PRORATA",
+            "group": "THIRTEENTH",
+            "incidences": {
+              "socialSecurity": true,
+              "incomeTax": true,
+              "fgts": true
+            },
+            "nature": "EARNING",
+            "annualDivisor": 12,
+            "includeAverage": true
+          },
+          {
+            "code": "FERIAS",
+            "description": "Férias indenizadas com terço",
+            "method": "VACATION_PRORATA",
+            "group": "EXEMPT",
+            "incidences": {
+              "socialSecurity": false,
+              "incomeTax": false,
+              "fgts": false
+            },
+            "nature": "EARNING",
+            "daysDivisor": 30,
+            "includeAverage": true,
+            "addThird": true
+          }
+        ]
+      }
+    ]
   }
 }

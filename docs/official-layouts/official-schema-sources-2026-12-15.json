@@ -20,7 +20,7 @@
       "system": "NFSE_NACIONAL",
       "version": "SNNFSE_v1.02_NT009_2026-12-08",
       "officialPage": "https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/",
-      "downloadUrl": "https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/esquemas-xsd-v1.02-20261208.zip",
+      "downloadUrl": "https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/esquemas-xsd-v1.02-20261208.zip/@@download/file",
       "notes": "Production v1.01 and v1.02 endpoints coexist. Use connector.apiVersion and the matching XSD package; v1.02 is the current NT009 layout."
     },
     {

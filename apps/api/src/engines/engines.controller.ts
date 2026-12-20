@@ -1,3 +1,4 @@
+import type { PayrollComparison } from './payroll/reconcile-run.js';
 import { Body, Controller, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator.js';
 import { RequireFeatures } from '../common/decorators/require-features.decorator.js';
@@ -29,6 +30,9 @@ export class EnginesController {
   @RequireFeatures('department.accounting') @Post('accounting/journals/:id/approve') @RequirePermissions('accounting.journal.approve') approveJournal(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.service.approveJournal(req.user!.id,id);}
   @RequireFeatures('department.accounting') @Post('accounting/journals/:id/post') @RequirePermissions('accounting.journal.post') postJournal(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.service.postJournal(req.user!.id,id);}
   @RequireFeatures('department.accounting') @Post('accounting/journals/validate') @RequirePermissions('accounting.journal.manage') journal(@Req() req:AuthenticatedRequest,@Body() body:any){return this.service.validateJournal(req.user!.id,body);}
+  @RequireFeatures('department.accounting','department.fiscal','department.payroll')
+  @Post('accounting/periods/compare') @RequirePermissions('accounting.engine.calculate','fiscal.assessment.read','payroll.run.read')
+  comparePeriod(@Body() input:{establishmentId:string;competence:string;reference:unknown}){return this.service.compareClosedPeriod(input);}
   @RequireFeatures('department.accounting') @Post('accounting/trial-balance') @RequirePermissions('accounting.engine.calculate') trialBalance(@Body() body:any){return this.service.buildTrialBalance(body);}
   @RequireFeatures('department.accounting') @Post('accounting/statements/calculate') @RequirePermissions('accounting.engine.calculate') statement(@Req() req:AuthenticatedRequest,@Body() body:any){return this.service.calculateStatement(req.user!.id,body);}
   @RequireFeatures('department.accounting')
@@ -64,6 +68,10 @@ export class EnginesController {
   @RequireFeatures('department.payroll') @Get('payroll/employers/:id/employees') @RequirePermissions('payroll.run.read') employees(@Param('id') id:string){return this.service.listPayrollEmployees(id);}
   @RequireFeatures('department.payroll') @Patch('payroll/employees/:id/category') @RequirePermissions('payroll.employee.manage') updateEmployeeCategory(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() body:{categoryCode:string}){return this.service.updatePayrollEmployeeCategory(req.user!.id,id,body);}
   @RequireFeatures('department.payroll') @Post('payroll/employers/:id/employees') @RequirePermissions('payroll.employee.manage') createEmployee(@Param('id') id:string,@Body() body:any){return this.service.createPayrollEmployee(id,body);}
+  @RequireFeatures('department.payroll') @Post('payroll/runs/:id/reconcile') @RequirePermissions('payroll.run.read')
+  reconcileRun(@Param('id') id:string,@Body() input:PayrollComparison){
+    return this.service.reconcilePayrollRun(id,input);
+  }
   @RequireFeatures('department.payroll') @Get('payroll/runs') @RequirePermissions('payroll.run.read') payrollRuns(@Query('employerId') id?:string){return this.service.listPayrollRuns(id);}
   @RequireFeatures('department.payroll') @Get('payroll/runs/:id') @RequirePermissions('payroll.run.detail') payrollRunDetails(@Param('id') id:string){return this.service.getPayrollRunDetails(id);}
   @RequireFeatures('department.payroll') @Post('payroll/employees/:id/time-entries') @RequirePermissions('payroll.time.manage') createTimeEntry(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() body:any){return this.service.createTimeEntry(req.user!.id,id,body);}

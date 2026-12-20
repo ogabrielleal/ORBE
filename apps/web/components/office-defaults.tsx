@@ -1,0 +1,115 @@
+'use client';
+import { useEffect,useState } from 'react';
+import { useAuth } from './auth-provider';
+import { apiRequest } from '../lib/api';
+import { actions, type ActionKey } from '../lib/department-actions';
+
+type Prefs=Record<string,string>;
+export type Office={id:string;name:string;cnpj:string;revision:number;preferences:Prefs};
+type Data={offices:Office[];employers:{id:string;establishmentId:string;code:string}[];partners:{id:string;employerId:string;code:string}[]};
+const endpoint='/tenants/current/calculation-defaults';
+export function withDefaults(key:ActionKey,office?:Office) {
+  const body=structuredClone(actions[key].body);
+  if(!office) return body;
+  const p=office.preferences;
+  if('establishmentId' in body)body.establishmentId=office.id;
+  for(const name of ['employerId','categoryCode','regimeCode'])if(name in body && p[name])body[name]=p[name];
+  if(key==='fiscalCalculate'){
+    if(p.fiscalPack)body.rulePackCode=p.fiscalPack;
+    if(p.ruleCode)(body.items as Prefs[])[0]!.ruleCode=p.ruleCode;
+    if(p.jurisdictionType && p.jurisdictionCode)body.jurisdiction={type:p.jurisdictionType,code:p.jurisdictionCode};
+  }
+  if(['payrollCalculate','payrollSpecial','partnerPay'].includes(key)&&p.payrollPack)body.rulePackCode=p.payrollPack;
+  if(key==='accountingPayrollPost'&&p.advanceAccount)body.advanceAccount=p.advanceAccount;
+  if(key==='accountingJournal'){
+    const lines=body.lines as Prefs[];
+    if(p.debitAccount)lines[0]!.accountCode=p.debitAccount;
+    if(p.creditAccount)lines[1]!.accountCode=p.creditAccount;
+  }
+  if(key==='partnerPay'){
+    const item=(body.employees as Prefs[])[0]!;
+    item.employeeId=p.partnerId??'';
+    item.grossCents=p.proLaboreCents??'0';
+  }
+  if(key==='payrollSpecial'&&p.terminationCode)(body.employees as Prefs[])[0]!.terminationCode=p.terminationCode;
+  return body;
+}
+
+export function OfficeDefaults({tenant,busy,onSelect}:{tenant:string;busy:boolean;onSelect:(o?:Office)=>void}){
+  const auth=useAuth();
+  const [data,setData]=useState<Data>();
+  const [active,setActive]=useState<Office>();
+  const [draft,setDraft]=useState<Prefs>({});
+  const [saving,setSaving]=useState(false);
+  const [message,setMessage]=useState('');
+  const [amount,setAmount]=useState('');
+  const storageKey='orbe:office:'+tenant;
+  function choose(office?:Office){
+    setActive(office);setDraft(office?.preferences??{});onSelect(office);setMessage('');
+    setAmount(office?.preferences.proLaboreCents?(Number(office.preferences.proLaboreCents)/100).toFixed(2).replace('.',','):'');
+    if(office)localStorage.setItem(storageKey,office.id);else localStorage.removeItem(storageKey);
+  }
+  useEffect(()=>{
+    if(!tenant)return;
+    let active=true;
+    void auth.getAccessToken().then(token=>apiRequest<Data>(endpoint,token,{tenantId:tenant})).then(response=>{
+      if(!active)return;
+      setData(response);
+      const saved=response.offices.find(o=>o.id===localStorage.getItem(storageKey));
+      if(saved)choose(saved);
+    }).catch(()=>{if(active)setMessage('Configuração indisponível. Confira a conexão e as permissões de folha e regras.');});
+    return ()=>{active=false;};
+  },[tenant]);
+  async function save(){
+    if(!active)return;
+    setSaving(true);setMessage('');
+    try{
+      const preferences=Object.fromEntries(Object.entries(draft).filter(([k,v])=>k!=='proLaboreCents' && v.trim()));
+      if(amount.trim()){
+        if(!/^\d+([,.]\d{1,2})?$/.test(amount.trim()))throw new Error('Use reais sem separador de milhares, como 2500,00.');
+        const [whole,part='']=amount.trim().split(/[,.]/);
+        preferences.proLaboreCents=String(BigInt(whole!)*100n+BigInt(part.padEnd(2,'0')));
+      }
+      const result=await apiRequest<Pick<Office,'revision'|'preferences'>>(endpoint,await auth.getAccessToken(),{
+        tenantId:tenant,method:'PUT',body:{establishmentId:active.id,revision:active.revision,preferences}});
+      const next={...active,...result};
+      setData(prev=>prev&&({...prev,offices:prev.offices.map(o=>o.id===next.id?next:o)}));
+      choose(next);setMessage('Padrões salvos e aplicados ao formulário.');
+    }catch(e){setMessage(e instanceof Error?e.message:'Não foi possível salvar.');}
+    finally{setSaving(false);}
+  }
+  function field(name:string,label:string){
+    return <label className="engine-label">{label}<input maxLength={80} value={draft[name]??''}
+      onChange={e=>setDraft({...draft,[name]:e.target.value})}/></label>;
+  }
+  return <details className="engine-card">
+    <summary style={{cursor:'pointer',fontWeight:700}}>Configurações de cálculo · {active?.name??'Selecionar empresa'}</summary>
+    <p>Escolher outra empresa ou salvar redefine o formulário atual. Alterar um lançamento não muda o padrão.</p>
+    <fieldset disabled={saving||busy} style={{border:0,padding:0,minWidth:0}}>
+    <label className="engine-label">Empresa e CNPJ<select value={active?.id??''} onChange={e=>choose(data?.offices.find(o=>o.id===e.target.value))}>
+      <option value="">Sem padrão</option>{data?.offices.map(o=><option key={o.id} value={o.id}>{o.name} · {o.cnpj}</option>)}</select></label>
+    {data&&!data.offices.length&&<p>Cadastre um estabelecimento ativo em Administração → Carteira antes de salvar padrões.</p>}
+    {active&&<>
+      <h3>Folha e pró-labore</h3>
+      <div className="engine-department-grid">
+        <label className="engine-label">Empregador<select value={draft.employerId??''} onChange={e=>{setDraft({...draft,employerId:e.target.value,partnerId:''});setAmount('');}}>
+        <option value="">Escolher</option>{data?.employers.filter(e=>e.establishmentId===active.id).map(e=><option key={e.id} value={e.id}>{e.code}</option>)}</select></label>
+        <label className="engine-label">Sócio (matrícula)<select value={draft.partnerId??''} onChange={e=>{setDraft({...draft,partnerId:e.target.value});setAmount('');}}>
+        <option value="">Escolher</option>{data?.partners.filter(e=>e.employerId===draft.employerId).map(e=><option key={e.id} value={e.id}>{e.code}</option>)}</select></label>
+        <label className="engine-label">Pró-labore mensal (R$)<input disabled={!draft.partnerId} inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
+        {field('payrollPack','Código do pacote de folha')}{field('categoryCode','Categoria laboral')}{field('terminationCode','Perfil de rescisão')}
+      </div>
+      <p>Cadastre o sócio com a categoria PRO_LABORE. As alíquotas e incidências vêm do pacote aprovado.</p>
+      <h3>Fiscal e contábil</h3>
+      <div className="engine-department-grid">
+        {field('fiscalPack','Código do pacote fiscal')}{field('regimeCode','Regime tributário')}{field('ruleCode','Regra fiscal')}
+        <label className="engine-label">Jurisdição<select value={draft.jurisdictionType??''} onChange={e=>setDraft({...draft,jurisdictionType:e.target.value})}>
+          <option value="">Escolher</option><option value="FEDERAL">Federal</option><option value="STATE">Estadual</option><option value="MUNICIPAL">Municipal</option></select></label>
+        {field('jurisdictionCode','Código da jurisdição')}{field('debitAccount','Conta de débito')}{field('creditAccount','Conta de crédito')}{field('advanceAccount','Conta de adiantamentos a empregados')}
+      </div>
+      <div className="engine-actions"><button type="button" onClick={()=>void save()}>Salvar como padrão</button>
+      <button type="button" className="secondary" onClick={()=>choose(active)}>Desfazer alterações</button></div>
+    </>}
+    </fieldset>{message&&<p role="status">{message}</p>}
+  </details>;
+}

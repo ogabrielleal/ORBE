@@ -13,7 +13,8 @@ test('department forms match the methods and paths exposed by the controller', (
   const routes = [...source.matchAll(/@(Get|Post|Patch|Put|Delete)\(['"]([^'"]+)['"]\)/g)]
     .map(([,method,path]) => method.toUpperCase() + ' /' + prefix + '/' + path.replace(':caseId', ':id'));
   const forms = Object.values(actions).map(action => action.method + ' ' + action.path);
-  assert.deepEqual(forms.sort(), routes.sort());
+  assert.equal(actions.partnerPay.body.runType,'PRO_LABORE');
+  assert.deepEqual([...new Set(forms)].sort(), routes.sort());
 });
 
 test('every department form resolves its parameters and omits GET request bodies', () => {
@@ -85,4 +86,14 @@ test('GED downloads require a tenant and return the API error instead of a file 
   await assert.rejects(documentBlob(document, 'test', ''), /escritório/);
   assert.equal(fetch.mock.callCount(), 0);
   await assert.rejects(documentBlob(document, 'test', id), /Sem permissão/);
+});
+
+test('a folha envia somente os campos da modalidade escolhida',()=>{
+  const special=(runType)=>departmentRequest('payrollSpecial','','',{...actions.payrollSpecial.body,runType}).body.employees[0];
+  assert.equal('installment' in special('VACATION'),false);
+  assert.equal('days' in special('THIRTEENTH'),false);
+  assert.equal('terminationCode' in special('TERMINATION'),true);
+  const correction=departmentRequest('payrollCalculate','','',{...actions.payrollCalculate.body,runType:'COMPLEMENTARY'}).body;
+  assert.equal('advancePaidCents' in correction.employees[0],false);
+  assert.equal('includeApprovedTimeEntries' in correction,false);
 });

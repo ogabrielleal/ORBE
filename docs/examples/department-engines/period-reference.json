@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "establishmentId": "10000000-0000-4000-8000-000000000001",
+  "competence": "2026-12",
+  "accounts": [
+    {
+      "accountCode": "1.1",
+      "debitCents": "145014",
+      "creditCents": "0"
+    },
+    {
+      "accountCode": "4.1",
+      "debitCents": "0",
+      "creditCents": "145014"
+    }
+  ],
+  "taxes": [
+    {
+      "taxCode": "SEM_CODIGO",
+      "taxCents": "1000",
+      "creditsCents": "0"
+    }
+  ],
+  "payroll": [
+    {
+      "employerCode": "TESTE",
+      "runType": "MONTHLY",
+      "grossCents": "107100",
+      "deductionsCents": "20349",
+      "netCents": "86751",
+      "chargesCents": "36414"
+    }
+  ]
+}

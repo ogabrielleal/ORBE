@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {calculateFiscal,type FiscalRule} from '../src/engines/fiscal/fiscal.engine.js';
+const template={competence:'2026-12',regimeCode:'TEST',jurisdiction:{type:'FEDERAL' as const,code:'BR'}};
+const run=(rules:FiscalRule[],items:any[])=>calculateFiscal({...template,items},{schemaVersion:1,currency:'BRL',rules});
+test('enquadramento exige uma única combinação e impede substituição manual incoerente',()=>{
+ const sale:FiscalRule={code:'S',method:'PERCENTAGE',rateBps:1200,match:{cfop:'6102',origin:'SP',destination:'BA',regimeCode:'TEST'}};
+ const credit:FiscalRule={code:'C',method:'CREDIT',rateBps:1000,match:{cfop:'2102'}};
+ const item={lineId:'1',amountCents:'10000',metadata:{cfop:'6102',origin:'SP',destination:'BA'}};
+ assert.equal(run([sale,credit],[item]).netTaxCents,'1200');
+ assert.equal(run([sale,credit],[{...item,metadata:{cfop:'2102'}}]).netTaxCents,'-1000');
+ assert.throws(()=>run([sale,credit],[{...item,ruleCode:'C'}]),/incompatível/);
+ assert.throws(()=>run([sale,{...sale,code:'S2'}],[item]),/ambíguo/);
+ assert.throws(()=>run([sale],[{...item,metadata:{}}]),/Nenhum/);
+ assert.throws(()=>run([{...sale,match:{cfop:'610'}}],[item]),/Formato/);
+});
+test('Simples diferencia o limite do fator R sem arredondar o quociente',()=>{
+ const rule:FiscalRule={code:'S',method:'SIMPLES_PROGRESSIVE',bands:[{upToCents:null,rateBps:600}],
+   factorR:{thresholdBps:2800,belowBands:[{upToCents:null,rateBps:1550}]}};
+ const item={lineId:'1',ruleCode:'S',amountCents:'100000',rbt12Cents:'10000000',fs12Cents:'2800000'};
+ assert.equal(run([rule],[item]).netTaxCents,'6000');
+ assert.equal(run([rule],[{...item,fs12Cents:'2799999'}]).netTaxCents,'15500');
+ assert.equal(run([{...rule,excludedShareBps:2000}],[item]).netTaxCents,'4800');
+ assert.throws(()=>run([rule],[item,{...item,lineId:'2',fs12Cents:'1'}]),/FS12/);
+});
+
+test('Presumido rateia o excesso por atividade e usa um único adicional no período',()=>{
+ const a:FiscalRule={code:'A',method:'PRESUMPTIVE',taxCode:'IRPJ',rateBps:1500,presumptionRateBps:800,
+  higherPresumption:{revenueLimitCents:'100000',increaseBps:1000},additionalThresholdCents:'20000',additionalRateBps:1000};
+ const b={...a,code:'B',presumptionRateBps:3200};
+ const items=[{lineId:'1',ruleCode:'A',amountCents:'150000'},{lineId:'2',ruleCode:'B',amountCents:'50000'}];
+ const out=run([a,b],items);
+ assert.deepEqual(out.lines.map(l=>l.baseCents),['12600','16800']);
+ assert.equal(out.netTaxCents,'5350');
+ assert.equal(run([a,b],items.reverse()).netTaxCents,'5350');
+ assert.throws(()=>run([a,{...b,higherPresumption:undefined}],items),/inconsistentes/);
+});
+
+test('Lucro real compensa até o teto, separa prejuízo e calcula adicional',()=>{
+ const r:FiscalRule={code:'R',method:'ACTUAL_PROFIT',taxCode:'IRPJ',rateBps:1500,lossOffsetCapBps:3000,additionalThresholdCents:'60000',additionalRateBps:1000};
+ const item={lineId:'1',ruleCode:'R',amountCents:'100000',accountingLossCents:'0',additionsCents:'20000',exclusionsCents:'10000',lossCarryforwardCents:'40000'};
+ const result=run([r],[item]).lines[0]!;
+ assert.equal(result.baseCents,'77000');
+ assert.equal(result.taxCents,'13250');
+ assert.equal(result.components.closingLossCents,'7000');
+ const loss=run([r],[{...item,amountCents:'0',accountingLossCents:'90000'}]).lines[0]!;
+ assert.equal(loss.taxCents,'0');
+ assert.equal(loss.components.closingLossCents,'120000');
+ assert.throws(()=>run([r],[item,{...item,lineId:'2'}]),/único/);
+ assert.throws(()=>run([r],[{...item,accountingLossCents:'1'}]),/prejuízo/);
+});
+
+const operation={lineId:'01',amountCents:'100000',metadata:{taxClass:'000001'}};
+test('IBS separa UF e município após redução e diferimento',()=>{
+ const ibs:FiscalRule={code:'I',method:'IBS',taxCode:'IBS',stateRateBps:1200,municipalRateBps:300,match:operation.metadata,reductionBps:6000,deferralBps:2500};
+ const result=run([ibs],[operation]).lines[0]!;
+ assert.equal(result.components.stateCents,'3600');
+ assert.equal(result.components.municipalCents,'900');
+ assert.equal(result.components.stateDeferredCents,'1200');
+ assert.equal(result.taxCents,'4500');
+ assert.throws(()=>run([{...ibs,municipalRateBps:undefined}],[operation]),/municipal/);
+});
+test('CBS confere classificação, centavos e não mistura créditos do IBS',()=>{
+ const cbs:FiscalRule={code:'C',method:'CBS',taxCode:'CBS',rateBps:900,match:operation.metadata,reductionBps:5000};
+ const credit:FiscalRule={code:'K',method:'CREDIT',taxCode:'IBS',rateBps:900,match:{taxClass:'000002'}};
+ assert.equal(run([cbs],[{...operation,amountCents:'100'}]).netTaxCents,'5');
+ assert.throws(()=>run([cbs,credit],[operation,{...operation,lineId:'02',metadata:credit.match}]),/Separate/);
+ assert.throws(()=>run([{...cbs,match:{operation:'SALE'}}],[{...operation,metadata:{operation:'SALE'}}]),/classificação/);
+});
+test('IS combina valor sobre a base e quantidade fracionada com unidade obrigatória',()=>{
+ const is:FiscalRule={code:'S',method:'SELECTIVE',taxCode:'IS',rateBps:100,match:operation.metadata,unitCents:'25',unit:'L'};
+ const item={...operation,quantityMilli:'2500',unit:'L'};
+ assert.equal(run([is],[item]).netTaxCents,'1063');
+ assert.equal(run([{...is,rateBps:undefined}],[item]).netTaxCents,'63');
+ assert.throws(()=>run([is],[{...item,unit:'KG'}]),/unidade/);
+ assert.throws(()=>run([is],[operation]),/quantityMilli/);
+});

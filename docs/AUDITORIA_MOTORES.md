@@ -1,5 +1,7 @@
 # ORBE | Auditoria dos motores fiscal e de pessoal
 
+> Registro da revisão anterior. Consulte o [guia atualizado](GUIA_CALCULOS.md) para a migração 020, os cálculos e os limites de homologação.
+
 Revisão do código 0.20.0 com as correções desta entrega. O recorte é o ERP brasileiro para empresas e empregados. Foram considerados os nove métodos fiscais expostos pelo motor, as modalidades de folha e os instrumentos coletivos encontrados no repositório. A cobertura legal muda com atividade, local, regime, data e tipo de vínculo. A lista identifica as lacunas observáveis no ORBE. Não equivale a um catálogo da legislação de cada estado, município e categoria.
 
 **Decisão de uso.** Os motores servem para simular cálculos, testar configurações e revisar lançamentos com dados fictícios. Evitar emissão de guias, transmissão, pagamento de salários e rescisões com base apenas nesses resultados. Os exemplos de configuração do projeto contêm taxas zeradas. Nenhum pacote legal ou instrumento coletivo real foi ativado nesta entrega.
