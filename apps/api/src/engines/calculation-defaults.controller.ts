@@ -13,6 +13,8 @@ const schema=z.object({
     employerId:id.optional(),partnerId:id.optional(),proLaboreCents:z.string().regex(/^\d{1,14}$/).optional(),
     payrollPack:field,fiscalPack:field,regimeCode:field,ruleCode:field,categoryCode:field,
     advanceAccount:field,debitAccount:field,creditAccount:field,terminationCode:field,
+    taxCode:field,debitAccountCode:field,creditAccountCode:field,creditDebitAccountCode:field,creditCreditAccountCode:field,
+    salaryExpenseAccount:field,employerChargeExpenseAccount:field,netPayableAccount:field,deductionsPayableAccount:field,employerChargesPayableAccount:field,
     jurisdictionType:z.enum(['FEDERAL','STATE','MUNICIPAL']).optional(),jurisdictionCode:field
   }).strict()
 }).strict();

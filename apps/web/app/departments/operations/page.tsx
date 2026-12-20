@@ -7,7 +7,7 @@ import { useAuth } from '../../../components/auth-provider';
 import { apiRequest } from '../../../lib/api';
 
 type Membership = { tenantId: string; legalName: string };
-import { actions, payrollFields, departmentRequest, movement, specialEmployee, statementLine, type ActionKey, type JsonValue } from '../../../lib/department-actions';
+import { actions, fiscalMetadata, payrollFields, departmentRequest, movement, specialEmployee, statementLine, type ActionKey, type JsonValue } from '../../../lib/department-actions';
 
 const fieldLabels: Record<string,string> = {
   lineId:'Identificação da linha',ruleCode:'Código da regra (vazio para automático)',rbt12Cents:'Receita bruta dos 12 meses (R$)',metadata:'Enquadramento automático',operation:'Natureza da operação',origin:'Origem',destination:'Destino',customerType:'Tipo de destinatário',serviceCode:'Código de serviço',
@@ -20,7 +20,7 @@ const fieldLabels: Record<string,string> = {
   statementType:'Demonstrativo', mapping:'Mapeamento', lineCode:'Código da linha', lineType:'Tipo de linha', label:'Descrição da linha',
   accountCodes:'Contas', childLineCodes:'Linhas do subtotal', sign:'Sinal (1 ou -1)', assetCode:'Código do ativo', acquisitionDate:'Data de aquisição',
   costCents:'Custo (R$)', residualCents:'Residual (R$)', usefulLifeMonths:'Vida útil em meses', monthsInService:'Meses de uso',
-  eventCode:'Evento', payrollCode:'Código do empregador', runType:'Tipo de folha', days:'Dias de férias', avos:'Avos do 13º',
+  eventCode:'Evento', payrollCode:'Código do empregador', runType:'Tipo de folha', days:'Dias de férias (0 usa período aprovado)', avos:'Avos do 13º',
   workedDays:'Dias trabalhados', thirteenthAvos:'Avos do 13º na rescisão', vacationDays:'Dias de férias na rescisão',
   noticeDays:'Dias de aviso', averageVariableCents:'Média variável (R$)', terminationCode:'Código da rescisão',
   establishmentId:'Estabelecimento / CNPJ', competence:'Competência', sourceCode:'Origem do lote', documents:'Documentos',
@@ -29,8 +29,7 @@ const fieldLabels: Record<string,string> = {
   decision:'Decisão', message:'Justificativa / observação', obligationCode:'Código da obrigação', jurisdictionType:'Jurisdição', dueDate:'Vencimento',
   status:'Situação', preparedDocumentId:'Documento preparado no GED', entryDate:'Data do lançamento', reason:'Motivo',
   debitAccountCode:'Conta de débito', creditAccountCode:'Conta de crédito', creditDebitAccountCode:'Conta de débito para crédito fiscal',
-  creditCreditAccountCode:'Conta de crédito para crédito fiscal', salaryExpenseAccount:'Despesa de salários', employerChargeExpenseAccount:'Despesa de encargos',
-  netPayableAccount:'Salários líquidos a pagar', deductionsPayableAccount:'Descontos a recolher', employerChargesPayableAccount:'Encargos a recolher',
+  creditCreditAccountCode:'Conta de crédito para crédito fiscal',
   expenseAccountCode:'Conta de despesa', accumulatedDepreciationAccountCode:'Depreciação acumulada', workDate:'Data trabalhada',
   rubricCode:'Código da rubrica', quantityMilli:'Quantidade (milésimos)', notes:'Observações', leaveType:'Tipo de afastamento', startsOn:'Início',
   endsOn:'Fim', requestedDays:'Dias solicitados', employerId:'Empregador', employeeCode:'Matrícula', fullName:'Nome completo', cpf:'CPF',
@@ -38,8 +37,14 @@ const fieldLabels: Record<string,string> = {
   instrumentType:'Tipo de instrumento', unionName:'Sindicato', registrationNumber:'Registro MTE', validFrom:'Início da vigência', validTo:'Fim da vigência',
   baseDate:'Data-base', rules:'Regras coletivas', generalAdjustmentBps:'Reajuste geral (pontos-base)',
   grossCents:'Pró-labore bruto (R$)',otherContributionBaseCents:'Base de outros vínculos (R$)',originalRunId:'ID da folha mensal fechada (só complementar)',correctedSalaryCents:'Novo salário contratual (complementar, zero mantém o original)',installment:'Parcela do 13º',priorSocialBaseCents:'Base anterior de INSS no mês (R$)',priorSocialWithheldCents:'INSS já descontado no mês (R$)',fgtsFineBaseCents:'Base da multa do FGTS (R$)',otherDeductionsCents:'Outros descontos (R$)',advancePaidCents:'Adiantamento já pago (R$)', dependentCount:'Dependentes para IRRF',progressionMode:'Progressão salarial (somar ou usar apenas o último patamar)',repeatEveryMonths:'Repetir a cada N meses (0 = sem repetição)',maximumOccurrences:'Limite de adicionais (0 = sem limite)',minimumSalaryCents:'Piso salarial (R$)', progressions:'Progressões', additionalRubrics:'Rubricas adicionais', code:'Código', minimumServiceMonths:'Tempo mínimo (meses)',
+  salaryExpenseAccount:'Despesa de remuneração',employerChargeExpenseAccount:'Despesa de encargos patronais',netPayableAccount:'Líquido a pagar',deductionsPayableAccount:'Descontos e retenções',employerChargesPayableAccount:'Encargos a recolher',
   advanceAccount:'Conta de adiantamentos a empregados',esocialInssCents:'eSocial · INSS retido nesta folha (R$)',esocialIrrfCents:'eSocial · IRRF dos pagamentos correspondentes (R$)',
   fgtsDigitalCents:'FGTS Digital · depósitos desta folha, sem multa (R$)',dctfPayrollCents:'DCTFWeb · INSS, CPP, RAT e terceiros desta folha antes de créditos (R$)',
+  taxCode:'Tributo do pacote',useBatchItems:'Calcular a partir dos documentos do lote',
+  confirmTermination:'Confirmo as datas e o encerramento de todos os vínculos desta rescisão aprovada',
+  automaticDates:'Calcular avos e dias de vínculo pelas datas',terminationDate:'Data de desligamento',countThroughDate:'Contar até (vazio usa fim da competência)',
+  excludedMonths:'Meses sem direito ao 13º (AAAA-MM separados por vírgulas)',calendar:'Memória das datas',annual:'Avos do ano',through:'Data final',eligible:'Conta para o 13º',
+  leavePeriodIds:'Períodos de férias utilizados',combinedSocialBaseCents:'Base de INSS acumulada (R$)',salaryExcludedCents:'Parcela salarial já paga nas férias (R$)',
   checked:'Valores conferidos',differences:'Divergências',section:'Seção',field:'Campo',key:'Identificação',matched:'Valores conferem',reportedCents:'Referência (R$)',calculatedCents:'Calculado (R$)',differenceCents:'Diferença (R$)',transmissionAttempted:'Tentativa de transmissão',
   reflections:'Integra a remuneração das seguintes verbas',VACATION:'Férias',THIRTEENTH:'13º salário',TERMINATION:'Rescisão',
   fs12Cents:'Folha dos 12 meses (R$)',accountingLossCents:'Prejuízo contábil (R$)',additionsCents:'Adições (R$)',exclusionsCents:'Exclusões (R$)',
@@ -65,7 +70,7 @@ function arrayTemplate(path:string, actionKey:ActionKey):JsonValue {
   if(path==='employees'&&(actionKey==='payrollCalculate'||actionKey==='payrollSpecial'))return actionKey==='payrollSpecial'?specialEmployee:{employeeId:'UUID-COLABORADOR',dependentCount:0,advancePaidCents:'0',correctedSalaryCents:'0',events:[]};
   if(path.endsWith('.events')||path==='events')return {rubricCode:'HORA_EXTRA',quantityMilli:1000};
   if(path==='documents'&&actionKey==='corporateValidate')return {requirementCode:'DOCUMENTO-OBRIGATORIO',documentId:'UUID-DOCUMENTO-GED'};
-  if(path==='documents')return {sourceDocumentId:'UUID-DOCUMENTO-GED',documentType:'NFE',documentKey:'CHAVE-UNICA-DO-DOCUMENTO',issuedAt:'2026-12-01',competence:'2026-12',grossAmountCents:'0',taxAmountCents:'0',contentHash:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',normalizedPayload:{}};
+  if(path==='documents')return {sourceDocumentId:'UUID-DOCUMENTO-GED',documentType:'NFE',documentKey:'CHAVE-UNICA-DO-DOCUMENTO',issuedAt:'2026-12-01',competence:'2026-12',grossAmountCents:'0',taxAmountCents:'0',contentHash:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',normalizedPayload:{metadata:fiscalMetadata,quantityMilli:'0',unit:''}};
   if(path==='rules.progressions')return {code:'BIENIO',minimumServiceMonths:24,adjustmentBps:200};
   if(path==='rules.additionalRubrics')return {code:'ADICIONAL_CCT',description:'Adicional previsto no instrumento',rateBps:1000,minimumServiceMonths:0,repeatEveryMonths:0,maximumOccurrences:0,reflections:{VACATION:false,THIRTEENTH:false,TERMINATION:false},nature:'EARNING',incidences:{socialSecurity:true,incomeTax:true,fgts:true}};
   if(path.endsWith('.lines')||path==='lines')return {accountCode:'1.1.01',description:'Lançamento',debitCents:'0',creditCents:'0'};
@@ -93,6 +98,7 @@ function MoneyField({label,value,onChange}:{label:string;value:unknown;onChange:
 function FormEditor({label,value,onChange,path,actionKey}:{label:string;value:JsonValue;onChange:(value:JsonValue)=>void;path:string;actionKey:ActionKey}){
   if(Array.isArray(value))return <fieldset className="engine-nested"><legend>{label}</legend>{value.map((item,index)=><div className="engine-array-item" key={`${path}-${index}`}><FormEditor label={`${label} ${index+1}`} value={item} path={`${path}.${index}`} actionKey={actionKey} onChange={next=>onChange(value.map((old,i)=>i===index?next:old))}/><button type="button" className="secondary" onClick={()=>onChange(value.filter((_,i)=>i!==index))}>Remover item</button></div>)}<button type="button" className="secondary" onClick={()=>onChange([...value,arrayTemplate(path,actionKey)])}>Adicionar item</button></fieldset>;
   if(value!==null&&typeof value==='object')return <fieldset className="engine-nested"><legend>{label}</legend>{Object.entries(value).map(([key,child])=><FormEditor key={`${path}.${key}`} label={humanize(key)} value={child} path={path?`${path}.${key}`:key} actionKey={actionKey} onChange={next=>onChange({...value,[key]:next})}/>)}</fieldset>;
+  if(path==='useBatchItems'&&actionKey==='fiscalFromBatch')return null;
   if(typeof value==='boolean')return <label className="engine-check"><input type="checkbox" checked={value} onChange={e=>onChange(e.target.checked)}/><span>{label}</span></label>;
   if(typeof value==='number')return <label className="engine-label">{label}<input type="number" value={value} onChange={e=>onChange(e.target.value===''?0:Number(e.target.value))}/></label>;
   const stringValue=String(value??'');
@@ -192,9 +198,11 @@ export default function DepartmentOperationsPage(){
       </label>}
       {Object.keys(action.body).length>0&&formData!==null&&typeof formData==='object'&&!Array.isArray(formData)?<FormEditor label="Dados da operação" value={current} path="" actionKey={actionKey} onChange={editForm}/>:null}
       </fieldset>
-      {actionKey==='payrollSpecial'&&<p role="note">Confira médias, adiantamentos e incidências do pacote aprovado. Para férias em mais de um mês, separe as bases por competência. No 13º, a quitação recupera a primeira parcela fechada. Informe manualmente apenas adiantamentos externos.</p>}
+      {actionKey==='payrollSpecial'&&<p role="note">Confira médias, adiantamentos e incidências do pacote aprovado. Para férias aprovadas, deixe os dias em zero e execute uma vez por competência. Feche as férias antes da folha mensal. No 13º, a quitação recupera a primeira parcela fechada. Informe manualmente apenas adiantamentos externos.</p>}
+      {actionKey==='terminationClose'&&<p role="note">O fechamento registra o desligamento no cadastro. Confira a folha e as datas de cada colaborador. O envio ao eSocial é uma etapa separada.</p>}
       {actionKey==='payrollReconcile'&&<p role="note">Use os valores correspondentes apenas à folha selecionada. Exclua multas, compensações e débitos de outras origens. A conferência é local.</p>}
       {actionKey==='comparePeriod'&&<p role="note">Compare os movimentos da competência fechada. Inclua contas, tributos e folhas no arquivo de referência, com valores em centavos.</p>}
+      {actionKey==='fiscalFromBatch'&&<p role="note">Cada documento deve conter a natureza da operação e os campos de enquadramento. Use somente lotes validados. Os valores serão lidos dos documentos já cadastrados.</p>}
       {actionKey==='fiscalCalculate'&&<p role="note">Faça uma apuração por tributo. Deixe o código da regra vazio para enquadramento automático. No lucro real informe o lucro contábil no valor da linha ou o prejuízo em campo próprio.</p>}
       <div className="engine-actions"><button disabled={busy||!tenant} onClick={()=>void execute()}>{busy?'Executando...':'Executar operação'}</button><button className="secondary" disabled={busy} onClick={()=>resetForm(actionKey)}>Restaurar formulário</button><Link href="/departments" className="engine-link">Voltar aos motores</Link></div>
       {error&&<div className="engine-alert error">{error}</div>}{result!==null&&<><h3>Resultado da operação</h3><ReadonlyResult label="Retorno" value={result}/></>}

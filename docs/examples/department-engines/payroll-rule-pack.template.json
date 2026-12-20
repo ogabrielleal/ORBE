@@ -6,6 +6,7 @@
     "incomeTax": true,
     "fgts": true
   },
+  "vacationProration": "CALENDAR_DAYS",
   "admissionProration": "CALENDAR_DAYS",
   "rubrics": [],
   "socialSecurity": {

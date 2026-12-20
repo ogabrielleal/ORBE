@@ -14,13 +14,18 @@ export function withDefaults(key:ActionKey,office?:Office) {
   const p=office.preferences;
   if('establishmentId' in body)body.establishmentId=office.id;
   for(const name of ['employerId','categoryCode','regimeCode'])if(name in body && p[name])body[name]=p[name];
-  if(key==='fiscalCalculate'){
+  if(key==='fiscalCalculate'||key==='fiscalFromBatch'){
     if(p.fiscalPack)body.rulePackCode=p.fiscalPack;
-    if(p.ruleCode)(body.items as Prefs[])[0]!.ruleCode=p.ruleCode;
+    if(p.ruleCode&&key==='fiscalCalculate')(body.items as Prefs[])[0]!.ruleCode=p.ruleCode;
     if(p.jurisdictionType && p.jurisdictionCode)body.jurisdiction={type:p.jurisdictionType,code:p.jurisdictionCode};
   }
   if(['payrollCalculate','payrollSpecial','partnerPay'].includes(key)&&p.payrollPack)body.rulePackCode=p.payrollPack;
-  if(key==='accountingPayrollPost'&&p.advanceAccount)body.advanceAccount=p.advanceAccount;
+  if(key==='fiscalFromBatch'&&p.taxCode)body.taxCode=p.taxCode;
+  if(key==='accountingPayrollPost'||key==='accountingFiscalPost'){
+    for(const field of Object.keys(body)){
+      if(field.endsWith('Account')||field.endsWith('AccountCode'))body[field]=p[field]??'';
+    }
+  }
   if(key==='accountingJournal'){
     const lines=body.lines as Prefs[];
     if(p.debitAccount)lines[0]!.accountCode=p.debitAccount;
@@ -105,8 +110,19 @@ export function OfficeDefaults({tenant,busy,onSelect}:{tenant:string;busy:boolea
         {field('fiscalPack','Código do pacote fiscal')}{field('regimeCode','Regime tributário')}{field('ruleCode','Regra fiscal')}
         <label className="engine-label">Jurisdição<select value={draft.jurisdictionType??''} onChange={e=>setDraft({...draft,jurisdictionType:e.target.value})}>
           <option value="">Escolher</option><option value="FEDERAL">Federal</option><option value="STATE">Estadual</option><option value="MUNICIPAL">Municipal</option></select></label>
-        {field('jurisdictionCode','Código da jurisdição')}{field('debitAccount','Conta de débito')}{field('creditAccount','Conta de crédito')}{field('advanceAccount','Conta de adiantamentos a empregados')}
+        {field('jurisdictionCode','Código da jurisdição')}{field('debitAccount','Conta de débito')}{field('creditAccount','Conta de crédito')}
       </div>
+      <details>
+        <summary style={{cursor:'pointer'}}>Contabilização de tributos, créditos e folha</summary>
+        <p>Preencha os códigos do plano de contas. Revise os lançamentos antes de aprovar.</p>
+        <div className="engine-department-grid">
+          {field('taxCode','Tributo para lote validado')}{field('debitAccountCode','Imposto devido · débito')}{field('creditAccountCode','Imposto devido · crédito')}
+          {field('creditDebitAccountCode','Saldo a recuperar · débito')}{field('creditCreditAccountCode','Saldo a recuperar · crédito')}
+          {field('advanceAccount','Adiantamentos a empregados')}{field('salaryExpenseAccount','Despesa de remuneração')}
+          {field('employerChargeExpenseAccount','Despesa de encargos patronais')}{field('netPayableAccount','Líquido a pagar')}
+          {field('deductionsPayableAccount','Descontos e retenções')}{field('employerChargesPayableAccount','Encargos a recolher')}
+        </div>
+      </details>
       <div className="engine-actions"><button type="button" onClick={()=>void save()}>Salvar como padrão</button>
       <button type="button" className="secondary" onClick={()=>choose(active)}>Desfazer alterações</button></div>
     </>}

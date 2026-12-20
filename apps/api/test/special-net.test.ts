@@ -135,3 +135,75 @@ test('pacote incompleto ou com incidências contraditórias é recusado antes da
  invalid({proLabore:{contributionBps:1100,cppBps:2000,maxBaseCents:'0'}});
  invalid({terminationProfiles:[...example2026.events.terminationProfiles,...example2026.events.terminationProfiles]});
 });
+
+import {vacationPaid} from '../src/engines/payroll/vacation-balance.js';
+test('saldo mensal considera os dias já pagos em férias, teto acumulado e centavos do FGTS',()=>{
+ const config:PayrollRulePack={...pack,vacationProration:'FIXED_30',socialSecurity:{...pack.socialSecurity,maxBaseCents:'100000'}};
+ const leave=vacationNet({employeeId:'A',days:15},'120000',config,vacation);
+ const paid=vacationPaid('R',leave);
+ const monthly=(days:number,period='2026-12',method:'FIXED_30'|'CALENDAR_DAYS'='FIXED_30')=>calculatePayroll({competence:period,
+   employees:[{employeeId:'A',monthlySalaryCents:'120000',vacation:{...paid,days},events:[]}]},{...config,vacationProration:method}).employees[0]!;
+ const item=monthly(15);
+ assert.equal(leave.socialSecurityCents,'8000');
+ assert.equal(item.salaryBaseCents,'60000');
+ assert.equal(item.socialSecurityCents,'2000');
+ assert.equal(item.netPayCents,'52200');
+ assert.equal(item.fgtsEmployerChargeCents,'4800');
+ assert.equal(monthly(14,'2026-02','CALENDAR_DAYS').salaryBaseCents,'60000');
+ assert.throws(()=>monthly(29,'2026-02'),/incompatíveis/);
+});
+
+import {eligibleMonths} from '../src/engines/payroll/paid-dates.js';
+test('avos de 13º na admissão consideram o limite de quinze dias e o ano bissexto',()=>{
+ assert.equal(eligibleMonths('2026-01-17','2026-12').avos,12);
+ assert.equal(eligibleMonths('2026-01-18','2026-12').avos,11);
+ assert.equal(eligibleMonths('2024-02-15','2024-02').avos,1);
+ assert.equal(eligibleMonths('2026-02-15','2026-02').avos,0);
+ assert.equal(eligibleMonths('2025-01-01','2026-12','2026-12-14','2026-05').avos,10);
+ assert.throws(()=>eligibleMonths('2026-04-01','2026-12','','2026-03'),/fora/);
+});
+
+import {noticePeriod,terminationDates} from '../src/engines/payroll/paid-dates.js';
+test('rescisão considera admissão, aniversário do contrato, limite de aviso e competência do desligamento',()=>{
+ const period={initialDays:30,daysPerCompletedYear:3,maximumDays:90};
+ const recent=terminationDates('2026-05-10','2026-05','2026-05-24');
+ assert.equal(recent.workedDays,15);
+ assert.equal(recent.annual.avos,1);
+ assert.equal(noticePeriod(period,recent.years),30);
+ assert.equal(noticePeriod(period,terminationDates('2020-05-25','2026-05','2026-05-24').years),45);
+ assert.equal(noticePeriod(period,terminationDates('2020-05-25','2026-05','2026-05-25').years),48);
+ assert.equal(noticePeriod(period,29),90);
+ assert.throws(()=>terminationDates('2023-05-10','2026-05','2026-03-29'),/competência/);
+ assert.throws(()=>terminationDates('2026-05-29','2026-05','2026-05-24'),/incompatíveis/);
+});
+test('pacote de conferência de 2026 • férias de 30 dias sobre R$ 3.000,00',()=>{
+ const r=vacationNet({employeeId:'A',days:30},'300000',example2026,example2026.events.vacation);
+ assert.equal(r.totalEarningsCents,'400000');
+ assert.equal(r.socialSecurityCents,'36858');
+ assert.equal(r.incomeTaxCents,'0');
+ assert.equal(r.fgtsEmployerChargeCents,'32000');
+ assert.equal(r.netCents,'363142');
+});
+test('pacote de conferência de 2026 • primeira e segunda parcelas de 13º sobre R$ 4.000,00',()=>{
+ const first=thirteenthNet({employeeId:'A',avos:12,installment:'ADVANCE'},'400000',example2026,example2026.events.thirteenth);
+ assert.equal(first.netCents,'200000');
+ const last=thirteenthNet({employeeId:'A',avos:12,installment:'FINAL',advancePaidCents:first.grossCents},'400000',example2026,example2026.events.thirteenth);
+ assert.equal(last.netCents,'163142');
+ assert.equal(BigInt(first.fgtsEmployerChargeCents)+BigInt(last.fgtsEmployerChargeCents),32000n);
+});
+test('pacote de conferência de 2026 • rescisão de exemplo com 15 dias, 6 avos e férias indenizadas',()=>{
+ const r=terminationNet({employeeId:'A',workedDays:15,thirteenthAvos:6,vacationDays:15,noticeDays:0},'400000',example2026,example2026.events.terminationProfiles[0]);
+ assert.equal(r.totalEarningsCents,'666667');
+ assert.equal(r.socialSecurityCents,'31136');
+ assert.equal(r.incomeTaxCents,'0');
+ assert.equal(r.fgtsEmployerChargeCents,'32000');
+ assert.equal(r.netCents,'635531');
+});
+test('pacote de conferência de 2026 • pró-labore de R$ 4.000,00 com contribuição separada',()=>{
+ const r=partnerNet({employeeId:'B',grossCents:'400000'},example2026,example2026.events.proLabore);
+ assert.equal(r.socialSecurityCents,'44000');
+ assert.equal(r.incomeTaxCents,'0');
+ assert.equal(r.fgtsEmployerChargeCents,'0');
+ assert.equal(r.totalEmployerChargesCents,'80000');
+ assert.equal(r.netCents,'356000');
+});

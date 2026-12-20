@@ -23,6 +23,7 @@ const component=z.object({
 });
 const unique=(items:{code:string}[])=>new Set(items.map(r=>r.code)).size===items.length;
 const payroll=z.object({
+  vacationProration:z.enum(['CALENDAR_DAYS','FIXED_30']).optional(),
   fgtsRateBps:rate,admissionProration:z.enum(['CALENDAR_DAYS','FIXED_30']).optional(),
   socialSecurity:z.object({
     method:z.enum(['TABLE','MARGINAL','MARGINAL_TRUNCATED']).optional(),maxBaseCents:money.optional(),
@@ -42,6 +43,8 @@ const payroll=z.object({
     thirteenth:z.object({annualDivisor:z.literal(12),incidences:incidence,advanceRateBps:rate.min(1).optional()}).optional(),
     proLabore:z.object({contributionBps:rate,cppBps:rate,maxBaseCents:money.refine(v=>Number(v)>0)}).optional(),
     terminationProfiles:z.array(z.object({code,fineRateBps:rate.optional(),
+      noticeScale:z.object({initialDays:positive,daysPerCompletedYear:z.number().int().min(0),maximumDays:positive})
+        .refine(scale=>scale.maximumDays>=scale.initialDays).optional(),
       components:z.array(component).min(1).refine(unique)})).refine(unique).optional()
   }).optional()
 });

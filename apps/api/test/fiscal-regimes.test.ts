@@ -75,3 +75,17 @@ test('IS combina valor sobre a base e quantidade fracionada com unidade obrigat�
  assert.throws(()=>run([is],[{...item,unit:'KG'}]),/unidade/);
  assert.throws(()=>run([is],[operation]),/quantityMilli/);
 });
+
+import {batchItems} from '../src/engines/fiscal/batch-items.js';
+test('lote separa itens e base tributável, confere o bruto e conserva identificação da origem',()=>{
+ const doc={id:'documento',status:'validated',gross:'2000',payload:{items:[
+   {metadata:{operation:'VENDA'},grossCents:'1200',taxableBaseCents:'1000'},
+   {metadata:{operation:'VENDA'},grossCents:'800'}]}};
+ const items=batchItems([doc],{});
+ assert.equal(items[1]!.lineId,'documento-2');
+ const r:FiscalRule={code:'S',method:'PERCENTAGE',taxCode:'TESTE',rateBps:1000,match:{operation:'VENDA'}};
+ assert.equal(run([r],items).netTaxCents,'180');
+ assert.throws(()=>batchItems([{...doc,gross:'2001'}],{}),/diverge/);
+ assert.throws(()=>batchItems([{...doc,status:'received'}],{}),/validado/);
+ assert.throws(()=>batchItems([{...doc,payload:{}}],{}),/natureza/);
+});

@@ -15,7 +15,7 @@
 
 | Ordem | Funcionalidade local | O que ainda exige conferência |
 |---|---|---|
-| 1 | Férias com terço, médias, INSS, IRRF, FGTS e líquido. 13º proporcional, adiantamento e quitação. Rescisão com componentes, grupos de incidência, médias, terço, descontos e multa configurável. | Conferir avos, dias, faltas, médias e pagamentos anteriores. Férias em mais de um mês exigem separar as competências. Validar abono, dobra, aviso projetado e cada motivo de desligamento. |
+| 1 | Férias com terço, médias, INSS, IRRF, FGTS e líquido. 13º proporcional, adiantamento e quitação. Rescisão com componentes, grupos de incidência, médias, terço, descontos e multa configurável. | Conferir avos, dias, faltas, médias e pagamentos anteriores. Calcule cada competência do período aprovado e confira a data do pagamento. Validar abono, dobra, aviso projetado e cada motivo de desligamento. |
 | 2 | A complementar usa a mensal fechada, preserva a versão de origem e calcula as diferenças de salário e eventos adicionais. | Admite correção positiva por vínculo e origem. Restituições, correções sucessivas, retroativos de instrumentos novos e retificações de obrigações precisam de tratamento próprio. |
 | 3 | Folha mensal com rateio de admissão configurável, adiantamento, deduções, INSS, redução de IRRF, FGTS, CPP, RAT com FAP e terceiros. Pró-labore separado com teto usado em outros vínculos. | Revisar o enquadramento patronal por lotação e regime. O modelo utiliza a base previdenciária dos proventos para os encargos. Conferir desoneração, exceções, múltiplos vínculos e retenções na mesma data de pagamento. |
 | 4 | Seleção por combinação exata de atributos como CFOP, NCM, CEST, CST, CSOSN, origem, destino, serviço, CNAE, regime e classificação tributária. Rejeita sobreposição, falta de regra e substituição incompatível. | Cada pacote precisa da matriz aplicável de operações. O motor recebe os campos da linha. Não extrai automaticamente toda a tributação de um XML. |
@@ -31,13 +31,53 @@
 
 - Para admitir no curso do mês, escolha o critério `CALENDAR_DAYS` ou `FIXED_30` no pacote. Para mensal, informe o adiantamento efetivamente pago. O valor reduz o líquido e gera uma baixa separada no lançamento contábil.
 - O modo `MARGINAL_TRUNCATED` trunca a contribuição em cada faixa. O modo anterior `MARGINAL` arredonda ao final. Confira o [manual do eSocial](https://www.gov.br/esocial/pt-br/documentacao-tecnica/manuais/mos-s-1-3-consolidada-ate-a-no-s-1-3-07-2026.pdf/%40%40download/file#page=131) e as [orientações do FGTS Digital](https://www.gov.br/trabalho-e-emprego/pt-br/servicos/empregador/fgtsdigital/perguntas-frequentes/perguntas-frequentes). A conferência do exemplo 2 da [Receita Federal](https://www.gov.br/receitafederal/pt-br/assuntos/meu-imposto-de-renda/tabelas/exemplos-de-aplicacao-da-lei-15-270-2025) cobre somente o IRRF. Para R$ 4.000,00, a base simplificada ficou em R$ 3.392,80 e a redução absorveu os R$ 114,76 de imposto.
-- Para 13º, feche o adiantamento antes da quitação. O motor recupera o bruto dessa parcela para o mesmo vínculo e ano. Adiantamento externo exige valor informado. Na rescisão, o adiantamento de 13º também precisa ser conferido manualmente.
+- Para 13º, feche o adiantamento antes da quitação. O motor recupera o bruto dessa parcela para o mesmo vínculo e ano. Adiantamento externo exige valor informado. Na rescisão, confira a parcela recuperada no perfil que inclui o 13º proporcional.
 - No cadastro de convenção, anexe o instrumento ao GED. Use 24, 36 ou 60 meses para biênio, triênio ou quinquênio quando a cláusula assim determinar. Preencha o intervalo e o limite de repetições. Zero no intervalo significa adicional único, zero no limite significa sem teto de ocorrências. Marque os reflexos de cada provento. A apuração utiliza meses completos até o fim da competência. Evite lançar o mesmo adicional como progressão incorporada e rubrica recorrente. Um instrumento que só cobre parte do mês bloqueia o cálculo até revisão.
 - Na rotina **Conferir folha fechada**, informe exclusivamente os valores compatíveis com a folha e pagamentos selecionados. Compare FGTS sem multa e a parcela previdenciária antes das compensações. Consulte as [origens da DCTFWeb](https://www.gov.br/pt-br/servicos/declarar-debitos-e-creditos-previdenciarios-e-de-outras-entidades-e-fundos).
 
 **Fiscal** — Use o [pacote de simulação](examples/department-engines/fiscal-simulation.json) em uma empresa de testes. Com natureza VENDA_TESTE, cClassTrib 000001 e base de R$ 1.000,00, o resultado simulado é R$ 36,00 estadual mais R$ 9,00 municipal. A regra se aplica apenas ao exemplo. Cada apuração deve reunir os itens do mesmo tributo. Para o IS, 2500 milésimos representam 2,5 unidades. No real, informe um único resultado contábil agregado por tributo. Separe lucro e prejuízo. No presumido, reúna as atividades no mesmo cálculo e configure limite e acréscimo do período. Confira as [orientações da Receita sobre benefícios fiscais](https://www.gov.br/receitafederal/pt-br/centrais-de-conteudo/publicacoes/perguntas-e-respostas/beneficios-fiscais/perguntas-e-respostas-reducao-dos-incentivos-e-beneficios-tributarios-v5-final.pdf/%40%40download/file#page=10), a [LC 214 compilada](https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp214compilado.htm) e a [classificação do documento fiscal](https://dfe-portal.svrs.rs.gov.br/Cff/ValidadorRtcNfe).
 
 **Contábil** — Depois dos fechamentos, use **Comparar competência fechada dos três módulos**. Preencha uma cópia da [referência JSON](examples/department-engines/period-reference.json) com o identificador do estabelecimento, mês e totais validados. Cada conta deve aparecer uma vez com débitos e créditos postados no mês. Cada tributo deve aparecer uma vez com débito bruto e créditos separados. Para apurações antigas sem identificação, a chave é SEM_CODIGO. Informe uma linha por código de empregador e tipo de folha com bruto, descontos, líquido e encargos. O resultado exibe o cálculo do ORBE menos o valor importado. Você pode usar dados anonimizados, sem CPF, senha ou certificado.
+
+## Integração entre férias, 13º, rescisão e folha
+
+**Férias por competência** — Cadastre a data inicial, final e o número de dias corridos em **Solicitar férias/afastamento**. Outro usuário revisa o pedido. Em **Calcular férias, 13º ou rescisão**, escolha Férias e deixe os dias em zero para usar a parte do período aprovado que cabe no mês. Um intervalo de 26 de novembro a 15 de dezembro resulta em 5 dias em novembro e 15 em dezembro. Execute e feche o cálculo de cada competência antes da mensal. Sem pedido registrado, a quantidade positiva digitada é uma entrada manual e exige conferência.
+
+O pacote define `vacationProration` para o saldo salarial. O cálculo usa dias do mês em `CALENDAR_DAYS` ou divisor 30 em `FIXED_30`. A folha mensal guarda a referência do recibo fechado, deduz os dias, acumula a base de INSS e desconta a contribuição já calculada. O IRRF das férias continua separado. O procedimento contempla uma apuração agrupada por trabalhador e competência. Pagamentos antecipados em caixa, vários recibos independentes, afastamentos concorrentes e diferenças retroativas de férias requerem revisão. Confira o [manual do eSocial sobre a remuneração de férias](https://www.gov.br/esocial/pt-br/documentacao-tecnica/manuais/mos-s-1-3-consolidada-ate-a-no-s-1-3-10-2026-com-marcacoes.pdf/%40%40display-file/file#page=110).
+
+**Avos e desligamento** — Com o cálculo por datas ativado, o sistema conta os meses com ao menos 15 dias de vínculo conforme a [Lei 4.090](https://planalto.gov.br/ccivil_03/leis/l4090.htm). A referência padrão é o último dia da competência. Para projeção no ano, informe uma data final explícita. Na rescisão, o limite automático é a data do desligamento. Informe competências sem direito no formato `2026-03,2026-06`. Afastamentos ou faltas que mudem o direito dependem de conferência. Desmarque a opção de datas para inserir avos e dias trabalhados manualmente.
+
+Um perfil com componente `NOTICE_DAYS` pode fornecer `noticeScale` com `initialDays`, `daysPerCompletedYear` e `maximumDays`. Para testar uma escala de 30 dias iniciais, 3 por ano completo e máximo 90, confira a [Lei 12.506](https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2011/lei/l12506.htm) e o instrumento aplicável. O prazo calculado não projeta automaticamente avos de outro ano.
+
+A simulação e a aprovação mantêm a matrícula ativa. Use **Fechar rescisão aprovada e encerrar vínculos** com o ID da folha e confirme as datas. Esse comando tem efeito sobre todos os vínculos da rescisão e exige autorização para fechar folha e gerenciar colaboradores. O fechamento comum recusa rescisão. Se já houver férias ou salário processado no mês de desligamento, confira a composição e as bases. O fluxo bloqueia a combinação automática. A comunicação externa do desligamento permanece separada.
+
+**Correções** — Enquanto o cálculo estiver aguardando revisão, outro usuário pode devolver a folha ou a apuração fiscal para correção com motivo. O histórico permanece disponível. Na folha, os apontamentos processados retornam à situação aprovada para reaproveitamento. O comando não reabre cálculos aprovados ou encerrados.
+
+## Lotes fiscais e mapeamentos
+
+Cadastre as informações normalizadas dos documentos na recepção do lote, incluindo natureza da operação e os atributos usados pelo pacote. As informações precisam corresponder ao arquivo ativo, verificado no GED e identificado pelo mesmo hash. Valide cada documento. Em **Apurar tributo pelo lote validado**, informe lote, pacote, código do tributo e jurisdição. Para o Simples, indique RBT12 e FS12 quando aplicável. A base padrão é o valor bruto do documento. O envio de dados normalizados pela API admite `normalizedPayload.items` com `grossCents`, `taxableBaseCents` opcional e `metadata` por linha. A soma dos valores brutos deve coincidir com o documento. Apenas a primeira apuração ativa de um tributo por lote é aceita. Faça apurações consolidadas para os regimes de lucro.
+
+Em **Configurações de cálculo → Contabilização de tributos, créditos e folha**, informe o código do tributo do lote e as contas separadas para tributo devido, saldo a recuperar, adiantamentos, remuneração, encargos, líquido e retenções. Os campos são editáveis por operação. Salve para que os próximos formulários reutilizem os códigos.
+
+## Resultados da execução local
+
+A compilação e a suíte P0–P3 passaram. A última execução de `pnpm test` incluiu 135 testes da API e 20 de web e scripts, com zero falhas. Os 15 testes de formatos oficiais também fazem parte da suíte da API. A verificação de SQL preparou 1.087 consultas estáticas sem erros e executou 14 rotinas de conferência. A cópia cifrada foi restaurada em bancos temporários com 20 migrações e a tabela de reinos do Keycloak.
+
+O navegador completou login e logout, abriu 12 rotas e selecionou 78 processos. Foram registradas 130 requisições sem falha. O teste do menu usou respostas simuladas para cadastro, edição e reaplicação de padrões. A integração em PostgreSQL verificou gravação, releitura, conflito de versão e cálculo, com reversão dos dados de teste. Não foram enviadas obrigações nem realizados pagamentos.
+
+### Memórias de cálculo para reprodução
+
+Estes são [casos automatizados](../apps/api/test/special-net.test.ts) do pacote de exemplo de 2026, sem dependentes nem outros descontos. Valores em reais. Os exemplos usam premissas próprias e não representam valores devidos a pessoas reais.
+
+| Cenário | Bruto | INSS | IRRF | Adiantamento descontado | Líquido | FGTS fora do líquido |
+|---|---:|---:|---:|---:|---:|---:|
+| Férias de 30 dias sobre 3.000,00 com terço | 4.000,00 | 368,58 | 0,00 | 0,00 | 3.631,42 | 320,00 |
+| 13º de 12 avos sobre 4.000,00, primeira parcela | 2.000,00 | 0,00 | 0,00 | 0,00 | 2.000,00 | 160,00 |
+| Mesmo 13º, quitação sobre o total anual | 4.000,00 | 368,58 | 0,00 | 2.000,00 | 1.631,42 | 160,00 |
+| Rescisão de exemplo, salário de 4.000,00, saldo de 15 dias, 6 avos de 13º e 15 dias de férias indenizadas com terço, sem aviso ou multa | 6.666,67 | 311,36 | 0,00 | 0,00 | 6.355,31 | 320,00 |
+| Pró-labore, contribuição de 11% e CPP de 20% neste cenário | 4.000,00 | 440,00 | 0,00 | 0,00 | 3.560,00 | 0,00 |
+
+No 13º, o líquido das duas parcelas soma R$ 3.631,42. A quitação considera o valor anual e baixa o adiantamento na conta separada. No pró-labore, o encargo patronal simulado é de R$ 800,00. As bases efetivas devem ser confirmadas pelo responsável. Veja também a [orientação do INSS sobre remuneração de sócios e prestadores](https://www.gov.br/inss/pt-br/noticias/saiba-como-comprovar-as-remuneracoes-de-prestadores-de-servicos).
 
 ## Validação técnica reproduzível
 

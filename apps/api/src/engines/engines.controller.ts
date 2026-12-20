@@ -1,5 +1,5 @@
 import type { PayrollComparison } from './payroll/reconcile-run.js';
-import { Body, Controller, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator.js';
 import { RequireFeatures } from '../common/decorators/require-features.decorator.js';
 import type { AuthenticatedRequest } from '../common/interfaces/authenticated-request.interface.js';
@@ -81,7 +81,21 @@ export class EnginesController {
   @RequireFeatures('department.payroll') @Get('payroll/leave-periods') @RequirePermissions('payroll.leave.manage') leavePeriods(@Query('employeeId') employeeId?:string,@Query('employerId') employerId?:string,@Query('status') status?:string){return this.service.listLeavePeriods({employeeId,employerId,status});}
   @RequireFeatures('department.payroll') @Post('payroll/leave-periods/:id/review') @RequirePermissions('payroll.leave.manage') reviewLeavePeriod(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() body:{decision:'approved'|'rejected'}){return this.service.reviewLeavePeriod(req.user!.id,id,body.decision);}
   @RequireFeatures('department.payroll') @Post('payroll/periods/close') @RequirePermissions('payroll.period.close') closePayrollPeriod(@Req() req:AuthenticatedRequest,@Body() body:any){return this.service.closePayrollPeriod(req.user!.id,body);}
+  @RequireFeatures('department.payroll') @Post('payroll/runs/:id/reject') @RequirePermissions('payroll.run.approve')
+  rejectPayroll(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() body:{reason:string}){
+    return this.service.rejectPendingCalculation(req.user!.id,id,'PAYROLL',body?.reason);
+  }
+  @RequireFeatures('department.fiscal') @Post('fiscal/assessments/:id/reject') @RequirePermissions('tax.assessment.approve')
+  rejectFiscal(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() body:{reason:string}){
+    return this.service.rejectPendingCalculation(req.user!.id,id,'FISCAL',body?.reason);
+  }
   @RequireFeatures('department.payroll') @Post('payroll/runs/:id/approve') @RequirePermissions('payroll.run.approve') approvePayroll(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.service.approvePayrollRun(req.user!.id,id);}
+  @RequireFeatures('department.payroll') @Post('payroll/runs/:id/close-termination')
+  @RequirePermissions('payroll.run.close','payroll.employee.manage')
+  closeTermination(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() body:{confirmTermination?:boolean}){
+    if(body?.confirmTermination!==true)throw new BadRequestException('Confirme o desligamento dos vínculos desta rescisão.');
+    return this.service.closePayrollRun(req.user!.id,id,true);
+  }
   @RequireFeatures('department.payroll') @Post('payroll/runs/:id/close') @RequirePermissions('payroll.run.close') closePayroll(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.service.closePayrollRun(req.user!.id,id);}
   @RequireFeatures('department.payroll') @Post('payroll/calculate') @RequirePermissions('payroll.engine.calculate') payroll(@Req() req:AuthenticatedRequest,@Body() body:any){return this.service.calculatePayroll(req.user!.id,body);}
   @RequireFeatures('department.payroll') @Post('payroll/special-runs/calculate') @RequirePermissions('payroll.engine.calculate') specialPayroll(@Req() req:AuthenticatedRequest,@Body() body:any){return this.service.calculateSpecialPayroll(req.user!.id,body);}

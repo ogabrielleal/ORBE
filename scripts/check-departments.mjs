@@ -65,12 +65,35 @@ async function exercise() {
   const runExample=items=>engine.calculateFiscal(user,{...period,rulePackCode:simulation,regimeCode:'GENERAL',jurisdiction:{type:'FEDERAL',code:'BR'},items});
   assert.equal((await runExample([exampleItem])).result.netTaxCents,'4500');
   await assert.rejects(runExample([{...exampleItem,ruleCode:'TESTE_CBS'}]),{status:400});
+  const fiscalDoc=await one(`INSERT INTO docs.documents(tenant_id,storage_key,file_name,media_type,byte_size,sha256,department_code,scan_status)
+    VALUES($1,$2,'fiscal.xml','application/xml',1,repeat('c',64),'FISCAL','clean') RETURNING id`,[tenant,'FISCAL-'+key]);
+  const linked=await engine.createFiscalDocumentBatch(user,{...period,documents:[{sourceDocumentId:fiscalDoc.id,documentType:'OTHER',documentKey:'TESTE-'+key,
+    issuedAt:competence+'-01',competence,grossAmountCents:'100000',contentHash:'c'.repeat(64),normalizedPayload:{metadata:exampleItem.metadata}}]});
+  const linkedCalc=()=>engine.calculateFiscal(user,{...period,useBatchItems:true,documentBatchId:linked.id,rulePackCode:simulation,taxCode:'IBS',regimeCode:'GENERAL',jurisdiction:{type:'FEDERAL',code:'BR'}});
+  await assert.rejects(linkedCalc(),{status:409});
+  const docId=(await engine.listFiscalDocuments({batchId:linked.id}))[0].id;
+  await as(reviewer);
+  await engine.reviewFiscalDocument(reviewer,docId,'validated');
+  await as(user);
+  const auto=await linkedCalc();
+  assert.equal(auto.result.netTaxCents,'4500');
+  assert.equal(auto.result.lines[0].lineId,docId+'-1');
+  await assert.rejects(linkedCalc(),{status:409});
+  console.log('Lote OK com revisão, origem do GED, enquadramento e bloqueio de reapuração do mesmo tributo');
   await rules('PAYROLL',example('payroll-rule-pack.template.json'));
   await db.query('ROLLBACK TO SAVEPOINT examples');
   console.log('Pacotes de exemplo OK com aprovação independente e cálculo automático do IBS');
   const fiscalPack = await rules('FISCAL',{currency:'BRL',rules:[{code:'TEST',method:'PERCENTAGE',rateBps:1000}]});
   const fiscalInput = {...period,rulePackCode:fiscalPack,regimeCode:'GENERAL',jurisdiction:{type:'FEDERAL',code:'BR'},
     items:[{lineId:'1',ruleCode:'TEST',amountCents:'10000'}]};
+  const draftTax=await engine.calculateFiscal(user,{...fiscalInput,items:[{lineId:'1',ruleCode:'TEST',amountCents:'100'}]});
+  const draftId=(await one('SELECT id FROM tax.assessments WHERE execution_id=$1',[draftTax.executionId])).id;
+  await assert.rejects(engine.rejectPendingCalculation(user,draftId,'FISCAL','Rever nota'),{status:403});
+  await as(reviewer);
+  await assert.rejects(engine.rejectPendingCalculation(reviewer,draftId,'FISCAL',''),{status:400});
+  assert.equal((await engine.rejectPendingCalculation(reviewer,draftId,'FISCAL','Rever nota')).status,'cancelled');
+  await assert.rejects(engine.approveTaxAssessment(reviewer,draftId),{status:409});
+  await as(user);
   const tax = await engine.calculateFiscal(user,fiscalInput);
   assert.equal(tax.result.totalTaxCents,'1000');
   const assessment = await one('SELECT id FROM tax.assessments WHERE execution_id=$1',[tax.executionId]);
@@ -108,7 +131,7 @@ async function exercise() {
   const bands = [{upToCents:null,rateBps:1000}];
   const taxable={socialSecurity:true,incomeTax:true,fgts:true};
   const payrollPack=await rules('PAYROLL',{currency:'BRL',baseSalaryIncidences:{socialSecurity:true,incomeTax:true,fgts:true},
-    rubrics:[],employerRates:{cppBps:2000,ratBps:100,fapTenThousandths:10000,thirdPartyBps:500},socialSecurity:{bands},incomeTax:{bands},fgtsRateBps:800,
+    vacationProration:'FIXED_30',rubrics:[],employerRates:{cppBps:2000,ratBps:100,fapTenThousandths:10000,thirdPartyBps:500},socialSecurity:{bands},incomeTax:{bands},fgtsRateBps:800,
     events:{proLabore:{contributionBps:1100,maxBaseCents:500000,cppBps:2000},thirteenth:{annualDivisor:12,incidences:taxable,advanceRateBps:5000},vacation:{divisor:30,additionalFractionDivisor:3,baseIncidences:taxable,additionalIncidences:taxable},
       terminationProfiles:[{code:'TEST',components:[
         {code:'SALDO',description:'Saldo',method:'SALARY_BALANCE',group:'MONTHLY',incidences:taxable,nature:'EARNING',daysDivisor:30},
@@ -143,7 +166,8 @@ async function exercise() {
     admissionDate:'2026-01-01',monthlySalaryCents:'0',categoryCode:'PRO_LABORE'});
   const {CalculationDefaultsController}=await import('../apps/api/dist/engines/calculation-defaults.controller.js');
   const defaults=new CalculationDefaultsController(db);
-  const preferences={employerId,partnerId:owner.id,proLaboreCents:'100000',payrollPack};
+  const preferences={employerId,partnerId:owner.id,proLaboreCents:'100000',payrollPack,
+    debitAccountCode:debit,creditAccountCode:credit,salaryExpenseAccount:debit,advanceAccount:debit,netPayableAccount:credit};
   const update={establishmentId,revision:0,preferences};
   const request={user:{id:user}};
   await defaults.save(update,request);
@@ -151,6 +175,7 @@ async function exercise() {
   await defaults.save({...update,revision:1,preferences:{...preferences,proLaboreCents:'200000'}},request);
   const stored=(await defaults.list()).offices.find(e=>e.id===establishmentId).preferences;
   assert.equal(stored.proLaboreCents,'200000');
+  assert.equal(stored.salaryExpenseAccount,debit);assert.equal(stored.creditAccountCode,credit);
   const partner={employerId,competence,runType:'PRO_LABORE',rulePackCode:payrollPack,employees:[{employeeId:owner.id,grossCents:stored.proLaboreCents}]};
   const ownerPay=await engine.calculateSpecialPayroll(user,partner);
   assert.equal(ownerPay.result.totalNetCents,'160200');
@@ -159,17 +184,20 @@ async function exercise() {
   for(const [runType,params,expected] of [
     ['VACATION',{days:30},'115668'],
     ['THIRTEENTH',{avos:12,advancePaidCents:'52500'},'34251'],
-    ['TERMINATION',{terminationCode:'TEST',workedDays:15,thirteenthAvos:6},'86750']
+    ['TERMINATION',{terminationCode:'TEST',terminationDate:'2026-12-15',workedDays:15,thirteenthAvos:6},'86750']
   ]){
+    await db.query('SAVEPOINT individual_special');
     const preview=await engine.calculateSpecialPayroll(user,{employerId,competence,rulePackCode:payrollPack,
       runType,employees:[{employeeId,...params}]});
     assert.equal(preview.result.employees[0].collective.additions[0].amountCents,'2100');
     assert.equal(preview.result.employees[0].netCents,expected);
     assert.equal(preview.result.employees[0].taxCalculationPending,false);
+    await db.query('ROLLBACK TO SAVEPOINT individual_special');
   }
   await db.query('ROLLBACK TO SAVEPOINT special_previews');
   const annual=employee=>engine.calculateSpecialPayroll(user,{employerId,competence,rulePackCode:payrollPack,runType:'THIRTEENTH',employees:[{employeeId,avos:12,...employee}]});
-  const firstInstallment=await annual({installment:'ADVANCE'});
+  const firstInstallment=await annual({installment:'ADVANCE',automaticDates:true});
+  assert.equal(firstInstallment.result.employees[0].calendar.avos,12);
   await assert.rejects(annual({installment:'ADVANCE'}),{status:409});
   await assert.rejects(annual({installment:'FINAL'}),{status:409});
   await as(reviewer);
@@ -184,6 +212,59 @@ async function exercise() {
   await db.query('ROLLBACK TO SAVEPOINT special_previews');
   console.log('13º OK: vínculo com adiantamento fechado, bloqueios de duplicação e conflito');
   console.log('DP OK: CCT, reajuste, férias, 13º com adiantamento e rescisão com INSS e IRRF simulados');
+  const terminal=await engine.calculateSpecialPayroll(user,{employerId,competence,rulePackCode:payrollPack,runType:'TERMINATION',
+    employees:[{employeeId,automaticDates:true,terminationDate:'2026-12-15',terminationCode:'TEST',noticeDays:0,vacationDays:0}]});
+  assert.equal(terminal.result.employees[0].thirteenthAvos,12);
+  assert.equal(terminal.result.employees[0].workedDays,15);
+  const employeeStatus=()=>one('SELECT status,termination_date::text AS ending FROM payroll.employees WHERE tenant_id=$1 AND id=$2',[tenant,employeeId]);
+  assert.equal((await employeeStatus()).status,'active');
+  const runId=terminal.payrollRun.id;
+  await as(reviewer);
+  await engine.approvePayrollRun(reviewer,runId);
+  await assert.rejects(engine.closePayrollRun(reviewer,runId,true),{status:403});
+  await as(user);
+  await assert.rejects(engine.closePayrollRun(user,runId),{status:409});
+  assert.equal((await employeeStatus()).status,'active');
+  await assert.rejects(annual({installment:'FINAL'}),{status:409});
+  assert.equal((await engine.closePayrollRun(user,runId,true)).terminated,1);
+  assert.deepEqual(await employeeStatus(),{status:'terminated',ending:'2026-12-15'});
+  await engine.closePayrollPeriod(user,{employerId,competence});
+  await db.query('ROLLBACK TO SAVEPOINT special_previews');
+  console.log('Desligamento OK com data, segregação de aprovação, alteração da matrícula e fechamento da competência');
+  const vacationStart={leaveType:'VACATION',startsOn:'2026-11-26',endsOn:'2026-12-15',requestedDays:20};
+  await assert.rejects(engine.createLeavePeriod(user,employeeId,{...vacationStart,requestedDays:19}),{status:400});
+  const requestId=await engine.createLeavePeriod(user,employeeId,vacationStart);
+  const calcLeave=(period,days=0)=>engine.calculateSpecialPayroll(user,{employerId,competence:period,rulePackCode:payrollPack,
+    runType:'VACATION',employees:[{employeeId,days}]});
+  const payMonth=()=>engine.calculatePayroll(user,{employerId,competence,rulePackCode:payrollPack,runType:'MONTHLY',employees:[{employeeId,events:[]}]});
+  await assert.rejects(payMonth(),{status:409});
+  await as(reviewer);
+  await engine.reviewLeavePeriod(reviewer,requestId.id,'approved');
+  await as(user);
+  await assert.rejects(calcLeave(competence,20),{status:409});
+  assert.equal((await calcLeave('2026-11')).result.employees[0].days,5);
+  const december=await calcLeave(competence);
+  assert.equal(december.result.employees[0].days,15);
+  assert.equal(december.result.employees[0].leavePeriodIds[0],requestId.id);
+  assert.equal(december.result.totalGrossCents,'71400');
+  await assert.rejects(calcLeave(competence),{status:409});
+  await assert.rejects(payMonth(),{status:409});
+  await as(reviewer);
+  await engine.approvePayrollRun(reviewer,december.payrollRun.id);
+  await as(user);
+  await engine.closePayrollRun(user,december.payrollRun.id);
+  const balance=await payMonth();
+  assert.equal(balance.result.employees[0].vacation.days,15);
+  assert.equal(balance.result.employees[0].combinedSocialBaseCents,'124950');
+  assert.equal(balance.result.totalGrossCents,'53550');
+  assert.equal(balance.result.totalNetCents,'43375');
+  await db.query('ROLLBACK TO SAVEPOINT special_previews');
+  console.log('Férias OK: rateio em duas competências, aprovação, saldo mensal e INSS conjunto');
+  const incorrect=await payMonth();
+  await as(reviewer);
+  assert.equal((await engine.rejectPendingCalculation(reviewer,incorrect.payrollRun.id,'PAYROLL','Rever adicionais')).status,'cancelled');
+  await assert.rejects(engine.rejectPendingCalculation(reviewer,incorrect.payrollRun.id,'PAYROLL','Duplicado'),{status:409});
+  await as(user);
   const payroll=await engine.calculatePayroll(user,{employerId,competence,rulePackCode:payrollPack,runType:'MONTHLY',employees:[{employeeId,events:[]}]});
   assert.equal(payroll.result.employees[0].grossEarningsCents,'107100');
   assert.equal(payroll.result.employees[0].netPayCents,'86751');
@@ -192,6 +273,10 @@ async function exercise() {
   await engine.approvePayrollRun(reviewer,payroll.payrollRun.id);
   await as(user);
   await engine.closePayrollRun(user,payroll.payrollRun.id);
+  await as(reviewer);
+  await assert.rejects(engine.rejectPendingCalculation(reviewer,payroll.payrollRun.id,'PAYROLL','Fechada'),{status:409});
+  await as(user);
+  console.log('Devoluções OK no fiscal e na folha com recálculo, revisão independente e preservação dos fechamentos');
   const reference={competence,esocialInssCents:'10710',esocialIrrfCents:'9639',fgtsDigitalCents:'8568',dctfPayrollCents:'38556'};
   const compareRun=params=>engine.reconcilePayrollRun(payroll.payrollRun.id,{...reference,...params});
   assert.equal((await compareRun({})).matched,true);

@@ -103,11 +103,14 @@ try {
   await page.goto(origin+'/departments/operations');
   await settle();
   const settings=page.locator('details.engine-card');
-  await settings.locator('summary').click();
+  await settings.locator('summary').first().click();
   await settings.getByLabel('Empresa e CNPJ').selectOption(fixture.id);
   await settings.getByLabel('Empregador').selectOption(employerId);
   await settings.getByLabel('Sócio (matrícula)').selectOption(partnerId);
   await settings.getByLabel('Código do pacote de folha').fill('TESTE-DP');
+  await settings.locator('summary').last().click();
+  await settings.getByLabel('Despesa de remuneração').fill('TESTE-CONTABIL');
+  await settings.getByLabel('Tributo para lote validado').fill('IBS');
   const selectAction=page.getByLabel('Processo',{exact:false}).first();
   const amount=page.locator('.engine-fields label').filter({hasText:'Pró-labore bruto'}).locator('input');
   for(const value of ['2500,50','2680,15']){
@@ -125,6 +128,10 @@ try {
   await selectAction.selectOption('partnerPay');
   assert.equal(await amount.inputValue(),'2680,15');
   assert.equal(fixture.revision,2);
+  await selectAction.selectOption('accountingPayrollPost');
+  assert.equal(await page.locator('.engine-fields').getByLabel('Despesa de remuneração').inputValue(),'TESTE-CONTABIL');
+  await selectAction.selectOption('fiscalFromBatch');
+  assert.equal(await page.locator('.engine-fields').getByLabel('Tributo do pacote').inputValue(),'IBS');
   await selectAction.selectOption('payrollSpecial');
   const runMode=page.getByLabel('Tipo de folha').first();
   await runMode.selectOption('THIRTEENTH');
