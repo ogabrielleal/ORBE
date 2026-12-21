@@ -86,7 +86,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      await client.current?.logout({ redirectUri: window.location.origin + '/?saiu=1' });
+      await client.current?.logout({ redirectUri: window.location.origin + (['/portal','/billing'].includes(window.location.pathname)?'/portal':'/?saiu=1') });
     } catch {
       setError('Falha ao encerrar a sessão. Tente novamente.');
       setStatus('error');

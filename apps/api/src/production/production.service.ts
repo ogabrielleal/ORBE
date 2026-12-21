@@ -50,6 +50,28 @@ export class ProductionService {
     return r.rows;
   }
 
+  async intakeOptions(){
+    const result=await this.db.query(`WITH services AS (
+      SELECT DISTINCT ce.establishment_id AS id,sc.department_code,sc.code,sc.name
+        FROM core.contracts c
+        JOIN core.contract_establishments ce ON ce.tenant_id=c.tenant_id AND ce.contract_id=c.id
+        JOIN core.contract_services cs ON cs.tenant_id=c.tenant_id AND cs.contract_id=c.id
+        JOIN core.service_catalog sc ON sc.code=cs.service_code
+       WHERE c.tenant_id=$1 AND c.status='active' AND c.signed_at IS NOT NULL AND cs.active
+         AND (c.starts_on IS NULL OR c.starts_on<=CURRENT_DATE) AND (c.ends_on IS NULL OR c.ends_on>=CURRENT_DATE)
+         AND ce.starts_on<=CURRENT_DATE AND (ce.ends_on IS NULL OR ce.ends_on>=CURRENT_DATE)
+         AND sc.department_code IN ('FISCAL','ACCOUNTING','PAYROLL','CORPORATE')
+         AND EXISTS (SELECT 1 FROM ops.process_definitions p JOIN ops.process_versions v ON v.process_definition_id=p.id
+           WHERE p.code='PORTAL.'||sc.department_code||'.INTAKE' AND p.active AND v.published_at IS NOT NULL)
+    ) SELECT e.id,e.cnpj,e.legal_name AS "legalName",
+        COALESCE(jsonb_agg(jsonb_build_object('department',s.department_code,'code',s.code,'name',s.name)
+          ORDER BY s.name,s.code) FILTER(WHERE s.id IS NOT NULL),'[]'::jsonb) AS services
+      FROM core.establishments e LEFT JOIN services s ON e.id=s.id
+      WHERE e.tenant_id=$1 AND e.status='active'
+      GROUP BY e.id,e.legal_name,e.cnpj ORDER BY e.legal_name,e.cnpj`,[this.tenant()]);
+    return result.rows;
+  }
+
   async createIntake(userId: string, input: {
     establishmentId: string; departmentCode: string; serviceCode: string; competence?: string;
     subject: string; description?: string; priority?: string; documentIds?: string[]; idempotencyKey: string;

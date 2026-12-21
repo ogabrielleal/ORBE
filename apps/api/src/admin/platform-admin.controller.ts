@@ -7,6 +7,10 @@ import { PlatformAdminService } from './platform-admin.service.js';
 @SkipTenant()
 export class PlatformAdminController {
   constructor(private readonly service: PlatformAdminService) {}
+  @Get('service-inquiries') inquiries(@Req() req:AuthenticatedRequest){return this.service.listInquiries(req.user!.id);}
+  @Patch('service-inquiries/:id') updateInquiry(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() body:unknown){
+    return this.service.updateInquiry(req.user!.id,id,body);
+  }
   @Get('tenants') list(@Req() req: AuthenticatedRequest) { return this.service.listTenants(req.user!.id); }
   @Post('tenants') create(@Req() req: AuthenticatedRequest, @Body() body: Record<string, unknown>) { return this.service.createTenant(req.user!.id, body); }
   @Patch('tenants/:id') update(@Req() req: AuthenticatedRequest,@Param('id') id:string,@Body() body:Record<string,unknown>) { return this.service.updateTenantProfile(req.user!.id,id,body); }

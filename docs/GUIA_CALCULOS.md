@@ -10,7 +10,7 @@ Consulte o [mapa das rotinas, indicadores e relatórios](PAINEIS_DEPARTAMENTAIS.
 2. Para corrigir um registro, clique em **Alterar** na linha da conta ou do estabelecimento. **Salvar alterações** envia a atualização. **Cancelar edição** descarta apenas o rascunho. Não reverte uma operação já enviada.
 3. Abra [Fiscal](http://localhost:3000/departments/operations?module=fiscal), [Contábil](http://localhost:3000/departments/operations?module=accounting) ou [Pessoal](http://localhost:3000/departments/operations?module=payroll). Escolha empresa e competência no topo. O navegador lembra a seleção por escritório. Sem estabelecimentos ativos, aparece uma demonstração local com valores fictícios.
 4. Em **Configurações de cálculo**, confira os padrões da empresa. Salve e volte ao painel. A troca de mês, a troca de empresa e o retorno ao painel atualizam os dados. Use **Atualizar** para ver alterações de outra sessão.
-5. Em **Impostos por tributo**, alterne entre prévias e registros. Selecione uma barra para ver a base, os débitos, os créditos e o saldo. No Fiscal, **Conferir apuração** abre o formulário com o lote e o tributo selecionados. Verifique os dados antes de registrar. A aprovação é uma etapa separada.
+5. No Fiscal, em **Apuração por tributo**, alterne entre prévias e registros. Selecione uma barra para ver a base, os débitos, os créditos e o saldo. No Fiscal, **Conferir apuração** abre o formulário com o lote e o tributo selecionados. Verifique os dados antes de registrar. A aprovação é uma etapa separada.
 
 A prévia exige permissão para consultar documentos, ler apurações e calcular tributos. Ela usa o pacote fiscal aprovado para o período, o regime e a jurisdição. Cada lote deve estar validado e ter documentos íntegros e verificados no GED. As regras precisam identificar a operação de cada item sem ambiguidade. O painel exclui da prévia os pares de lote e tributo já registrados e competências fechadas. Se um cálculo registrado não indicar o lote, confira a origem antes de somar valores. Um traço indica que não há resultado disponível.
 
@@ -75,9 +75,9 @@ Em **Configurações de cálculo → Contabilização de tributos, créditos e f
 
 ## Resultados da execução local
 
-A compilação e a suíte P0–P3 passaram. A última execução de `pnpm test` incluiu 135 testes da API e 20 de web e scripts, com zero falhas. Os 15 testes de formatos oficiais também fazem parte da suíte da API. A verificação de SQL preparou 1.106 consultas estáticas sem erros e executou 14 rotinas de conferência. A cópia cifrada foi restaurada em bancos temporários com 20 migrações e a tabela de reinos do Keycloak.
+A compilação e a suíte P0–P3 passaram. A última execução de `pnpm test` incluiu 135 testes da API e 20 de web e scripts, com zero falhas. Os 15 testes de formatos oficiais também fazem parte da suíte da API. A verificação de SQL preparou 1.110 consultas estáticas sem erros e executou 14 rotinas de conferência. A cópia cifrada foi restaurada em bancos temporários com 21 migrações e a tabela de reinos do Keycloak.
 
-O navegador completou login e logout, abriu 12 rotas e selecionou 78 processos. Foram registradas 242 requisições sem falha. O teste verificou a abertura dos painéis, a troca de mês e os atalhos do catálogo. Com respostas simuladas, verificou cadastro, cancelamento de edição, alteração de conta, troca de empresa, abertura da apuração por lote e reaplicação de padrões. A integração em PostgreSQL verificou gravação, releitura, conflito de versão e cálculo, com reversão dos dados de teste. Não foram enviadas obrigações nem realizados pagamentos.
+O navegador completou login e logout, abriu 13 rotas e selecionou 78 processos. Foram registradas 250 requisições sem falha. O teste verificou a abertura dos painéis, a troca de mês e os atalhos do catálogo. Com respostas simuladas, verificou cadastro, cancelamento de edição, alteração de conta, troca de empresa, abertura da apuração por lote e reaplicação de padrões. A integração em PostgreSQL verificou gravação, releitura, conflito de versão e cálculo, com reversão dos dados de teste. Não foram enviadas obrigações nem realizados pagamentos.
 
 ### Memórias de cálculo para reprodução
 
@@ -109,3 +109,5 @@ node scripts/official/check-local-xsd.mjs
 ```
 
 Em desenvolvimento, `ORBE_LOCAL_XSD_DOCKER=1` ativa a validação XSD em contêiner sem rede. O teste exercita rejeições de cinco eventos do eSocial e de DPS NFS-e 1.01 e 1.02. A instalação local ainda precisa dos pacotes de NF-e, CT-e e do provedor ABRASF da região. Assinatura, procuração, conexão oficial, protocolo e retorno precisam de evidências próprias. Registre os resultados no [roteiro de homologação](official-layouts/P3_OFFICIAL_HOMOLOGATION_CHECKLIST.md).
+
+O [mapa de menus e do portal](MENUS_E_PORTAL.md) identifica os critérios de exibição, o fluxo de propostas e os testes com contrato temporário.

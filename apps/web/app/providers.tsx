@@ -1,21 +1,13 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import Link from 'next/link';
+import { Workspace } from '../components/workspace';
 import { usePathname } from 'next/navigation';
 import { AuthProvider } from '../components/auth-provider';
 
 export function Providers({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  return (
-    <AuthProvider>
-      {pathname !== '/' && (
-        <nav className="workspace-nav" aria-label="Navegação principal">
-          <Link href="/">← Visão geral</Link>
-        </nav>
-      )}
-      {children}
-    </AuthProvider>
-  );
+  if(pathname==='/servicos')return <>{children}</>;
+  return <AuthProvider><Workspace>{children}</Workspace></AuthProvider>;
 }
 export { useAuth } from '../components/auth-provider';

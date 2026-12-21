@@ -6,7 +6,8 @@ import { useAuth } from './providers';
 import { actions } from '../lib/department-actions';
 const navigation = [
   ['/admin/foundation','Fundação e Administração'],
-  ['/portal','Portal do parceiro'],
+  ['/portal','Portal do cliente'],
+  ['/servicos','Serviços e propostas'],
   ['/operations','Portal de produção'],
   ['/departments','Departamentos'],
   ['/departments/operations','Operações departamentais'],
@@ -25,7 +26,7 @@ const items = [
 {slug:'contracts',href:'/admin/foundation?view=Contratos',title:'Contratos e precificação',group:'Comercial',desc:'Serviços, contratos, preços e SLA.'},
 {slug:'onboarding',href:'/admin/foundation?view=Onboarding',title:'Onboarding e migração',group:'Comercial',desc:'Implantação, carteira e go-live.'},
 {slug:'portfolio',href:'/admin/foundation?view=Carteira',title:'Carteira e CNPJs',group:'Fundação',desc:'Clientes finais e estabelecimentos.'},
-{slug:'portal',href:'/portal',title:'Portal do parceiro',group:'Operações',desc:'Entrada de demandas e aprovações.'},
+{slug:'portal',href:'/portal',title:'Portal do cliente',group:'Operações',desc:'Entrada de demandas e aprovações.'},
 {slug:'documents',href:'/operations',title:'GED documental',group:'Operações',desc:'Documentos, versões e retenção.'},
 {slug:'workflow',href:'/operations',title:'Workflow e PCP',group:'Operações',desc:'Tarefas, prazos, dependências e SLA.'},
 {slug:'fiscal',href:'/departments/operations?module=fiscal',title:'Departamento Fiscal',group:'Produção',desc:'Motor determinístico de apuração, escrituração e obrigações.'},
@@ -69,10 +70,11 @@ const mainAreas=[
 const shortcuts=[
   ['office','Carteira de clientes','/admin/foundation?view=Carteira'],
   ['check','Tarefas e documentos','/operations'],
-  ['folder','Portal do parceiro','/portal'],
+  ['folder','Portal do cliente','/portal'],
   ['settings','Configurações de cálculo','/departments/operations?defaults=open']
 ] as const;
 const areaDetails:Record<string,string>={
+  '/servicos':'Conhecer os departamentos e solicitar uma proposta',
   '/admin/foundation':'Cadastrar parceiros, empresas e usuários',
   '/departments':'Abrir os painéis e acessar o Societário',
   '/departments/operations':'Consultar, calcular e revisar operações',
@@ -117,6 +119,7 @@ export default function Home(){
       <h1>Sessão encerrada</h1>
       <p>Entre novamente para acessar sua área de trabalho.</p>
       <button onClick={()=>void auth.login()}>Entrar <Icon name="arrow"/></button>
+      <p><a href="/portal">Área do cliente</a> · <a href="/servicos">Serviços e propostas</a></p>
     </section>
   </main>;
   const results=catalog.filter(item=>normalize([item.title,item.desc,item.group,item.slug].join(' ')).includes(query));

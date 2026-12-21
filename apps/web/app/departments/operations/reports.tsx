@@ -70,7 +70,7 @@ export function reports(dept:Department,data:Records,taxes:Tax[]):Report[]{
     for(const [id,label,kind] of [['monthly','Folha mensal','MONTHLY'],['comp','Complementar','COMPLEMENTARY'],['vacations','Férias','VACATION'],['thirteenth','13º salário','THIRTEENTH'],['exit','Rescisões','TERMINATION'],['partners','Pró-labore','PRO_LABORE']] as const)
       add(id,label,id==='comp'?'monthly':id,cols,runs.filter(r=>r.type===kind).map(runRow));
     add('slips','Por funcionário','monthly taxes','Matrícula|Folha|Empregador|Proventos|Descontos|INSS|IRRF|FGTS|Líquido|Situação',runs.flatMap(r=>r.items.map(i=>({cells:[i.code,runName(r),r.employer,brl(i.gross),brl(i.deductions),brl(i.inss),brl(i.irrf),brl(i.fgts),brl(i.net),title(r.status)]}))));
-    add('taxes','Impostos da folha','taxes','Folha|Empregador|INSS retido|IRRF|FGTS|Encargos totais|Situação',runs.map(r=>({cells:[runName(r),r.employer,brl(payrollTax(r.items,'inss')),brl(payrollTax(r.items,'irrf')),brl(payrollTax(r.items,'fgts')),brl(r.charges),title(r.status)]})),'O FGTS compõe os encargos. Valores em revisão aparecem identificados.');
+    add('taxes','Retenções e encargos da folha','taxes','Folha|Empregador|INSS retido|IRRF|FGTS|Encargos totais|Situação',runs.map(r=>({cells:[runName(r),r.employer,brl(payrollTax(r.items,'inss')),brl(payrollTax(r.items,'irrf')),brl(payrollTax(r.items,'fgts')),brl(r.charges),title(r.status)]})),'O FGTS compõe os encargos. Valores em revisão aparecem identificados.');
     add('advances','Adiantamentos descontados','advance','Empregador|Matrícula|Valor descontado|Situação',runs.filter(r=>r.type==='MONTHLY').flatMap(r=>r.items.filter(i=>BigInt(i.advance??0)>0n).map(i=>({cells:[r.employer,i.code,brl(i.advance),title(r.status)]}))));
     add('leaves','Afastamentos','vacations','Empregador|Matrícula|Tipo|Início|Fim|Dias|Situação',(data.leaves??[]).map(l=>({cells:[l.employer,l.code,title(l.type),date(l.start),date(l.finish),l.days,title(l.status)],open:['requested','pending','requires_review'].includes(l.status)?{key:'payrollLeaveReview',target:l.id}:undefined})));
     add('time','Apontamentos','time','Empregador|Matrícula|Data|Rubrica|Quantidade|Situação',(data.time??[]).map(t=>({cells:[t.employer,t.code,date(t.date),t.rubric,(Number(t.quantity)/1000).toLocaleString('pt-BR'),title(t.status)],open:!['approved','rejected'].includes(t.status)?{key:'payrollTimeReview',target:t.id}:undefined})));
@@ -96,7 +96,11 @@ export function reports(dept:Department,data:Records,taxes:Tax[]):Report[]{
   }
   add('rules','Pacotes de regras','rules','Código|Nome|Versão|Situação',(data.rules??[]).map(r=>({cells:[r.code,r.name,r.activeVersion??'—',title(r.versionStatus??r.status)],open:{key:'rulesVersion',target:r.id,label:'Nova versão'}})),'Pacotes do departamento no escritório.');
   const portfolio=portfolioRows(dept,data);
-  add('portfolio','Carteira de empresas','portfolio',portfolio.columns,portfolio.rows,'Empresas ativas do escritório. Os totais incluem valores em revisão. A prévia fiscal não entra no total registrado.');
+  add('portfolio','Carteira de empresas','portfolio',portfolio.columns,portfolio.rows,{
+    payroll:'Empresas ativas. O líquido mensal inclui folhas em revisão. Férias, 13º e rescisões têm relatórios próprios.',
+    fiscal:'Empresas ativas. Os saldos incluem apurações em revisão. As prévias ficam fora dos valores registrados.',
+    accounting:'Empresas ativas. Os débitos e créditos consideram os lançamentos postados. Os demais constam nas pendências.'
+  }[dept]);
   return out;
 }
 export function portfolioRows(dept:Department,data:Records){

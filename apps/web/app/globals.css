@@ -101,3 +101,27 @@ form button.cancel-draft{border:1px solid #aabfcf;background:#fff;color:#193b57;
 @media(max-height:500px){.engine-card>.engine-actions:has([data-action]),.foundation-form>.work-actions{position:static}}
 
 @media print{.workspace-nav{display:none}}
+
+
+:where(button,a,input,select,textarea,summary,[tabindex]):focus-visible{outline:3px solid #00777b;outline-offset:3px}
+:where(button,a,input,select,textarea,summary){scroll-margin-block:18px}
+:is(.management-tabs,.foundation-tabs) button:not(.selected):hover{border-color:#057778;color:#07585a;background:#eefbfb}
+:is(.management-tabs,.foundation-tabs) button.selected small{color:#dfefef}
+details.foundation-panel>summary{cursor:pointer;color:#123652;font:700 17px Manrope,sans-serif;padding-block:6px}
+details.foundation-panel>summary:hover{color:#006869}
+button:disabled{cursor:not-allowed}
+.proposal-row{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,1fr) auto;gap:14px;padding:20px 0;border-top:1px solid #dce5ed;align-items:start;overflow-wrap:anywhere;font-size:15px}
+.proposal-row span,.proposal-row small{display:block;color:#425d73;margin-top:5px}
+.proposal-row small{grid-column:1/-1;font-size:13px}
+.proposal-row .engine-actions{display:grid;margin:0}
+.proposal-row button{min-height:42px}
+@media(max-width:920px){.proposal-row{grid-template-columns:1fr 1fr}}
+@media(max-width:520px){.proposal-row{grid-template-columns:1fr}.proposal-row>div{min-width:0}}
+.production-form label,.production-form label>small{color:#3b546e}
+.production-form label{font-size:14px}
+.production-form :is(input,select,textarea){font-size:15px}
+.production-form :is(input,select):disabled{background:#f3f6f9;color:#516477}
+.production-card .status-actions button[aria-pressed=true]{background:#0c635e;color:white;opacity:1}
+.production-card .status-actions button:hover:enabled{background:#0d5066;color:white}
+.production-row button,.production-card .ged-target button{margin:8px 0}
+.production-card .ged-target{background:#eef6f7;border-radius:10px;padding:12px 16px;display:flex;align-items:center;flex-wrap:wrap;gap:12px}

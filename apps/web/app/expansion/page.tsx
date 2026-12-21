@@ -297,7 +297,7 @@ function ExpansionPage({initialView}:{initialView:Tab}) {
   return <main className="management-shell expansion-shell">
     <header className="management-header"><div><div className="management-eyebrow">ORBE ERP · G. EXPANSÃO DE SERVIÇOS</div><h1>Expansão de serviços</h1><p>BPO financeiro, IRPF, consultoria, auditoria, perícia e projetos especiais integrados ao mesmo núcleo operacional.</p></div><button onClick={() => void auth.logout()}>Sair</button></header>
     <div className="management-toolbar"><label>Escritório parceiro<select value={tenant} onChange={e => setTenant(e.target.value)}>{members.map(m => <option key={m.tenantId} value={m.tenantId}>{m.legalName}</option>)}</select></label><label>Empresa da carteira<select value={selectedEstablishment} onChange={e => setSelectedEstablishment(e.target.value)}><option value="">Todas / não vinculada</option>{establishments.map(e => <option key={e.id} value={e.id}>{e.legalName} · {e.cnpj}</option>)}</select></label><span>{establishments.length} estabelecimento(s) · {members.length} vínculo(s)</span></div>
-    <nav className="management-tabs">{tabs.map(x => <button key={x.id} className={tab === x.id ? 'selected' : ''} onClick={() => setTab(x.id)}>{x.label}<small>{x.hint}</small></button>)}</nav>
+    <nav className="management-tabs" aria-label="Serviços adicionais">{tabs.map(x => <button key={x.id} aria-pressed={tab===x.id} className={tab === x.id ? 'selected' : ''} onClick={() => setTab(x.id)}>{x.label}<small>{x.hint}</small></button>)}</nav>
     {error && <div className="management-alert error">{error}</div>}{message && <div className="management-alert success">{message}</div>}
 
     {tab === 'overview' && <>

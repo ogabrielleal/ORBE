@@ -47,6 +47,28 @@ async function exercise() {
   assert.notEqual(user,reviewer);
   const account = await one("INSERT INTO crm.client_accounts(tenant_id,legal_name) VALUES($1,'Teste temporário') RETURNING id",[tenant]);
   const {id:establishmentId} = await one("INSERT INTO core.establishments(tenant_id,client_account_id,cnpj,legal_name) VALUES($1,$2,'11222333000181','Teste temporário') RETURNING id",[tenant,account.id]);
+  {
+    const {ProductionService}=await import('../apps/api/dist/production/production.service.js');
+    const portal=new ProductionService(db);
+    await db.query('SAVEPOINT portal');
+    const options=async()=> (await portal.intakeOptions()).find(e=>e.id===establishmentId).services;
+    assert.deepEqual(await options(),[]);
+    const contract=await one("INSERT INTO core.contracts(tenant_id,contract_number,status,signed_at) VALUES($1,$2,'active',now()) RETURNING id",[tenant,'TEST-'+key]);
+    await db.query('INSERT INTO core.contract_establishments(tenant_id,contract_id,establishment_id) VALUES($1,$2,$3)',[tenant,contract.id,establishmentId]);
+    await db.query("INSERT INTO core.contract_services(tenant_id,contract_id,service_code,unit_code) VALUES($1,$2,'DP-FOLHA','MONTH')",[tenant,contract.id]);
+    assert.deepEqual((await options()).map(s=>[s.department,s.code]),[['PAYROLL','DP-FOLHA']]);
+    const request={establishmentId,departmentCode:'PAYROLL',serviceCode:'DP-FOLHA',competence,subject:'Teste de atendimento',idempotencyKey:randomUUID()};
+    const receipt=await portal.createIntake(user,request);
+    assert.ok(receipt.requestCode);
+    assert.equal((await portal.createIntake(user,request)).requestCode,receipt.requestCode);
+    const notification=(await portal.listNotifications()).find(n=>n.body.includes(receipt.requestCode));
+    assert.ok((await portal.markNotificationRead(notification.id)).readAt);
+    await db.query("UPDATE core.contracts SET status='suspended' WHERE tenant_id=$1 AND id=$2",[tenant,contract.id]);
+    assert.deepEqual(await options(),[]);
+    await assert.rejects(portal.createIntake(user,{...request,idempotencyKey:randomUUID()}),e=>e.status===403);
+    await db.query('ROLLBACK TO SAVEPOINT portal');
+    console.log('Portal OK: cobertura por contrato, protocolo, repetição, leitura e suspensão');
+  }
   const period = {establishmentId,competence};
   const inputs={competence,first:'100000',second:'2000'};
   assert.equal(dashboard.simulateFiscal({...inputs,rate:1000}).amounts['Saldo líquido'],'8000');
@@ -389,7 +411,46 @@ async function exercise() {
   console.log('Societário OK: exigência, vínculo, revisão, protocolo fictício e encerramento');
   throw rollback;
 }
+const {ServiceInquiriesController}=await import('../apps/api/dist/admin/service-inquiries.controller.js');
+const {PlatformAdminService}=await import('../apps/api/dist/admin/platform-admin.service.js');
+
+async function checkInquiry(){
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const inbox=new ServiceInquiriesController(client);
+    const query=client.query.bind(client);
+    const asUser=async(userId,fn)=>{
+      const ctx=signRequestContext(userId,undefined,String(Math.floor(Date.now()/1000)),process.env.ORBE_CONTEXT_HMAC_SECRET);
+      await query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','',true),set_config('app.context_issued_at',$2,true),set_config('app.context_signature',$3,true)",[ctx.userId,ctx.issuedAt,ctx.signature]);
+      return fn();
+    };
+    const service=new PlatformAdminService({query,withUserContext:asUser});
+    const body={officeName:'Teste temporário',email:'teste@example.org',companyCount:5,departments:['payroll','payroll','accounting'],contactRequested:true};
+    for(const invalid of [{contactRequested:false},{companyCount:0},{email:'a'},{departments:['illegal']},{status:'closed'}]){
+      await assert.rejects(inbox.submit({...body,...invalid},'test'),e=>e.status===400);
+    }
+    const {protocol}=await inbox.submit(body,'test');
+    await assert.rejects(inbox.submit(body,'test'),e=>e.status===429);
+    assert.equal((await query('SELECT id FROM core.service_inquiries WHERE id=$1',[protocol])).rowCount,0);
+    const row=(await service.listInquiries(user)).find(x=>x.id===protocol);
+    assert.deepEqual(row.departments,['payroll','accounting']);
+    assert.equal(row.status,'new');
+    assert.throws(()=>service.updateInquiry(user,protocol,{status:'paid'}),e=>e.status===400);
+    for(const status of ['contacted','closed','new']){
+      assert.equal((await service.updateInquiry(user,protocol,{status})).status,status);
+    }
+    const other=randomUUID();
+    await assert.rejects(service.listInquiries(other),e=>e.status===403);
+    await assert.rejects(service.updateInquiry(other,protocol,{status:'closed'}),e=>e.status===403);
+    assert.equal((await query('SELECT id FROM core.service_inquiries WHERE id=$1',[protocol])).rowCount,0);
+    assert.equal((await query("UPDATE core.service_inquiries SET status='closed' WHERE id=$1",[protocol])).rowCount,0);
+    console.log('Comercial OK: formulário, limite, acesso por perfil e alterações do pedido');
+  }finally{await client.query('ROLLBACK');client.release();}
+}
+
 try {
+  await checkInquiry();
   await db.withTenantContext(user,tenant,exercise);
 } catch (error) {
   if(error!==rollback) throw error;

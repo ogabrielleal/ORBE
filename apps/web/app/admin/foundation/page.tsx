@@ -1,4 +1,5 @@
 'use client';
+import {ServiceInbox} from '../../../components/service-inbox';
 import { withInitialView } from '../../../lib/initial-selection';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useAuth } from '../../providers';
@@ -49,9 +50,9 @@ export default withInitialView<Tab>(tabs, 'Parceiros', FoundationAdminPage);
 function FoundationAdminPage({initialView}:{initialView:Tab}){
  const [establishments,setEstablishments]=useState<Row[]>([]);
  const [owner,setOwner]=useState('');const revision=useRef(0);
- const auth=useAuth();const [tab,setTab]=useState<Tab>(initialView);const [tenantId,setTenantId]=useState('');const [memberships,setMemberships]=useState<Tenant[]>([]);const [rows,setRows]=useState<Row[]>([]);const [platformTenants,setPlatformTenants]=useState<Row[]>([]);const [form,setForm]=useState<Record<string,string>>({operation:operations[tab][0].value});const [message,setMessage]=useState('');const [error,setError]=useState('');const [busy,setBusy]=useState(false);
+ const auth=useAuth();const [tab,setTab]=useState<Tab>(initialView);const [tenantId,setTenantId]=useState('');const [memberships,setMemberships]=useState<Tenant[]>([]);const [rows,setRows]=useState<Row[]>([]);const [isAdmin,setAdmin]=useState(false);const [platformTenants,setPlatformTenants]=useState<Row[]>([]);const [form,setForm]=useState<Record<string,string>>({operation:operations[tab][0].value});const [message,setMessage]=useState('');const [error,setError]=useState('');const [busy,setBusy]=useState(false);
  const call=async<T,>(path:string,method='GET',body?:unknown,global=false)=>apiRequest<T>(path,await auth.getAccessToken(),{tenantId:global?undefined:tenantId,method,body});
- useEffect(()=>{if(!auth.authenticated)return;void(async()=>{try{const me=await call<{memberships:Tenant[];user:{id:string}}>('/me','GET',undefined,true);setOwner(me.user.id);setMemberships(me.memberships);setForm(f=>({...f,ownerUserId:me.user.id}));const saved=localStorage.getItem('orbe.activeTenant');setTenantId(me.memberships.find(x=>x.tenantId===saved)?.tenantId??me.memberships[0]?.tenantId??'');try{setPlatformTenants(partnerRows(await call<Row[]>('/admin/platform/tenants','GET',undefined,true)));}catch{/* usuário sem privilégio global */}}catch(e){setError(e instanceof Error?e.message:'Falha ao carregar identidade.');}})();},[auth.authenticated]);
+ useEffect(()=>{if(!auth.authenticated)return;void(async()=>{try{const me=await call<{memberships:Tenant[];user:{id:string}}>('/me','GET',undefined,true);setOwner(me.user.id);setMemberships(me.memberships);setForm(f=>({...f,ownerUserId:me.user.id}));const saved=localStorage.getItem('orbe.activeTenant');setTenantId(me.memberships.find(x=>x.tenantId===saved)?.tenantId??me.memberships[0]?.tenantId??'');try{setPlatformTenants(partnerRows(await call<Row[]>('/admin/platform/tenants','GET',undefined,true)));setAdmin(true);}catch{setAdmin(false);}}catch(e){setError(e instanceof Error?e.message:'Falha ao carregar identidade.');}})();},[auth.authenticated]);
  useEffect(()=>{if(tenantId)localStorage.setItem('orbe.activeTenant',tenantId);},[tenantId]);
  async function refresh(){const seq=++revision.current;if(!tenantId||tab==='Parceiros')return;const path:Record<Tab,string>={Parceiros:'',CRM:'/tenants/current/crm/leads',Contratos:'/tenants/current/contracts',Onboarding:'/tenants/current/onboarding/projects',Carteira:'/tenants/current/client-accounts',Usuários:'/tenants/current/memberships',Configurações:'/tenants/current/settings'};setBusy(true);try{const data=await call<any>(path[tab]);if(seq!==revision.current)return;setRows(Array.isArray(data)?data:(data?[data]:[]));
  if(tab==='Carteira'||tab==='Contratos'){
@@ -146,8 +147,9 @@ function FoundationAdminPage({initialView}:{initialView:Tab}){
  }
  return <main className="foundation-shell"><header className="foundation-header"><div><div className="foundation-eyebrow">ORBE / ADMINISTRAÇÃO</div><h1>Fundação e Administração</h1><p>Gestão central de parceiros, identidade, comercial, contratos, implantação e carteira.</p></div><button onClick={()=>void auth.logout()}>Sair</button></header>
  <div className="foundation-toolbar"><label>Escritório ativo<select value={tenantId} disabled={busy} onChange={e=>{setTenantId(e.target.value);setRows([]);setEstablishments([]);start(op);}}><option value="">Selecione</option>{memberships.map(m=><option key={m.tenantId} value={m.tenantId}>{m.legalName} · {m.slug}</option>)}</select></label><span>{memberships.length} vínculo(s)</span></div>
- <nav className="foundation-tabs">{tabs.map(t=><button key={t} disabled={busy} className={tab===t?'selected':''} onClick={()=>{setTab(t);setRows([]);setMessage('');setError('');setEstablishments([]);start(operations[t][0].value);}}>{t}</button>)}</nav>
+ <nav className="foundation-tabs" aria-label="Administração">{tabs.map(t=><button key={t} aria-pressed={tab===t} disabled={busy} className={tab===t?'selected':''} onClick={()=>{setTab(t);setRows([]);setMessage('');setError('');setEstablishments([]);start(operations[t][0].value);}}>{t}</button>)}</nav>
  {error&&<div role="alert" className="foundation-alert error">{error}</div>}{message&&<div role="status" className="foundation-alert success">{message}</div>}
+ {isAdmin&&tab==='CRM'&&<ServiceInbox/>}
  <section className="foundation-panel"><h2>{tab}</h2>
  <div className="operation-picker" role="group" aria-label="Ações disponíveis">{operations[tab].map(x=>
    <button type="button" key={x.value} aria-pressed={op===x.value} disabled={busy} onClick={()=>start(x.value)}>{pickerLabels[x.value]??x.label}</button>)}</div>

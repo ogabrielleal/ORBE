@@ -1,8 +1,8 @@
 # Inventário funcional do ORBE 0.20.0
 
-O frontend tem **12 rotas de aplicação**. A tela inicial destaca Fiscal, Contábil e Pessoal. O catálogo completo fica em Todos os módulos. A busca também encontra os 78 processos. Esta revisão cobre o que o código da interface oferece e quais etapas ainda precisam de integração ou de evidência de funcionamento. Abrir a página comprova o acesso à tela. Para aprovar o processo completo, é preciso conferir o resultado persistido, as permissões e as falhas esperadas.
+O frontend tem **13 rotas de aplicação**. A tela inicial destaca Fiscal, Contábil e Pessoal. O catálogo completo fica em Todos os módulos. A busca também encontra os 78 processos. Esta revisão cobre o que o código da interface oferece e quais etapas ainda precisam de integração ou de evidência de funcionamento. Abrir a página comprova o acesso à tela. Para aprovar o processo completo, é preciso conferir o resultado persistido, as permissões e as falhas esperadas.
 
-O [projeto das telas departamentais](PAINEIS_DEPARTAMENTAIS.md) detalha as 39 seções de Pessoal, Contábil e Fiscal, os indicadores e os relatórios.
+O [mapa de menus e do portal](MENUS_E_PORTAL.md) indica como acessar cada área e quais valores conferir. O [projeto das telas departamentais](PAINEIS_DEPARTAMENTAIS.md) detalha as 39 seções de Pessoal, Contábil e Fiscal, os indicadores e os relatórios.
 
 ## Mapa das telas
 
@@ -10,9 +10,10 @@ Os caminhos entre crases são relativos ao endereço do frontend. Cada página e
 
 | Rota | O que o usuário pode fazer pela tela | Lacuna ou teste de aceite restante |
 |---|---|---|
-| `/` | Entrar, sair, pesquisar serviços, consultar o catálogo e acessar os três departamentos principais. Os atalhos abrem a carteira, as tarefas, o portal do parceiro e os padrões de cálculo. | Conferir visibilidade dos atalhos conforme perfil e plano. |
+| `/` | Entrar, sair, pesquisar serviços, consultar o catálogo e acessar os três departamentos principais. Os atalhos abrem a carteira, as tarefas, o portal do cliente e os padrões de cálculo. | Conferir visibilidade dos atalhos conforme perfil e plano. |
 | `/admin/foundation` | Gerir parceiros, usuários e permissões, registrar oportunidades, propostas, contratos, implantação, carteira, perfis departamentais e configuração visual. Alterar contas e estabelecimentos a partir da lista e cancelar a edição local. | Há operações com IDs técnicos e campos JSON digitados à mão. Falta um fluxo web de aceite do convite. Testar a entrega do convite, a conversão de uma oportunidade até a ativação do contrato e a revisão da implantação. |
-| `/portal` | Escolher escritório e CNPJ, registrar solicitação com anexos, consultar protocolos e notificações, ver os identificadores e baixar os documentos de entregas autorizadas e confirmar recebimento. | Testar o download com usuário autorizado e com acesso revogado. Verificar o destino dos anexos quando o cadastro da solicitação falha depois do envio. |
+| `/servicos` | Explorar os departamentos, solicitar uma proposta, obter protocolo e entrar na área do cliente. O administrador global acompanha o pedido no CRM. | Rever privacidade, retenção e controles de tráfego antes de publicação externa. |
+| `/portal` | Entrar pelo Keycloak, escolher escritório, CNPJ e serviço disponível, registrar solicitação com anexos, consultar protocolos e marcar notificações como lidas, ver os identificadores e baixar os documentos de entregas autorizadas e confirmar recebimento. | Testar o download com usuário autorizado e com acesso revogado. Verificar o destino dos anexos quando o cadastro da solicitação falha depois do envio. |
 | `/operations` | Consultar fila e detalhes da tarefa, mudar estado, editar checklist, comentar, enviar arquivos, consultar identificadores do GED, baixar documentos ativos e publicar entrega de tarefa aprovada. | A interface ainda não oferece todas as rotinas da API de atribuições, dependências e aprovações. Testar envio, revisão e entrega com usuários diferentes. |
 | `/departments` | Abrir os painéis Fiscal, Contábil e Pessoal, os formulários do Societário, as integrações oficiais ou o portal. | É uma página de navegação. Indicadores de pendências, prazos e fechamentos por competência ainda não aparecem aqui. |
 | `/departments/operations` | Consultar [painéis por empresa e competência](GUIA_CALCULOS.md#como-usar-os-painéis), conferir prévias automáticas por lote, lançamentos por conta e valores de cada folha. Executar as 78 operações listadas por área abaixo. Consultar resultados e iniciar as próximas etapas. | Parte das operações exige copiar UUIDs e revisar dados de exemplo. Faltam seleção guiada dos registros relacionados e testes completos de cada fluxo com dados aprovados. |

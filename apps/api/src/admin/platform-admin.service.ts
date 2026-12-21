@@ -1,3 +1,4 @@
+import { isUUID } from 'class-validator';
 import { requiredRow } from '../database/required-row.js';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { TenantDatabaseService } from '../database/tenant-database.service.js';
@@ -18,6 +19,23 @@ export class PlatformAdminService {
       if (isPgPermission(error)) throw new ForbiddenException('A operação não está autorizada para este perfil.');
       throw error;
     }
+  }
+
+  listInquiries(userId:string){
+    return this.withAdmin(userId,async()=> (await this.db.query(`SELECT id,office_name AS "officeName",email,
+      company_count AS "companyCount",departments,created_at AS "createdAt",status
+      FROM core.service_inquiries ORDER BY created_at DESC,id`)).rows);
+  }
+
+  updateInquiry(userId:string,id:string,body:unknown){
+    if(!isUUID(id)||!body||typeof body!=='object'||!('status' in body)||typeof body.status!=='string'||!['new','contacted','closed'].includes(body.status))
+      throw new BadRequestException('Pedido ou situação inválida.');
+    return this.withAdmin(userId,async()=>{
+      const result=await this.db.query(`UPDATE core.service_inquiries SET status=$2,updated_by=core.current_user_id(),updated_at=now()
+        WHERE id=$1 RETURNING id,status`,[id,body.status]);
+      if(!result.rowCount)throw new NotFoundException('Pedido indisponível.');
+      return result.rows[0];
+    });
   }
 
   listTenants(userId: string) {

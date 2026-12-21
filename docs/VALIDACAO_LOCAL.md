@@ -1,10 +1,12 @@
 # ORBE | Evidências locais
 
-> Registro da revisão anterior. Consulte o [guia atualizado](GUIA_CALCULOS.md) para a migração 020, os cálculos e os limites de homologação.
+> Registro da revisão anterior. Consulte o [guia atualizado](GUIA_CALCULOS.md) para a migração 021, os cálculos e os limites de homologação.
 
 ## Atualização da execução
 
-A [conferência atual](GUIA_CALCULOS.md#resultados-da-execução-local) registra 20 migrações, 155 testes da suíte principal, 1.106 consultas estáticas e 78 opções de processo. Inclui os valores de conferência de férias, 13º, rescisão e pró-labore.
+A [conferência atual](GUIA_CALCULOS.md#resultados-da-execução-local) registra 21 migrações, 155 testes da suíte principal, 1.110 consultas estáticas e 78 opções de processo. Inclui os valores de conferência de férias, 13º, rescisão e pró-labore.
+
+O [mapa de navegação](MENUS_E_PORTAL.md) cobre as 13 rotas, a separação dos setores, o login do cliente e a página de serviços. A verificação de restauração local confirmou 21 migrações e a tabela de reinos do Keycloak.
 
 ## Execução anterior
 

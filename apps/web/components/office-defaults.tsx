@@ -41,7 +41,7 @@ export function withDefaults(key:ActionKey,office?:Office) {
   return body;
 }
 
-export function OfficeDefaults({tenant,busy,onSelect,selectedId,onSaving}:{selectedId?:string;onSaving?:(busy:boolean)=>void;tenant:string;busy:boolean;onSelect:(o?:Office)=>void}){
+export function OfficeDefaults({tenant,busy,onSelect,selectedId,onSaving,department}:{department?:'payroll'|'accounting'|'fiscal';selectedId?:string;onSaving?:(busy:boolean)=>void;tenant:string;busy:boolean;onSelect:(o?:Office)=>void}){
   const auth=useAuth();
   const params=useSearchParams();
   const [panelOpen,setPanelOpen]=useState(!!selectedId||params.get('defaults')==='open');
@@ -65,7 +65,7 @@ export function OfficeDefaults({tenant,busy,onSelect,selectedId,onSaving}:{selec
       setData(response);
       const saved=response.offices.find(o=>o.id===(selectedId??localStorage.getItem(storageKey)));
       if(saved)choose(saved);
-    }).catch(()=>{if(active)setMessage('Configuração indisponível. Confira a conexão e as permissões de folha e regras.');});
+    }).catch(()=>{if(active)setMessage('Configuração indisponível. Confira a conexão e as permissões para editar os padrões da empresa.');});
     return ()=>{active=false;};
   },[tenant,selectedId]);
   async function save(){
@@ -73,7 +73,9 @@ export function OfficeDefaults({tenant,busy,onSelect,selectedId,onSaving}:{selec
     setSaving(true);onSaving?.(true);setMessage('');
     try{
       const preferences=Object.fromEntries(Object.entries(draft).filter(([k,v])=>k!=='proLaboreCents' && v.trim()));
-      if(amount.trim()){
+      if(department&&department!=='payroll'){
+        if(draft.proLaboreCents)preferences.proLaboreCents=draft.proLaboreCents;
+      }else if(amount.trim()){
         if(!/^\d+([,.]\d{1,2})?$/.test(amount.trim()))throw new Error('Use reais sem separador de milhares, como 2500,00.');
         const [whole,part='']=amount.trim().split(/[,.]/);
         preferences.proLaboreCents=String(BigInt(whole!)*100n+BigInt(part.padEnd(2,'0')));
@@ -98,6 +100,7 @@ export function OfficeDefaults({tenant,busy,onSelect,selectedId,onSaving}:{selec
       <option value="">Sem padrão</option>{data?.offices.map(o=><option key={o.id} value={o.id}>{o.name} · {o.cnpj}</option>)}</select></label>}
     {data&&!data.offices.length&&<p>Cadastre um estabelecimento ativo em Administração → Carteira antes de salvar padrões.</p>}
     {active&&<>
+      {(!department||department==='payroll')&&<>
       <h3>Folha e pró-labore</h3>
       <div className="engine-department-grid">
         <label className="engine-label">Empregador<select value={draft.employerId??''} onChange={e=>{setDraft({...draft,employerId:e.target.value,partnerId:''});setAmount('');}}>
@@ -109,24 +112,31 @@ export function OfficeDefaults({tenant,busy,onSelect,selectedId,onSaving}:{selec
         {field('payrollPack','Código do pacote de folha')}{field('categoryCode','Categoria laboral')}{field('terminationCode','Perfil de rescisão')}
       </div>
       <p>Cadastre o sócio com a categoria PRO_LABORE. As alíquotas e incidências vêm do pacote aprovado.</p>
-      <h3>Fiscal e contábil</h3>
+      </>}
+      {(!department||department==='fiscal')&&<>
+      <h3>Apuração fiscal</h3>
       <div className="engine-department-grid">
         {field('fiscalPack','Código do pacote fiscal')}{field('regimeCode','Regime tributário')}{field('ruleCode','Regra fiscal')}
         <label className="engine-label">Jurisdição<select value={draft.jurisdictionType??''} onChange={e=>setDraft({...draft,jurisdictionType:e.target.value})}>
           <option value="">Escolher</option><option value="FEDERAL">Federal</option><option value="STATE">Estadual</option><option value="MUNICIPAL">Municipal</option></select></label>
-        {field('jurisdictionCode','Código da jurisdição')}{field('debitAccount','Conta de débito')}{field('creditAccount','Conta de crédito')}
+        {field('jurisdictionCode','Código da jurisdição')}{field('taxCode','Tributo para lote validado')}
+      </div></>}
+      {(!department||department==='accounting')&&<>
+      <h3>Contas para lançamentos</h3>
+      <div className="engine-department-grid">
+        {field('debitAccount','Conta de débito')}{field('creditAccount','Conta de crédito')}
       </div>
       <details>
         <summary style={{cursor:'pointer'}}>Contabilização de tributos, créditos e folha</summary>
         <p>Preencha os códigos do plano de contas. Revise os lançamentos antes de aprovar.</p>
         <div className="engine-department-grid">
-          {field('taxCode','Tributo para lote validado')}{field('debitAccountCode','Imposto devido · débito')}{field('creditAccountCode','Imposto devido · crédito')}
+          {field('debitAccountCode','Imposto devido · débito')}{field('creditAccountCode','Imposto devido · crédito')}
           {field('creditDebitAccountCode','Saldo a recuperar · débito')}{field('creditCreditAccountCode','Saldo a recuperar · crédito')}
           {field('advanceAccount','Adiantamentos a empregados')}{field('salaryExpenseAccount','Despesa de remuneração')}
           {field('employerChargeExpenseAccount','Despesa de encargos patronais')}{field('netPayableAccount','Líquido a pagar')}
           {field('deductionsPayableAccount','Descontos e retenções')}{field('employerChargesPayableAccount','Encargos a recolher')}
         </div>
-      </details>
+      </details></>}
       <div className="engine-actions"><button type="button" onClick={()=>void save()}>Salvar como padrão</button>
       <button type="button" className="secondary" onClick={()=>choose(active)}>Desfazer alterações</button></div>
     </>}

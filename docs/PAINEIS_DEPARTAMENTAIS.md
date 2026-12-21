@@ -1,5 +1,7 @@
 # Projeto das telas departamentais do ORBE
 
+Consulte também o [mapa de menus, integrações e acesso ao portal](MENUS_E_PORTAL.md).
+
 ## Como navegar
 
 Na página inicial, escolha [Pessoal](http://localhost:3000/departments/operations?module=payroll), [Contábil](http://localhost:3000/departments/operations?module=accounting) ou [Fiscal](http://localhost:3000/departments/operations?module=fiscal). O topo reúne empresa, competência e troca de módulo. Em telas pequenas, use a lista **Rotinas** ou deslize a faixa de atalhos.

@@ -222,10 +222,16 @@ function ChooseDepartment(){
     return <Dashboard key={department} department={department} render={scope=><Operations key={scope.key} scope={scope}/>}/>;
   return <Operations key={query.toString()} view={query.get('view')}/>;
 }
+const processGroups:Record<string,string>={'':'Todos',DP:'Pessoal',Fiscal:'Fiscal','Contábil':'Contábil','Societário':'Societário',Regras:'Regras'};
+const groupOf=(key:ActionKey)=>actions[key].label.split(' · ')[0]!;
+const processKeys=Object.keys(actions) as ActionKey[];
 function Operations({scope,view=null}:{scope?:Scope;view?:string|null}){
   const auth=useAuth();const [members,setMembers]=useState<Membership[]>([]);const [tenant,setTenant]=useState(scope?.tenant??'');const [actionKey,setActionKey]=useState<ActionKey>(() => scope?.key??initialSelection(Object.keys(actions) as ActionKey[], 'fiscalBatch',view));const [targetId,setTargetId]=useState(scope?.intent.target??(scope&&['payrollEmployee','payrollEmployees'].includes(scope.key)?scope.office.preferences.employerId??'':''));const [formData,setFormData]=useState<JsonValue>(() => scopedForm(actionKey,scope?.office,scope));const [result,setResult]=useState<unknown>(null);const [error,setError]=useState('');const [busy,setBusy]=useState(false);
   const [office,setOffice]=useState<Office|undefined>(scope?.office);
   const action=actions[actionKey];
+  const [group,setGroup]=useState(view&&processKeys.includes(view as ActionKey)?groupOf(actionKey):'');
+  const filtered=group?processKeys.filter(k=>groupOf(k)===group):processKeys;
+  const preferenceScope=group==='DP'?'payroll':group==='Contábil'?'accounting':group==='Fiscal'?'fiscal':undefined;
   const current=formData && typeof formData==='object' && !Array.isArray(formData)?payrollFields(actionKey,formData):{};
   function editForm(next:JsonValue){
     setResult(null);
@@ -295,7 +301,7 @@ function Operations({scope,view=null}:{scope?:Scope;view?:string|null}){
 
   const editor=<ScopeContext.Provider value={scope?{scope,employer:String(current.employerId??'')}:null}><section className="engine-card"><h2>{title}</h2>
       {scope?.demo?<p>Modelo para consulta. A demonstração permite explorar os campos sem enviar dados.</p>:scope&&<p>{scope.line&&actionKey==='fiscalFromBatch'?'Lote e tributo preenchidos pela prévia. Confira os dados antes de registrar a apuração.':'Empresa e competência definidas no painel. Confira os valores de exemplo antes de confirmar.'}</p>}
-      {scope&&action.method==='GET'&&!['fiscalDocuments','fiscalBatches','fiscalObligations'].includes(actionKey)&&<p>Esta consulta pode incluir outras competências ou empresas do escritório.</p>}{!scope&&<label className="engine-label">Processo<select value={actionKey} disabled={busy} onChange={e=>resetForm(e.target.value as ActionKey)}>{Object.entries(actions).map(([key,value])=><option key={key} value={key}>{value.label}</option>)}</select></label>}
+      {scope&&action.method==='GET'&&!['fiscalDocuments','fiscalBatches','fiscalObligations'].includes(actionKey)&&<p>Esta consulta pode incluir outras competências ou empresas do escritório.</p>}{!scope&&<label className="engine-label">Processo<select value={actionKey} disabled={busy} onChange={e=>resetForm(e.target.value as ActionKey)}>{filtered.map(key=><option key={key} value={key}>{actions[key].label}</option>)}</select></label>}
       <fieldset key={formRevision} disabled={busy} className="engine-fields">
       {action.target&&records?.length?<ChooseRecord label={actionKey==='payrollEmployee'?'Empregador':'Registro'} value={targetId} options={records} change={setTargetId}/>:action.target&&<label className="engine-label">Identificador do registro<input value={targetId} onChange={e=>setTargetId(e.target.value)} placeholder="Informe o UUID do registro"/></label>}
       {actionKey==='corporateReview'&&<label className="engine-label">Documento no GED<input value={documentId} onChange={e=>setDocumentId(e.target.value)} placeholder="UUID do documento vinculado ao processo"/></label>}
@@ -317,9 +323,18 @@ function Operations({scope,view=null}:{scope?:Scope;view?:string|null}){
   if(scope)return editor;
   return <main className="engine-shell"><header className="engine-header"><div><div className="engine-eyebrow">ORBE / DEPARTAMENTOS</div><h1>Operações departamentais</h1><p>Formulários operacionais, aprovações e históricos. Confira identificadores, valores e competências antes de enviar. Os dados pré-preenchidos são exemplos.</p></div><button onClick={()=>void auth.logout()}>Sair</button></header>
     <section className="engine-toolbar"><label>Escritório parceiro<select value={tenant} disabled={busy} onChange={e=>{setTenant(e.target.value);setOffice(undefined);resetForm(actionKey,null);}}>{members.map(m=><option key={m.tenantId} value={m.tenantId}>{m.legalName}</option>)}</select></label><span>{members.length} escritório(s) disponíveis</span></section>
-    {tenant&&<OfficeDefaults key={tenant} tenant={tenant} busy={busy} onSelect={o=>{setOffice(o);resetForm(actionKey,o??null);}}/>}
+    <nav className="foundation-tabs" aria-label="Filtrar processos">
+      {Object.entries(processGroups).map(([id,label])=><button key={id} type="button" aria-pressed={id===group} disabled={busy} className={id===group?'selected':''}
+        onClick={()=>{
+          if(group===id)return;
+          setGroup(id);
+          if(id&&id!==groupOf(actionKey))resetForm(processKeys.find(k=>groupOf(k)===id)!);
+        }}>{label}</button>)}
+    </nav>
+    {tenant&&group!=='Societário'&&group!=='Regras'&&<OfficeDefaults department={preferenceScope} key={tenant} tenant={tenant} busy={busy} onSelect={o=>{setOffice(o);resetForm(actionKey,o??null);}}/>}
     {editor}
-    <section className="engine-card"><h2>Controles de produção</h2><ul><li>Fechamentos bloqueiam novas operações na competência encerrada.</li><li>Estornos criam novos lançamentos; não alteram lançamentos postados.</li><li>Depreciações exigem aprovação independente e lançamento contábil postado antes do fechamento.</li><li>Apontamentos de jornada precisam ser aprovados antes de integrar a folha.</li><li>Protocolos societários são registrados; transmissões a órgãos públicos dependem de conectores homologados.</li><li>Convenções coletivas exigem documento-fonte, aprovação independente e vigência válida.</li><li>Documentos fiscais devem estar armazenados no GED e passar pelo antivírus; o lote recebe metadados normalizados.</li></ul></section>
+    {group==='Societário'&&<section className="engine-card"><h2>Documentos e protocolos</h2><p>Use o GED para anexar os documentos. O registro de protocolo é feito após o envio ao órgão responsável.</p><Link className="engine-link" href="/operations">Abrir produção e GED →</Link></section>}
+    {group===''&&<section className="engine-card"><h2>Controles de produção</h2><ul><li>Fechamentos bloqueiam novas operações na competência encerrada.</li><li>Estornos criam novos lançamentos; não alteram lançamentos postados.</li><li>Depreciações exigem aprovação independente e lançamento contábil postado antes do fechamento.</li><li>Apontamentos de jornada precisam ser aprovados antes de integrar a folha.</li><li>Protocolos societários são registrados; transmissões a órgãos públicos dependem de conectores homologados.</li><li>Convenções coletivas exigem documento-fonte, aprovação independente e vigência válida.</li><li>Documentos fiscais devem estar armazenados no GED e passar pelo antivírus; o lote recebe metadados normalizados.</li></ul></section>}
     <footer>ORBE ERP · P3 · Operações sujeitas a revisão, aprovação e homologação.</footer>
   </main>;
 }

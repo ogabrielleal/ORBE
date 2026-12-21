@@ -9,6 +9,7 @@ import { ProductionService } from './production.service.js';
 export class PortalController {
   constructor(private readonly service: ProductionService) {}
   @Get('processes') @RequirePermissions('portal.intake.read') processes(){ return this.service.listProcesses(); }
+  @Get('intake-options') @RequirePermissions('portal.intake.read','portfolio.read') options(){ return this.service.intakeOptions(); }
   @Get('intake') @RequirePermissions('portal.intake.read') list(@Query('limit') limit?:string){ return this.service.listIntakes(Number(limit??50)); }
   @Post('intake') @RequirePermissions('portal.intake.write') create(@Req() req:AuthenticatedRequest,@Headers('idempotency-key') key:string,@Body() body:any){
     return this.service.createIntake(req.user!.id,{...body,idempotencyKey:key});
