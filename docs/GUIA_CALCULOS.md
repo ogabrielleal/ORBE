@@ -4,6 +4,8 @@
 
 ## Como usar os painéis
 
+Consulte o [mapa das rotinas, indicadores e relatórios](PAINEIS_DEPARTAMENTAIS.md).
+
 1. Abra a [Carteira](http://localhost:3000/admin/foundation?view=Carteira). Se for o primeiro cadastro, use **Nova conta** e **Cadastrar conta de cliente**. Em **Novo estabelecimento**, escolha a conta, informe o CNPJ e os dados da empresa e confirme o cadastro.
 2. Para corrigir um registro, clique em **Alterar** na linha da conta ou do estabelecimento. **Salvar alterações** envia a atualização. **Cancelar edição** descarta apenas o rascunho. Não reverte uma operação já enviada.
 3. Abra [Fiscal](http://localhost:3000/departments/operations?module=fiscal), [Contábil](http://localhost:3000/departments/operations?module=accounting) ou [Pessoal](http://localhost:3000/departments/operations?module=payroll). Escolha empresa e competência no topo. O navegador lembra a seleção por escritório. Sem estabelecimentos ativos, aparece uma demonstração local com valores fictícios.
@@ -73,9 +75,9 @@ Em **Configurações de cálculo → Contabilização de tributos, créditos e f
 
 ## Resultados da execução local
 
-A compilação e a suíte P0–P3 passaram. A última execução de `pnpm test` incluiu 135 testes da API e 20 de web e scripts, com zero falhas. Os 15 testes de formatos oficiais também fazem parte da suíte da API. A verificação de SQL preparou 1.094 consultas estáticas sem erros e executou 14 rotinas de conferência. A cópia cifrada foi restaurada em bancos temporários com 20 migrações e a tabela de reinos do Keycloak.
+A compilação e a suíte P0–P3 passaram. A última execução de `pnpm test` incluiu 135 testes da API e 20 de web e scripts, com zero falhas. Os 15 testes de formatos oficiais também fazem parte da suíte da API. A verificação de SQL preparou 1.106 consultas estáticas sem erros e executou 14 rotinas de conferência. A cópia cifrada foi restaurada em bancos temporários com 20 migrações e a tabela de reinos do Keycloak.
 
-O navegador completou login e logout, abriu 12 rotas e selecionou 78 processos. Foram registradas 187 requisições sem falha. O teste verificou a abertura dos painéis, a troca de mês e os atalhos do catálogo. Com respostas simuladas, verificou cadastro, cancelamento de edição, alteração de conta, troca de empresa, abertura da apuração por lote e reaplicação de padrões. A integração em PostgreSQL verificou gravação, releitura, conflito de versão e cálculo, com reversão dos dados de teste. Não foram enviadas obrigações nem realizados pagamentos.
+O navegador completou login e logout, abriu 12 rotas e selecionou 78 processos. Foram registradas 242 requisições sem falha. O teste verificou a abertura dos painéis, a troca de mês e os atalhos do catálogo. Com respostas simuladas, verificou cadastro, cancelamento de edição, alteração de conta, troca de empresa, abertura da apuração por lote e reaplicação de padrões. A integração em PostgreSQL verificou gravação, releitura, conflito de versão e cálculo, com reversão dos dados de teste. Não foram enviadas obrigações nem realizados pagamentos.
 
 ### Memórias de cálculo para reprodução
 

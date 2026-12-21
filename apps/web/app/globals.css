@@ -99,3 +99,5 @@ form button.cancel-draft{border:1px solid #aabfcf;background:#fff;color:#193b57;
  .engine-card>.engine-actions:has([data-action]) button{padding:8px}
 }
 @media(max-height:500px){.engine-card>.engine-actions:has([data-action]),.foundation-form>.work-actions{position:static}}
+
+@media print{.workspace-nav{display:none}}

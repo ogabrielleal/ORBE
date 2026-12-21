@@ -48,6 +48,16 @@ async function exercise() {
   const account = await one("INSERT INTO crm.client_accounts(tenant_id,legal_name) VALUES($1,'Teste temporário') RETURNING id",[tenant]);
   const {id:establishmentId} = await one("INSERT INTO core.establishments(tenant_id,client_account_id,cnpj,legal_name) VALUES($1,$2,'11222333000181','Teste temporário') RETURNING id",[tenant,account.id]);
   const period = {establishmentId,competence};
+  const inputs={competence,first:'100000',second:'2000'};
+  assert.equal(dashboard.simulateFiscal({...inputs,rate:1000}).amounts['Saldo líquido'],'8000');
+  assert.equal(dashboard.simulateAccounting({...inputs,kind:'INCOME_STATEMENT'}).amounts.Resultado,'98000');
+  assert.throws(()=>dashboard.simulateAccounting({...inputs,kind:'accountingJournal'}),{status:400});
+  assert.equal(dashboard.simulateAccounting({...inputs,second:inputs.first,kind:'accountingJournal'}).amounts['Diferença'],'0');
+  for(const kind of ['MONTHLY','VACATION','THIRTEENTH','ADVANCE','PRO_LABORE','TERMINATION']){
+    const demo=dashboard.simulate({kind,competence,days:15,avos:12,paid:'0',amount:'300000'});
+    assert.equal(BigInt(demo.totalEarningsCents)-BigInt(demo.totalDeductionsCents),BigInt(demo.netCents));
+    if(kind==='ADVANCE')assert.equal(demo.netCents,'150000');
+  }
   async function rules(departmentCode,config) {
     const code = departmentCode + '-TEST-' + key;
     const pack = await engine.createRulePack(user,{code,name:'Simulação sem validade legal',departmentCode});
@@ -95,6 +105,7 @@ async function exercise() {
   const auto=await linkedCalc();
   const persisted=(await dashboard.fiscal(period)).fiscal.taxes;
   assert.equal(persisted.length,1);
+  assert.equal((await dashboard.fiscal(period)).portfolio.find(r=>r.id===establishmentId).payable,'4500');
   assert.equal(persisted[0].status,'requires_review');
   assert.equal(persisted[0].tax,preview.taxes[0].tax);
   assert.equal(auto.result.netTaxCents,'4500');
@@ -161,6 +172,7 @@ async function exercise() {
         {code:'DECIMO',description:'Proporcional',method:'THIRTEENTH_PRORATA',group:'THIRTEENTH',incidences:taxable,nature:'EARNING',annualDivisor:12}
       ]}]}});
   const {id:employerId}=await engine.createPayrollEmployer({establishmentId,payrollCode:key});
+  for(const method of ['assets','agreements','leaves','time'])assert.deepEqual(await dashboard[method](period),[]);
   const {id:employeeId}=await engine.createPayrollEmployee(employerId,{fullName:'Pessoa de teste',employeeCode:key,
     cpf:'52998224725',admissionDate:'2024-12-01',monthlySalaryCents:'100000',categoryCode:'TEST'});
   const cctDoc = await one(`INSERT INTO docs.documents(tenant_id,storage_key,file_name,media_type,byte_size,sha256,department_code,scan_status)
@@ -202,7 +214,10 @@ async function exercise() {
   const partner={employerId,competence,runType:'PRO_LABORE',rulePackCode:payrollPack,employees:[{employeeId:owner.id,grossCents:stored.proLaboreCents}]};
   const ownerPay=await engine.calculateSpecialPayroll(user,partner);
   assert.equal(ownerPay.result.totalNetCents,'160200');
-  assert.ok((await dashboard.payroll(period)).runs.some(r=>r.net==='160200' && r.type==='PRO_LABORE'));
+  const payrollPanel=await dashboard.payroll(period);
+  assert.ok(payrollPanel.runs.some(r=>r.net==='160200' && r.type==='PRO_LABORE' && r.items[0].inss==='22000' && r.items[0].irrf==='17800'));
+  assert.equal(payrollPanel.staff.find(e=>e.id===employeeId).code,key);
+  assert.ok(payrollPanel.portfolio.some(r=>r.id===establishmentId && r.runs>0));
   await assert.rejects(engine.calculateSpecialPayroll(user,partner),{status:409});
   console.log('Pró-labore OK: padrões por empresa, atualização, conflito e duplicação');
   for(const [runType,params,expected] of [

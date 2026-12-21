@@ -1,0 +1,148 @@
+import {useState} from 'react';
+import {labelOf,type Intent,type Department} from './routines';
+import s from './dashboard.module.css';
+
+type Cents=string|null;
+export type Staff={id:string;employerId:string;code:string;employer:string;category:string;admission:string;termination:string|null;salary:string;status:string};
+export type Slip={employeeId:string;code:string;gross:string;net:string;deductions:string;inss:Cents;irrf:Cents;fgts:Cents;advance?:Cents;installment?:string};
+export type Run={id:string;type:string;employer:string;net:string;gross:string;deductions:string;charges:Cents;items:Slip[];status:string};
+export type Tax={id?:string;code:string|null;status:string;tax:string;credits:string;batch:string|null;base:Cents};
+type Entry={id:string;number:string;date:string;description:string;source:string;debit:string;credit:string;status:string};
+export type Accounting={posted:number;pending:number;closed:boolean;accounts:{code:string;name:string;debit:string;credit:string}[];entries:Entry[]};
+export type Company={id:string;name:string;cnpj:string};
+type Summary={id:string;net?:Cents;staff?:number;runs?:number;posted?:number;pending?:number;debit?:Cents;credit?:Cents;payable?:Cents;credits?:Cents;documents?:number;gross?:Cents};
+type Allowance={code:string;minimumServiceMonths?:number;repeatEveryMonths?:number;adjustmentBps?:number;rateBps?:number};
+export type Records={
+  companies:Company[];company:Company|null;competence:string;portfolio?:Summary[];
+  staff?:Staff[];employers?:{id:string;code:string;status:string}[];runs?:Run[];
+  leaves?:{id:string;code:string;employer:string;type:string;start:string;finish:string;days:number;status:string}[];
+  time?:{id:string;code:string;employer:string;date:string;rubric:string;quantity:string;status:string}[];
+  agreements?:{id:string;employer:string;code:string;category:string;union:string;start:string;finish:string;status:string;progressions?:Allowance[];extras?:Allowance[]}[];
+  accounting?:Accounting;chart?:{accountCode:string;accountName:string;accountType:string;normalSide:string;active:boolean}[];
+  assets?:{id:string;code:string;description:string;date:string;cost:string;depreciation:Cents;status:string;runStatus?:string;runId?:string}[];
+  ledger?:{number:string;code:string;date:string;debit:string;credit:string;description:string}[];
+  documents?:{id:string;type:string;key:string;batch:string;date:string;gross:string;status:string}[];
+  lots?:{id:string;count:number;status:string}[];
+  obligations?:{id:string;obligationCode:string;dueDate:string;status:string;jurisdictionType:string}[];
+  rules?:{id:string;code:string;name:string;activeVersion:number;activeVersionId:string;versionStatus:string;status:string}[];
+  unavailable?:string[];
+};
+const captions:Record<string,string>={preview:'Prévia',draft:'Rascunho',approved:'Aprovado',closed:'Fechado',active:'Ativo',inactive:'Inativo',pending:'Pendente',posted:'Postado',requires_review:'Em revisão',under_review:'Em revisão',in_review:'Em revisão',requested:'Solicitado',cancelled:'Cancelado',validated:'Validado',rejected:'Rejeitado',transmitted:'Transmitido',terminated:'Desligado',in_progress:'Em andamento',prepared:'Preparado',reviewed:'Revisado',received:'Recebido',MONTHLY:'Mensal',ADVANCE:'1ª parcela',FINAL:'Quitação',VACATION:'Férias',THIRTEENTH:'13º salário',PRO_LABORE:'Pró-labore',TERMINATION:'Rescisão',COMPLEMENTARY:'Complementar',DEBIT:'Devedora',CREDIT:'Credora',ASSET:'Ativo',LIABILITY:'Passivo',EQUITY:'Patrimônio líquido',REVENUE:'Receita',EXPENSE:'Despesa',FEDERAL:'Federal',STATE:'Estadual',MUNICIPAL:'Municipal',MANUAL:'Manual',PAYROLL_RUN:'Folha',FISCAL_ASSESSMENT:'Fiscal',DEPRECIATION_RUN:'Depreciação'};
+export const title=(value?:string)=>value?captions[value]??value.replaceAll('_',' '):'—';
+export const date=(value?:string|null)=>value?value.slice(0,10).split('-').reverse().join('/'):'—';
+export function brl(cents:string|bigint|null|undefined){
+  if(cents==null)return '—';
+  const n=BigInt(cents),v=n<0n?-n:n;
+  return (n<0n?'− ':'')+'R$ '+(v/100n).toLocaleString('pt-BR')+','+String(v%100n).padStart(2,'0');
+}
+export function sum<T>(rows:T[],get:(row:T)=>Cents|undefined){
+  return rows.reduce((n,r)=>n+BigInt(get(r)??0),0n);
+}
+export function payrollTax(items:Slip[],key:'inss'|'irrf'|'fgts'){
+  return !items.length||items.some(item=>item[key]==null)?null:sum(items,item=>item[key]);
+}
+export function runName(r:Run){
+  const parts=[...new Set(r.items.map(i=>i.installment).filter(Boolean))];
+  return title(r.type)+(parts.length?' · '+parts.map(title).join(' / '):'');
+}
+type Cell=string|number;
+type Row={cells:Cell[];open?:Intent;companyId?:string};
+export type Report={id:string;label:string;sections:string[];columns:string[];rows:Row[];note?:string};
+const entryRow=(e:Entry):Row=>({cells:[date(e.date),e.number,e.description,title(e.source),brl(e.debit),brl(e.credit),title(e.status)],
+  open:e.status==='approved'?{key:'accountingPost',target:e.id}:e.status==='posted'?{key:'accountingReverse',target:e.id}:{key:'accountingApprove',target:e.id}});
+export function reports(dept:Department,data:Records,taxes:Tax[]):Report[]{
+  const out:Report[]=[];
+  function add(id:string,label:string,sections:string,columns:string,rows:Row[],note?:string){
+    out.push({id,label,sections:sections.split(' '),columns:columns.split('|'),rows,note});
+  }
+  if(dept==='payroll'){
+    const staff=data.staff??[],runs=data.runs??[];
+    const staffRow=(e:Staff):Row=>({cells:[e.employer,e.code,title(e.category),date(e.admission),date(e.termination),brl(e.salary)],open:{key:'payrollEvents',target:e.id,label:'Ver eventos'}});
+    const employeeCols='Empregador|Matrícula|Categoria|Admissão|Desligamento|Salário cadastrado';
+    add('staff','Funcionários','staff',employeeCols,staff.filter(e=>e.category!=='PRO_LABORE').map(staffRow),'Vínculos que passaram pelo mês. O salário exibido é o do cadastro atual.');
+    add('hires','Admissões','staff',employeeCols,staff.filter(e=>e.category!=='PRO_LABORE'&&e.admission.startsWith(data.competence)).map(staffRow));
+    add('departures','Desligamentos','exit',employeeCols,staff.filter(e=>e.termination?.startsWith(data.competence)).map(staffRow));
+    add('owners','Sócios','partners',employeeCols,staff.filter(e=>e.category==='PRO_LABORE').map(staffRow));
+    add('employers','Empregadores','staff','Código|Situação',(data.employers??[]).map(e=>({cells:[e.code,title(e.status)],open:{key:'payrollEmployee',target:e.id,label:'Admitir'}})));
+    const runRow=(r:Run):Row=>({cells:[runName(r),r.employer,r.items.length,brl(r.gross),brl(r.deductions),brl(r.net),brl(r.charges),title(r.status)],open:{key:'payrollDetails',label:'Detalhar',target:r.id}});
+    const cols='Folha|Empregador|Pessoas|Proventos|Descontos|Líquido|Encargos|Situação';
+    add('runs','Folhas processadas','close overview',cols,runs.map(runRow));
+    for(const [id,label,kind] of [['monthly','Folha mensal','MONTHLY'],['comp','Complementar','COMPLEMENTARY'],['vacations','Férias','VACATION'],['thirteenth','13º salário','THIRTEENTH'],['exit','Rescisões','TERMINATION'],['partners','Pró-labore','PRO_LABORE']] as const)
+      add(id,label,id==='comp'?'monthly':id,cols,runs.filter(r=>r.type===kind).map(runRow));
+    add('slips','Por funcionário','monthly taxes','Matrícula|Folha|Empregador|Proventos|Descontos|INSS|IRRF|FGTS|Líquido|Situação',runs.flatMap(r=>r.items.map(i=>({cells:[i.code,runName(r),r.employer,brl(i.gross),brl(i.deductions),brl(i.inss),brl(i.irrf),brl(i.fgts),brl(i.net),title(r.status)]}))));
+    add('taxes','Impostos da folha','taxes','Folha|Empregador|INSS retido|IRRF|FGTS|Encargos totais|Situação',runs.map(r=>({cells:[runName(r),r.employer,brl(payrollTax(r.items,'inss')),brl(payrollTax(r.items,'irrf')),brl(payrollTax(r.items,'fgts')),brl(r.charges),title(r.status)]})),'O FGTS compõe os encargos. Valores em revisão aparecem identificados.');
+    add('advances','Adiantamentos descontados','advance','Empregador|Matrícula|Valor descontado|Situação',runs.filter(r=>r.type==='MONTHLY').flatMap(r=>r.items.filter(i=>BigInt(i.advance??0)>0n).map(i=>({cells:[r.employer,i.code,brl(i.advance),title(r.status)]}))));
+    add('leaves','Afastamentos','vacations','Empregador|Matrícula|Tipo|Início|Fim|Dias|Situação',(data.leaves??[]).map(l=>({cells:[l.employer,l.code,title(l.type),date(l.start),date(l.finish),l.days,title(l.status)],open:['requested','pending','requires_review'].includes(l.status)?{key:'payrollLeaveReview',target:l.id}:undefined})));
+    add('time','Apontamentos','time','Empregador|Matrícula|Data|Rubrica|Quantidade|Situação',(data.time??[]).map(t=>({cells:[t.employer,t.code,date(t.date),t.rubric,(Number(t.quantity)/1000).toLocaleString('pt-BR'),title(t.status)],open:!['approved','rejected'].includes(t.status)?{key:'payrollTimeReview',target:t.id}:undefined})));
+    add('agreements','Convenções do período','unions','Sindicato|Acordo|Empregador|Categoria|Início|Fim|Situação',(data.agreements??[]).map(a=>({cells:[a.union,a.code,a.employer,a.category,date(a.start),date(a.finish),title(a.status)],open:a.status==='approved'?{key:'collectiveAgreementActivate',target:a.id}:a.status==='draft'?{key:'collectiveAgreementApprove',target:a.id}:undefined})));
+    add('extras','Adicionais e progressões','unions','Acordo|Categoria|Rubrica|Carência|Periodicidade|Percentual',(data.agreements??[]).flatMap(a=>[...(a.progressions??[]),...(a.extras??[])].map(x=>({cells:[a.code,a.category,x.code,(x.minimumServiceMonths??0)+' meses',x.repeatEveryMonths?x.repeatEveryMonths+' meses':'Única',(x.adjustmentBps??x.rateBps)!=null?((x.adjustmentBps??x.rateBps)!/100).toLocaleString('pt-BR')+'%':'—']}))));
+  }
+  if(dept==='accounting'){
+    const a=data.accounting,entries=a?.entries??[];
+    const cols='Data|Número|Histórico|Origem|Débito|Crédito|Situação';
+    add('journal','Diário','journal overview',cols,entries.map(entryRow));
+    add('pending','Aguardando postagem','close',cols,entries.filter(e=>['draft','approved','requires_review'].includes(e.status)).map(entryRow));
+    add('integrations','Lançamentos integrados','integrations',cols,entries.filter(e=>e.source&&e.source!=='MANUAL').map(entryRow));
+    add('balance','Movimento por conta','balance statements accounts close','Conta|Descrição|Débitos|Créditos|Débitos − créditos',(a?.accounts??[]).map(r=>({cells:[r.code,r.name,brl(r.debit),brl(r.credit),brl(BigInt(r.debit)-BigInt(r.credit))]})),'Movimento postado no mês, sem saldo de abertura.');
+    add('ledger','Razão','balance reconcile','Conta|Data|Lançamento|Histórico|Débito|Crédito',(data.ledger??[]).map(r=>({cells:[r.code,date(r.date),r.number,r.description,brl(r.debit),brl(r.credit)]})));
+    add('chart','Plano de contas','accounts','Código|Conta|Tipo|Natureza|Situação',(data.chart??[]).map(a=>({cells:[a.accountCode,a.accountName,title(a.accountType),title(a.normalSide),a.active?'Ativa':'Inativa']})),'Plano compartilhado pelo escritório.');
+    add('assets','Bens e depreciação','assets','Código|Descrição|Aquisição|Custo|Depreciação no mês|Situação',(data.assets??[]).map(a=>({cells:[a.code,a.description,date(a.date),brl(a.cost),brl(a.depreciation),title(a.runStatus??a.status)],open:a.runId?{key:a.runStatus==='approved'?'accountingDepreciationPost':'accountingDepreciationApprove',target:a.runId}:{key:'accountingDepreciate',target:a.id}})));
+  }
+  if(dept==='fiscal'){
+    add('documents','Escrituração de documentos','docs','Data|Tipo|Chave|Lote|Valor|Situação',(data.documents??[]).map(d=>({cells:[date(d.date),d.type,d.key,d.batch.slice(0,8),brl(d.gross),title(d.status)],open:d.status!=='validated'?{key:'fiscalReview',target:d.id}:undefined})));
+    add('lots','Lotes','docs','Identificador|Documentos|Situação',(data.lots??[]).map(l=>({cells:[l.id,l.count,title(l.status)]})));
+    add('assess','Apurações e prévias','assess taxes close','Tributo|Lote|Base|Débitos|Créditos|Saldo|Situação',taxes.map(t=>({cells:[t.code??'Sem código',t.batch?.slice(0,8)??'—',brl(t.base),brl(t.tax),brl(t.credits),brl(BigInt(t.tax)-BigInt(t.credits)),title(t.status)],open:t.status==='requires_review'&&t.id?{key:'fiscalApprove',target:t.id}:undefined})));
+    add('obligations','Agenda de obrigações','obligations close overview','Obrigação|Jurisdição|Vencimento|Situação',(data.obligations??[]).map(o=>({cells:[o.obligationCode,title(o.jurisdictionType),date(o.dueDate),title(o.status)],open:!['transmitted','cancelled'].includes(o.status)?{key:'fiscalObligationTransition',target:o.id}:undefined})));
+  }
+  add('rules','Pacotes de regras','rules','Código|Nome|Versão|Situação',(data.rules??[]).map(r=>({cells:[r.code,r.name,r.activeVersion??'—',title(r.versionStatus??r.status)],open:{key:'rulesVersion',target:r.id,label:'Nova versão'}})),'Pacotes do departamento no escritório.');
+  const portfolio=portfolioRows(dept,data);
+  add('portfolio','Carteira de empresas','portfolio',portfolio.columns,portfolio.rows,'Empresas ativas do escritório. Os totais incluem valores em revisão. A prévia fiscal não entra no total registrado.');
+  return out;
+}
+export function portfolioRows(dept:Department,data:Records){
+  const lookup=new Map(data.portfolio?.map(row=>[row.id,row]));
+  const records=data.companies.map(c=>({c,r:lookup.get(c.id)}));
+  const columns={payroll:'Empresa|CNPJ|Vínculos no fim do mês|Folhas|Líquido mensal|Em revisão',accounting:'Empresa|CNPJ|Postados|Débitos|Créditos|Pendentes',fiscal:'Empresa|CNPJ|Docs. validados|Valor validado|Saldo devedor|Saldo credor|Em revisão'}[dept];
+  const rows=records.map(({c,r})=>({companyId:c.id,cells:[c.name,c.cnpj,...(dept==='payroll'?[r?.staff??0,r?.runs??0,brl(r?.net)]:dept==='accounting'?[r?.posted??0,brl(r?.debit),brl(r?.credit)]:[r?.documents??0,brl(r?.gross),brl(r?.payable),brl(r?.credits)]),r?.pending??0]}));
+  const count=(key:'staff'|'runs'|'posted'|'pending'|'documents')=>records.reduce((n,{r})=>n+(r?.[key]??0),0);
+  const amount=(key:'net'|'debit'|'credit'|'gross'|'payable'|'credits')=>brl(records.some(({r})=>r?.[key]!=null)?sum(records,x=>x.r?.[key]):null);
+  const total=['Total',records.length,...(dept==='payroll'?[count('staff'),count('runs'),amount('net')]:dept==='accounting'?[count('posted'),amount('debit'),amount('credit')]:[count('documents'),amount('gross'),amount('payable'),amount('credits')]),count('pending')];
+  return {columns,rows:[...rows,{companyId:'',cells:total}],total};
+}
+
+function download(report:Report,rows:Row[],heading:string,month:string){
+  const escape=(v:Cell)=>'"'+String(v).replace(/^[\s]*[=+@-]/,"'$&").replaceAll('"','""')+'"';
+  const csv=[[heading,report.label,month],report.columns,...rows.map(row=>row.cells)].map(row=>row.map(escape).join(';')).join('\r\n');
+  const url=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));
+  const a=document.createElement('a');a.href=url;a.download='ORBE-'+report.id+'-'+month+'.csv';a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+export function ReportTable({tables,month,heading,open,select,unavailable=[]}:{tables:Report[];month:string;heading:string;open?:(intent:Intent)=>void;select:(id:string)=>void;unavailable?:string[]}){
+  const [tab,setTab]=useState('');
+  const [query,setQuery]=useState('');
+  const [page,setPage]=useState(0);
+  const report=tables.find(t=>t.id===tab)??tables[0];
+  if(!report)return null;
+  const filtered=report.rows.filter(r=>r.cells.join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  const from=page*12;
+  const missing=unavailable.includes(report.id)||(report.id==='extras'&&unavailable.includes('agreements'));
+  return <section className={s.report}>
+    {tables.length>1&&<nav className={s.subtabs} aria-label="Relatórios disponíveis">{tables.map(t=><button key={t.id} aria-pressed={report===t} onClick={()=>{setTab(t.id);setQuery('');setPage(0);}}>{t.label}</button>)}</nav>}
+    <div className={s.reportHeading}><div><h3>{report.label}</h3><small>{heading} · {month.slice(5)}/{month.slice(0,4)}</small></div>
+      <div><button disabled={!filtered.length} onClick={()=>download(report,filtered,heading,month)}>Exportar CSV</button>
+      <button disabled={!filtered.length} onClick={()=>window.print()}>Imprimir / PDF</button></div></div>
+    {report.note&&<p>{report.note}</p>}
+    {missing?<p role="status">Dados indisponíveis. Verifique a permissão para esta consulta e atualize o painel.</p>:<>
+    {report.rows.length>0&&report.id!=='portfolio'&&<input className={s.search} value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}} type="search" aria-label="Filtrar relatório" placeholder="Filtrar registros…"/>}
+    <div className={s.gridScroll}><table><thead><tr>{report.columns.map(c=><th key={c}>{c}</th>)}{filtered.some(row=>(open&&row.open)||row.companyId)&&<th className={s.hidePrint}>Ação</th>}</tr></thead>
+      <tbody>{filtered.map((row,i)=><tr key={i} className={i<from||i>=from+12?s.offPage:undefined}>
+        {row.cells.map((cell,j)=><td key={j}>{cell}</td>)}
+        {open&&row.open&&<td className={s.hidePrint}><button onClick={()=>open(row.open!)}>{labelOf(row.open)}</button></td>}
+        {row.companyId&&<td className={s.hidePrint}><button onClick={()=>select(row.companyId!)}>Abrir</button></td>}
+      </tr>)}</tbody></table></div>
+    {!filtered.length?<p>{query?'Nenhum registro corresponde à busca.':'Sem registros para esta seleção.'}</p>:
+      <div className={s.pagination}><span>{from+1} a {Math.min(from+12,filtered.length)} de {filtered.length}</span>
+      {filtered.length>12&&<><button disabled={!page} onClick={()=>setPage(page-1)}>Anterior</button><button disabled={from+12>=filtered.length} onClick={()=>setPage(page+1)}>Próxima</button></>}</div>}
+    </>}
+  </section>;
+}

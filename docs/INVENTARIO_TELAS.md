@@ -2,6 +2,8 @@
 
 O frontend tem **12 rotas de aplicação**. A tela inicial destaca Fiscal, Contábil e Pessoal. O catálogo completo fica em Todos os módulos. A busca também encontra os 78 processos. Esta revisão cobre o que o código da interface oferece e quais etapas ainda precisam de integração ou de evidência de funcionamento. Abrir a página comprova o acesso à tela. Para aprovar o processo completo, é preciso conferir o resultado persistido, as permissões e as falhas esperadas.
 
+O [projeto das telas departamentais](PAINEIS_DEPARTAMENTAIS.md) detalha as 39 seções de Pessoal, Contábil e Fiscal, os indicadores e os relatórios.
+
 ## Mapa das telas
 
 Os caminhos entre crases são relativos ao endereço do frontend. Cada página está em `apps/web/app/<rota>/page.tsx`.

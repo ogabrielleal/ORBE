@@ -42,7 +42,7 @@ try {
   current='Painéis por departamento';
   for(const name of ['Fiscal','Contábil','Pessoal']){
     await mainNav.getByRole('link',{name:new RegExp('^'+name)}).click();
-    const heading=page.getByRole('heading',{name:'Impostos por tributo'});
+    const heading=page.getByRole('heading',{name:name==='Fiscal'?'Impostos por tributo':name==='Pessoal'?'Impostos e encargos':'Movimentação por conta',exact:true});
     await heading.waitFor();
     const previous=await page.getByLabel('Competência',{exact:true}).inputValue();
     assert.match(previous,/^\d{4}-\d{2}$/);
@@ -52,6 +52,27 @@ try {
     await page.getByRole('button',{name:'Próximo mês'}).click();
     await heading.waitFor();
     assert.equal(await page.getByLabel('Competência',{exact:true}).inputValue(),previous);
+    const nav=page.getByRole('navigation',{name:'Rotinas de '+name});
+    const companyControl=page.getByRole('combobox',{name:'Empresa',exact:true});
+    const selected=await companyControl.inputValue();
+    await companyControl.selectOption('all');
+    await page.getByRole('heading',{name:'Carteira de empresas'}).waitFor();
+    await companyControl.selectOption(selected);
+    await heading.waitFor();
+    await nav.getByRole('button',{name:'Relatórios',exact:true}).click();
+    await page.getByRole('button',{name:'Exportar CSV'}).waitFor();
+    if(selected.startsWith('demo')){
+      const download=page.waitForEvent('download');
+      const csv=page.getByRole('button',{name:'Exportar CSV'});
+      await csv.click();
+      assert.match((await download).suggestedFilename(),/\.csv$/);
+      const [section,action]=name==='Pessoal'?['13º salário','Calcular 1ª parcela']:name==='Fiscal'?['Apurações','Calcular apuração']:['Lançamentos','Validar lançamento'];
+      await nav.getByRole('button',{name:section,exact:true}).click();
+      await page.getByRole('button',{name:action,exact:true}).click();
+      await page.getByRole('button',{name:'Calcular exemplo',exact:true}).click();
+      await page.locator('dl dd').filter({hasText:name==='Pessoal'?'1.500,00':name==='Fiscal'?'80,00':'0,00'}).first().waitFor();
+    }
+    await nav.getByRole('button',{name:'Visão geral',exact:true}).click();
     await page.setViewportSize({width:375,height:812});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),name+' em tela pequena');
     await page.setViewportSize({width:1440,height:960});
@@ -262,6 +283,61 @@ try {
   await page.locator('summary').filter({hasText:fixture.name}).waitFor();
   assert.equal(fixture.revision,2);
   await page.unroute(dashboardUrl);
+  current='Rotinas de Pessoal com cadastros isolados';
+  const payrollRoute=api+'/tenants/current/department-dashboard/payroll?*';
+  const personId='10000000-0000-4000-8000-000000000009';
+  const payrollBase=api+'/tenants/current/engines/payroll/';
+  const staff=[{id:personId,code:'MAT-01',employer:'Empresa A',employerId,category:'CLT',admission:'2020-01-01',termination:null,salary:'300000',status:'active'}];
+  await page.route(payrollRoute,route=>route.fulfill({json:{companies:[fixture],company:fixture,
+    competence:new URL(route.request().url()).searchParams.get('competence'),staff,employers:[{id:employerId,code:'Empresa A',status:'active'}],runs:[]}}));
+  const posted=[];
+  const saveMock=route=>{posted.push(route.request().postDataJSON());return route.fulfill({json:{status:'requires_review'}});};
+  const mutations=['special-runs/calculate','calculate','employers/'+employerId+'/employees'];
+  for(const path of mutations)await page.route(payrollBase+path,saveMock);
+  await page.goto(origin+'/departments/operations?module=payroll');
+  await settle();
+  const routines=page.getByRole('navigation',{name:'Rotinas de Pessoal'});
+  const section=async name=>routines.getByRole('button',{name,exact:true}).click();
+  const confirmForm=async()=>{
+    await page.locator('[data-action="execute"]').click();
+    await page.getByRole('heading',{name:'Resultado da operação'}).waitFor();
+    await page.getByRole('button',{name:'Cancelar edição'}).click();
+    await page.getByRole('button',{name:'Atualizar',exact:true}).waitFor();
+    await page.waitForLoadState('networkidle');
+  };
+  for(const [name,label,runType,installment] of [
+    ['Férias e afastamentos','Calcular férias','VACATION'],['13º salário','Calcular 1ª parcela','THIRTEENTH','ADVANCE'],
+    ['13º salário','Calcular quitação','THIRTEENTH','FINAL'],['Rescisão','Calcular rescisão','TERMINATION']]){
+    await section(name);
+    await page.getByRole('button',{name:label,exact:true}).click();
+    await page.locator('.engine-fields').getByRole('combobox',{name:'Colaborador',exact:true}).selectOption(personId);
+    await confirmForm();
+    const body=posted.at(-1);
+    assert.equal(body.runType,runType);assert.equal(body.employerId,employerId);
+    assert.equal(body.employees[0].employeeId,personId);
+    assert.equal(body.competence,await page.getByLabel('Competência',{exact:true}).inputValue());
+    if(installment)assert.equal(body.employees[0].installment,installment);
+  }
+  await section('Adiantamento salarial');
+  await page.getByLabel('Percentual (%)',{exact:true}).fill('40');
+  await page.getByLabel('Já paguei este valor ao funcionário').check();
+  await page.getByRole('button',{name:'Levar desconto à folha'}).click();
+  await confirmForm();
+  assert.equal(posted.at(-1).employees[0].advancePaidCents,'120000');
+  await section('Funcionários e admissão');
+  await page.getByRole('button',{name:'Admitir funcionário',exact:true}).click();
+  const admission=page.locator('.engine-fields');
+  assert.equal(await admission.getByRole('combobox',{name:'Empregador'}).inputValue(),employerId);
+  await admission.getByLabel('Matrícula').fill('Teste');
+  await admission.getByLabel('Nome completo').fill('Colaborador de teste');
+  await admission.getByLabel('CPF').fill('52998224725');
+  await confirmForm();
+  assert.equal(posted.at(-1).employeeCode,'Teste');
+  assert.equal(posted.length,6);
+  for(const path of mutations)await page.unroute(payrollBase+path);
+  await page.unroute(payrollRoute);
+  console.log('Admissão, férias, parcelas de 13º, rescisão e desconto de adiantamento na folha OK');
+
   await page.goto(origin);
   await mainNav.waitFor();
   await page.unroute(endpoint);

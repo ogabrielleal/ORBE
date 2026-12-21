@@ -105,6 +105,7 @@ export function OfficeDefaults({tenant,busy,onSelect,selectedId,onSaving}:{selec
         <label className="engine-label">Sócio (matrícula)<select value={draft.partnerId??''} onChange={e=>{setDraft({...draft,partnerId:e.target.value});setAmount('');}}>
         <option value="">Escolher</option>{data?.partners.filter(e=>e.employerId===draft.employerId).map(e=><option key={e.id} value={e.id}>{e.code}</option>)}</select></label>
         <label className="engine-label">Pró-labore mensal (R$)<input disabled={!draft.partnerId} inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
+        {field('advancePercent','Adiantamento salarial (% de 0 a 100)')}
         {field('payrollPack','Código do pacote de folha')}{field('categoryCode','Categoria laboral')}{field('terminationCode','Perfil de rescisão')}
       </div>
       <p>Cadastre o sócio com a categoria PRO_LABORE. As alíquotas e incidências vêm do pacote aprovado.</p>

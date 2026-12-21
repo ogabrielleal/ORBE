@@ -5,38 +5,21 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from '../../../components/auth-provider';
 import { OfficeDefaults, type Office } from '../../../components/office-defaults';
 import { apiRequest } from '../../../lib/api';
-import { actions, type ActionKey } from '../../../lib/department-actions';
+import { navigation, labelOf, type Intent, type Department } from './routines';
+import { brl, sum, title, payrollTax, portfolioRows, reports, ReportTable, type Run, type Tax, type Records } from './reports';
+import { Advance, ExamplePay, ExampleFinance, cents } from './pay-tools';
+import { type ActionKey } from '../../../lib/department-actions';
 import s from './dashboard.module.css';
 
 export const departments={fiscal:'Fiscal',accounting:'Contábil',payroll:'Pessoal'};
-type Department=keyof typeof departments;
-type Company=Pick<Office,'id'|'name'|'cnpj'>;
-type Tax={code:string|null;status:string;tax:string;credits:string;batch:string|null;base:string|null};
 type Fiscal={taxes:Tax[];regime?:string;pack?:string;jurisdictionType?:string;jurisdictionCode?:string;version?:number;notices:string[];closed:boolean;documents:number;gross:string;batches:number;validated:number;needsRevenue?:boolean;needsPayroll?:boolean};
-type Run={type:string;employer:string;net:string;gross:string;deductions:string;charges:string|null;people:number;status:string};
-type Accounting={posted:number;pending:number;closed:boolean;accounts:{code:string;name:string;debit:string;credit:string}[]};
-type Data={companies:Company[];company:Company|null;competence:string;fiscal?:Fiscal;accounting?:Accounting;runs?:Run[]};
+type Data=Records & {fiscal?:Fiscal;defaults?:Office};
 type History={rbt12Cents?:string;fs12Cents?:string};
-export type Scope={tenant:string;office:Office;month:string;key:ActionKey;department:Department;history:History;line?:Tax;cancel:()=>void;setBusy:(busy:boolean)=>void};
+export type Scope={demo:boolean;intent:Intent;records:Data;tenant:string;office:Office;month:string;key:ActionKey;department:Department;history:History;line?:Tax;cancel:()=>void;setBusy:(busy:boolean)=>void};
 const endpoint='/tenants/current/department-dashboard/';
 const titles:Record<string,string>={preview:'Prévia',approved:'Aprovado',closed:'Fechado',requires_review:'Em revisão',transmitted:'Transmitido',MONTHLY:'Mensal',ADVANCE:'Adiantamento',VACATION:'Férias',THIRTEENTH:'13º salário',PRO_LABORE:'Pró-labore',TERMINATION:'Rescisão',COMPLEMENTARY:'Complementar'};
-const shortcuts:Record<Department,ActionKey[]>={
-  fiscal:['fiscalBatch','fiscalFromBatch','fiscalCalculate','fiscalObligation'],
-  accounting:['accountingJournal','accountingBalance','accountingReconcile','accountingStatement'],
-  payroll:['payrollCalculate','payrollSpecial','partnerPay','payrollEmployee']
-};
 const monthPattern=/^[1-9]\d{3}-(0[1-9]|1[0-2])$/;
 function monthOf(date:Date){return date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0');}
-function brl(cents:string|bigint|null|undefined){
-  if(cents==null)return '—';
-  const n=BigInt(cents),v=n<0n?-n:n;
-  return (n<0n?'− ':'')+'R$ '+(v/100n).toLocaleString('pt-BR')+','+String(v%100n).padStart(2,'0');
-}
-function cents(value:string){
-  if(!/^\d{1,14}([,.]\d{1,2})?$/.test(value))return undefined;
-  const [whole,part='']=value.split(/[,.]/);
-  return String(BigInt(whole!)*100n+BigInt(part.padEnd(2,'0')));
-}
 function cnpj(id:string){return id.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5');}
 function totals(rows:Tax[]){
   const byCode=new Map<string,bigint>();
@@ -48,47 +31,113 @@ function totals(rows:Tax[]){
 }
 
 // Illustrative data is local to the empty portfolio. It cannot start an operation.
-function sample(month:string):Data{
-  const gross=10000000+Number(month.slice(5))*250000;
-  return {company:null,companies:[],competence:month,
-    fiscal:{gross:String(gross),batches:3,validated:3,documents:48,regime:'Simulação',notices:[],closed:false,
-      taxes:['ICMS','COFINS','PIS'].map((code,i)=>({code,base:String(gross),batch:null,status:'preview',tax:String(gross/100*[10,5,2][i]!),credits:i===0?'150000':'0'}))},
-    accounting:{posted:54,pending:3,closed:false,accounts:[
-      {code:'1.1',name:'Bancos',debit:String(gross),credit:'0'},{code:'3.1',name:'Receita de vendas',debit:'0',credit:String(gross)},
-      {code:'4.1',name:'Despesas com pessoal',debit:'2400000',credit:'0'},{code:'2.1',name:'Salários a pagar',debit:'0',credit:'2400000'}]},
-    runs:[{type:'MONTHLY',employer:'Exemplo',gross:'2400000',deductions:'310000',charges:'540000',net:'2090000',people:8,status:'closed'},
-      {type:'VACATION',employer:'Exemplo',gross:'400000',deductions:'45000',charges:'90000',net:'355000',people:1,status:'requires_review'}]};
-}
-function Cards({items}:{items:[string,string,string][]}){
-  return <div className={s.cards}>{items.map(([title,value,hint])=><article key={title}><span>{title}</span><strong>{value}</strong><small>{hint}</small></article>)}</div>;
-}
-function Figures({data,department}:{data:Data;department:Department}){
-  const [index,setIndex]=useState(0);
-  const {accounting:a,fiscal:f,runs}=data;
-  if(department==='accounting'&&a){
-    const debit=a.accounts.reduce((n,r)=>n+BigInt(r.debit),0n);
-    const credit=a.accounts.reduce((n,r)=>n+BigInt(r.credit),0n);
-    return <>
-      <Cards items={[[ 'Débitos',brl(debit),'Lançamentos postados'],['Créditos',brl(credit),'Lançamentos postados'],['Diferença',brl(debit-credit),a.closed?'Competência fechada':'Competência aberta'],['Lançamentos',String(a.posted),a.pending+' pendentes']]}/>
-      <section className={s.box}><h2>Movimentação por conta</h2>
-        {a.accounts.length?<div className={s.scroll}><table><thead><tr><th>Conta</th><th>Débitos</th><th>Créditos</th></tr></thead>
-          <tbody>{a.accounts.map(r=><tr key={r.code}><td>{r.code} · {r.name}</td><td>{brl(r.debit)}</td><td>{brl(r.credit)}</td></tr>)}</tbody></table></div>:<p>Sem lançamentos postados nesta competência.</p>}
-      </section></>;
+function sample(month:string,second:boolean):Data{
+  const companies=[{id:'demo1',name:'Aurora · Demonstração',cnpj:'Fictício A'},{id:'demo2',name:'Horizonte · Demonstração',cnpj:'Fictício B'}];
+  const gross=(10000000+Number(month.slice(5))*250000)/(second?2:1);
+  const salary=second?200000:300000;
+  const staff=Array.from({length:second?4:7},(_,i)=>({id:'emp'+i,code:'MAT-00'+(i+1),employer:'Exemplo',employerId:'demo',admission:(i===1?month:'2023-01')+'-01',category:i===0?'PRO_LABORE':'ADMINISTRATIVO',termination:i===2?month+'-25':null,status:i===2?'terminated':'active',salary:String(salary)}));
+  function run(type:string,indices:number[],base:number,installment?:string):Run{
+    const items=indices.map(i=>{
+      const exempt=installment==='ADVANCE',partner=type==='PRO_LABORE';
+      const inss=exempt?0:base/100*(partner?11:10),irrf=exempt?0:(base-inss)/10,fgts=exempt||partner?0:base/100*8;
+      const advance=installment==='FINAL'?base/2:type==='MONTHLY'&&i===1?base/4:0;
+      const deductions=inss+irrf+advance;
+      return {employeeId:staff[i]!.id,code:staff[i]!.code,gross:String(base),deductions:String(deductions),net:String(base-deductions),inss:String(inss),irrf:String(irrf),fgts:String(fgts),advance:String(advance),installment};
+    });
+    return {id:type+(installment??''),type,employer:'Exemplo',status:type==='VACATION'?'requires_review':'closed',items,
+      gross:String(sum(items,i=>i.gross)),deductions:String(sum(items,i=>i.deductions)),net:String(sum(items,i=>i.net)),charges:String(sum(items,i=>i.fgts))};
   }
-  if(department==='payroll'&&runs){
-    const r=runs[index]??runs[0];
-    return r?<><label className={s.run}>Folha de pagamento<select value={index} onChange={e=>setIndex(Number(e.target.value))}>
-      {runs.map((row,i)=><option key={i} value={i}>{i+1}. {titles[row.type]??row.type} · {row.employer} · {titles[row.status]??row.status}</option>)}</select></label>
-      <Cards items={[[ 'Líquido da folha',brl(r.net),titles[r.status]??r.status],['Proventos',brl(r.gross),r.people+' pessoa(s)'],['Descontos',brl(r.deductions),'Na folha selecionada'],['Encargos',brl(r.charges),'Do empregador']]}/></>:<p className={s.box}>Nenhuma folha calculada nesta competência.</p>;
+  const runs=[run('MONTHLY',second?[1]:[1,4,5,6],salary),run('VACATION',[3],salary),run('TERMINATION',[2],salary),run('THIRTEENTH',[1],salary/2,'ADVANCE'),run('THIRTEENTH',[1],salary,'FINAL'),run('PRO_LABORE',[0],salary)];
+  const taxRows=['ICMS','COFINS','PIS'].map((code,i)=>({code,base:String(gross),batch:'Lote 001',status:i===2?'approved':'preview',tax:String(gross/100*[10,5,2][i]!),credits:i===0?'150000':'0'}));
+  const accounts=[{code:'1.1',name:'Bancos',debit:String(gross),credit:'0'},{code:'3.1',name:'Receita de vendas',debit:'0',credit:String(gross)},
+    {code:'4.1',name:'Despesas com pessoal',debit:String(salary),credit:'0'},{code:'2.1',name:'Salários a pagar',debit:'0',credit:String(salary)}];
+  const entries=[gross,salary].map((n,i)=>({id:'entry'+i,number:'LC-00'+(i+1),date:month+'-10',description:i?'Provisão da folha':'Receita de vendas',source:i?'PAYROLL_RUN':'MANUAL',status:'posted',debit:String(n),credit:String(n)}));
+  return {companies,company:null,competence:month,staff,runs,employers:[{id:'demo',code:'Exemplo',status:'active'}],
+    leaves:[{id:'lv',code:'MAT-004',type:'VACATION',employer:'Exemplo',start:month+'-01',finish:month+'-15',days:15,status:'approved'}],
+    agreements:[{id:'ct',employer:'Exemplo',code:'CCT-01',union:'Sindicato de exemplo',category:'ADMINISTRATIVO',start:month+'-01',finish:'',status:'active',progressions:[{code:'Triênio',minimumServiceMonths:36,adjustmentBps:300}]}],
+    time:[{id:'t1',employer:'Exemplo',code:'MAT-002',date:month+'-03',rubric:'Hora extra',quantity:'2000',status:'approved'}],
+    fiscal:{gross:String(gross),batches:1,validated:1,documents:1,regime:'Simulação',notices:[],closed:false,taxes:taxRows},
+    documents:[{id:'nf1',batch:'Lote 001',key:'Exemplo 001',type:'NF-e',date:month+'-10',gross:String(gross),status:'validated'}],
+    lots:[{id:'Lote 001',count:1,status:'validated'}],obligations:[{id:'ob1',obligationCode:'Declaração de exemplo',jurisdictionType:'FEDERAL',dueDate:month+'-20',status:'in_progress'}],
+    accounting:{posted:entries.length,pending:0,closed:false,accounts,entries},
+    assets:[{id:'asset',code:'B-01',description:'Equipamento',date:'2024-01-01',cost:'1200000',depreciation:'20000',status:'active'}],
+    ledger:accounts.map((a,i)=>({...entries[Math.floor(i/2)]!,...a})),
+    chart:accounts.map((a,i)=>({accountCode:a.code,accountName:a.name,accountType:['ASSET','REVENUE','EXPENSE','LIABILITY'][i]!,normalSide:i%2?'CREDIT':'DEBIT',active:true})),
+    portfolio:companies.map((c,i)=>{
+      const total=(10000000+Number(month.slice(5))*250000)/(i?2:1);
+      return {id:c.id,net:i?'112000':'897000',staff:i?2:5,runs:6,posted:2,debit:String(total+(i?200000:300000)),credit:String(total+(i?200000:300000)),documents:1,gross:String(total),payable:String(total/50),credits:'0',pending:0};
+    })};
+}
+function Summary({data,area,section,go}:{data:Data;area:Department;section:string;go:(id:string)=>void}){
+  const runs=data.runs??[],items=runs.flatMap(r=>r.items),staff=(data.staff??[]).filter(e=>e.category!=='PRO_LABORE');
+  const f=data.fiscal,a=data.accounting;
+  const cards:[string,string,string,string][]=[];
+  const money=(n:bigint|null)=>brl(n);
+  const byKind=(type:string)=>runs.filter(r=>r.type===type);
+  const net=(type:string)=>byKind(type).length?money(sum(byKind(type),r=>r.net)):'—';
+  const add=(id:string,label:string,value:string,hint:string)=>cards.push([id,label,value,hint]);
+  if(section==='portfolio'){
+    const {total,columns}=portfolioRows(area,data);
+    const labels=columns.split('|');
+    labels.slice(2).forEach((label,i)=>add('portfolio',label,String(total[i+2]),data.companies.length+' empresas'));
+  }else if(area==='payroll'){
+    const monthly=byKind('MONTHLY');
+    if(section==='overview'||section==='staff'){
+      add('staff','Funcionários',String(staff.filter(e=>!e.termination||e.termination.slice(0,7)>data.competence).length),'Vínculos no fim do mês');
+      add('staff','Admissões',String(staff.filter(e=>e.admission.startsWith(data.competence)).length),'Na competência');
+      add('exit','Desligamentos',String(staff.filter(e=>e.termination?.startsWith(data.competence)).length),'Na competência');
+      add('monthly','Folha mensal',net('MONTHLY'),'Líquido mensal');
+      add('vacations','Férias',net('VACATION'),byKind('VACATION').length===1?'1 folha':byKind('VACATION').length+' folhas');
+      add('thirteenth','13º salário',net('THIRTEENTH'),'Líquido das parcelas');
+      add('advance','Adiantamentos',monthly.length?brl(sum(monthly.flatMap(r=>r.items),i=>i.advance)):'—','Descontados na folha');
+      add('exit','Rescisões',net('TERMINATION'),'Líquido das rescisões');
+      add('partners','Pró-labore',net('PRO_LABORE'),'Líquido dos sócios');
+    }else if(section==='taxes'){
+      for(const [key,label] of [['inss','INSS retido'],['irrf','IRRF'],['fgts','FGTS']] as const)add('taxes',label,brl(payrollTax(items,key)),'Todas as folhas');
+    }else{
+      const types:Record<string,string>={monthly:'MONTHLY',vacations:'VACATION',exit:'TERMINATION',partners:'PRO_LABORE',thirteenth:'THIRTEENTH'};
+      const type=types[section];
+      if(type==='THIRTEENTH'){
+        for(const [mode,label] of [['ADVANCE','1ª parcela'],['FINAL','Quitação']] as const){
+          const group=byKind(type).flatMap(r=>r.items).filter(i=>(i.installment??'FINAL')===mode);
+          add(section,label,group.length?brl(sum(group,i=>i.net)):'—',group.length+' pagamentos');
+        }
+        add(section,'Líquido total',net(type),'Soma das parcelas');
+      }else if(type){
+        const group=byKind(type);
+        add(section,'Proventos',group.length?brl(sum(group,r=>r.gross)):'—',group.length+' folhas');
+        add(section,'Descontos',group.length?brl(sum(group,r=>r.deductions)):'—','Inclui retenções');
+        add(section,'Líquido',net(type),title(type));
+      }else if(section==='close'){
+        for(const status of ['requires_review','approved','closed'])add('close',title(status),String(runs.filter(r=>r.status===status).length),'Folhas');
+      }
+    }
+  }else if(area==='accounting'&&a){
+    const debit=sum(a.accounts,r=>r.debit),credit=sum(a.accounts,r=>r.credit);
+    add('journal','Lançamentos',String(a.posted),'Postados no mês');
+    add('balance','Débitos',brl(debit),'Movimento postado');
+    add('balance','Créditos',brl(credit),'Movimento postado');
+    add('reconcile','Diferença',brl(debit-credit),'Débitos menos créditos');
+    add('assets','Imobilizado',data.assets?String(data.assets.length):'—','Bens cadastrados');
+    add('close','Pendências',String(a.pending),a.closed?'Competência fechada':'Aguardando postagem');
+  }else if(area==='fiscal'&&f){
+    const preview=f.taxes.filter(t=>t.status==='preview'),saved=f.taxes.filter(t=>t.status!=='preview');
+    add('docs','Documentos',brl(f.gross),f.documents+' em lotes válidos');
+    add('taxes','Prévia líquida',preview.length?brl(totals(preview).payable):'—','Ainda sem apuração');
+    add('assess','Impostos registrados',saved.length?brl(totals(saved).payable):'—','Saldo devedor por tributo');
+    add('taxes','Saldo credor',saved.length?brl(totals(saved).credit):'—','Apurações registradas');
+    add('obligations','Obrigações',data.obligations?String(data.obligations.filter(o=>!['transmitted','cancelled'].includes(o.status)).length):'—','Em aberto');
+    add('close','Em revisão',String(saved.filter(t=>t.status==='requires_review').length),f.closed?'Competência fechada':'Apurações');
   }
-  if(!f)return null;
-  const saved=f.taxes.filter(t=>t.status!=='preview'),preview=f.taxes.filter(t=>t.status==='preview');
-  return <Cards items={[
-    ['Valor dos documentos',brl(f.gross),f.documents===1?'1 documento validado':f.documents+' documentos validados'],
-    ['Prévia líquida',preview.length?brl(totals(preview).payable):'—','Lotes ainda sem apuração'],
-    ['Impostos registrados',saved.length?brl(totals(saved).payable):'—',saved.filter(t=>t.status==='requires_review').length+' em revisão'],
-    ['Lotes validados',f.validated+' de '+f.batches,f.closed?'Competência fechada':'Competência aberta']
-  ]}/>;
+  return cards.length?<div className={s.metrics}>{cards.map(([id,label,value,hint])=>
+    <button key={label} onClick={()=>go(id)}><span>{label}</span><strong>{value}</strong><small>{hint}</small></button>)}</div>:null;
+}
+
+function PayTaxes({runs,go}:{runs:Run[];go:(id:string)=>void}){
+  const items=runs.flatMap(r=>r.items);
+  return <section className={s.taxStrip}><div><h3>Impostos e encargos</h3><small>Folhas da competência</small></div>
+    {([['inss','INSS retido'],['irrf','IRRF'],['fgts','FGTS']] as const).map(([key,label])=>
+      <button key={key} onClick={()=>go('taxes')}><span>{label}</span><b>{brl(payrollTax(items,key))}</b></button>)}</section>;
 }
 
 function Taxes({data,open}:{data:Fiscal;open?:(tax:Tax)=>void}){
@@ -131,13 +180,17 @@ export function Dashboard({department,render}:{department:Department;render:(sco
   const [error,setError]=useState('');
   const [view,setView]=useState<'overview'|'settings'|'operations'>('overview');
   const [revision,refresh]=useState(0);
+  const [reportId,setReportId]=useState('');
+  const [section,setSection]=useState('overview');
+  const [example,setExample]=useState<Intent>();
+  const [demoId,setDemoId]=useState('demo1');
   const [scope,setScope]=useState<Scope>();
   const [revenue,setRevenue]=useState('');
   const [salary,setSalary]=useState('');
   const history={rbt12Cents:cents(revenue),fs12Cents:cents(salary)};
   const invalid=Boolean((revenue&&!history.rbt12Cents)||(salary&&!history.fs12Cents));
   function reset(){
-    setView('overview');setData(undefined);setScope(undefined);setError('');setSalary('');setRevenue('');setLoading(true);
+    setExample(undefined);if(section==='settings')setSection('overview');setView('overview');setData(undefined);setScope(undefined);setError('');setSalary('');setRevenue('');setLoading(true);
   }
   function switchTenant(id:string){
     reset();setTenant(id);localStorage.setItem('orbe.activeTenant',id);
@@ -182,9 +235,23 @@ export function Dashboard({department,render}:{department:Department;render:(sco
         }
         if(response.company){
           localStorage.setItem('orbe:office:'+tenant,response.company.id);
-          if(department!=='fiscal'){
-            const taxes=await fiscal(response.company.id).catch(()=>undefined);
-            if(taxes?.company?.id===response.company.id)response.fiscal=taxes.fiscal;
+          const query='?'+new URLSearchParams({competence:month,establishmentId:response.company.id});
+          const engines='/tenants/current/engines/';
+          const sources:Record<string,string>={rules:engines+'rules/packs?departmentCode='+department.toUpperCase()};
+          if(department==='payroll')Object.assign(sources,{leaves:endpoint+'leaves'+query,time:endpoint+'time'+query,agreements:endpoint+'agreements'+query});
+          if(department==='accounting')Object.assign(sources,{chart:engines+'accounting/chart-of-accounts',assets:endpoint+'assets'+query});
+          if(department==='fiscal')sources.obligations=engines+'fiscal/obligations'+query;
+          response.unavailable=[];
+          await Promise.all(Object.entries(sources).map(async([key,url])=>{
+            try{
+              const rows=await apiRequest<unknown[]>(url,token,{tenantId:tenant});
+              if(!Array.isArray(rows))throw Error();
+              Object.assign(response,{[key]:rows});
+            }catch{response.unavailable!.push(key);}
+          }));
+          if(department==='payroll'){
+            const prefs=await apiRequest<{offices:Office[]}>('/tenants/current/calculation-defaults',token,{tenantId:tenant}).catch(()=>undefined);
+            response.defaults=prefs?.offices.find(o=>o.id===response.company?.id);
           }
         }
         if(alive)setData(response);
@@ -197,31 +264,65 @@ export function Dashboard({department,render}:{department:Department;render:(sco
   function overview(){
     setLoading(true);setScope(undefined);setView('overview');refresh(n=>n+1);
   }
-  async function operate(key:ActionKey,line?:Tax){
-    const selected=data?.company;
-    if(!selected||busy)return;
-    setBusy(true);
+  const demo=!!data&&!data.company&&!data.companies.length;
+  const shown=demo?sample(month,demoId==='demo2'):data;
+  const f=shown?.fiscal;
+  const selected=data?.company;
+  const area=departments[department];
+  const sections=navigation(department);
+  const current=sections.find(s=>s.id===section)??sections[0]!;
+  const activeCompany=demo?shown?.companies.find(c=>c.id===demoId):selected;
+  const tables=shown?reports(department,shown,f?.taxes??[]):[];
+  const visible=tables.filter(t=>section==='reports'?t.id!=='portfolio':t.sections.includes(section));
+  const selectedReport=tables.find(t=>t.id===reportId);
+  function go(id:string){
+    if(busy)return;
+    setReportId('');setSection(id);setScope(undefined);setExample(undefined);
+    if(id==='settings')setView('settings');
+    else if(view!=='overview')overview();
+    requestAnimationFrame(()=>document.getElementById('moduleContent')?.focus({preventScroll:true}));
+  }
+  function choose(id:string){
+    if(id==='all'){go('portfolio');return;}
+    if(demo){setDemoId(id);setScope(undefined);setView('overview');setExample(undefined);}
+    else{reset();setCompany(id);}
+    if(section==='portfolio'||section==='settings')setSection('overview');
+  }
+  async function operate(intent:Intent,line?:Tax){
+    if(!shown||busy)return;
+    const {key}=intent;
+    const consult:Partial<Record<ActionKey,string>>={payrollRuns:'runs',payrollTimeEntries:'time',payrollLeaves:'leaves',
+      payrollAgreements:'agreements',fiscalDocuments:'documents',fiscalAssessments:'assess',fiscalObligations:'obligations',
+      fiscalBatches:'lots',accountingJournals:'journal',accountingSourcePostings:'integrations',accountingDepreciations:'assets',
+      accountingAccounts:'chart',rulesList:'rules',payrollEmployees:'staff'};
+    const report=consult[key];
+    if(report){go('reports');setReportId(report);return;}
+    if(demo&&((intent.mode&&intent.mode!=='COMPLEMENTARY')||['fiscalCalculate','fiscalFromBatch','accountingJournal','accountingStatement','accountingReconcile','accountingBalance'].includes(key))){
+      setExample(intent);setScope(undefined);setView('overview');return;
+    }
+    setBusy(true);setExample(undefined);
     try{
-      const token=await auth.getAccessToken();
-      const prefs=await apiRequest<{offices:Office[]}>('/tenants/current/calculation-defaults',token,{tenantId:tenant}).catch(()=>undefined);
-      const settings=prefs?.offices.find(o=>o.id===selected.id);
-      const office:Office=settings??{...selected,preferences:{},revision:0};
-      // A fiscal operator can use a preview without access to payroll defaults.
-      const fiscal=data?.fiscal;
-      if(line && fiscal?.pack && fiscal.regime && fiscal.jurisdictionType && fiscal.jurisdictionCode){
-        office.preferences={...office.preferences,fiscalPack:fiscal.pack,regimeCode:fiscal.regime,
-          jurisdictionType:fiscal.jurisdictionType,jurisdictionCode:fiscal.jurisdictionCode};
+      let settings=shown.defaults;
+      if(selected&&!settings){
+        const token=await auth.getAccessToken();
+        const prefs=await apiRequest<{offices:Office[]}>('/tenants/current/calculation-defaults',token,{tenantId:tenant}).catch(()=>undefined);
+        settings=prefs?.offices?.find(o=>o.id===selected.id);
       }
-      setScope({office,month,key,department,tenant,history,line,cancel:overview,setBusy});
+      const office:Office={...(settings??{...activeCompany!,revision:0}),preferences:{...settings?.preferences}};
+      const employers=shown.employers?.filter(e=>e.status==='active')??[];
+      if(intent.employer)office.preferences.employerId=intent.employer;
+      if(!office.preferences.employerId&&employers.length===1)office.preferences.employerId=employers[0]!.id;
+      if(line&&f?.pack&&f.regime&&f.jurisdictionType&&f.jurisdictionCode){
+        Object.assign(office.preferences,{fiscalPack:f.pack,regimeCode:f.regime,jurisdictionType:f.jurisdictionType,jurisdictionCode:f.jurisdictionCode});
+      }
+      setScope({office,month,key,department,tenant,history,line,cancel:overview,setBusy,intent,records:shown,demo});
       setView('operations');
     }catch{setError('Faça login novamente para abrir a operação.');}
     finally{setBusy(false);}
   }
-  const demo=!!data&&!data.company&&!data.companies.length;
-  const shown=demo?sample(month):data;
-  const f=shown?.fiscal;
-  const selected=data?.company;
-  const area=departments[department];
+  const heading=(demo?'DEMONSTRAÇÃO · ':'')+(section==='portfolio'?'Todas as empresas':(activeCompany?.name??'')+' · '+(activeCompany?.cnpj??''));
+  const shortcuts:Record<Department,string[]>={payroll:['staff','monthly','vacations','thirteenth','exit'],accounting:['journal','balance','statements','reconcile'],fiscal:['docs','assess','obligations']};
+  const quick=shortcuts[department].map(id=>sections.find(item=>item.id===id)!);
   if(!auth.authenticated)return <main className="engine-shell"><h1>{area}</h1><button onClick={()=>void auth.login()}>Entrar</button></main>;
   return <main className={s.page}>
     <header className={s.heading}><div><small>ORBE / DEPARTAMENTOS</small><h1>{area}</h1></div>
@@ -230,39 +331,66 @@ export function Dashboard({department,render}:{department:Department;render:(sco
     </header>
     <div className={s.controls}>
       {members.length>1&&<label>Escritório<select disabled={busy} value={tenant} onChange={e=>switchTenant(e.target.value)}>{members.map(m=><option key={m.tenantId} value={m.tenantId}>{m.legalName}</option>)}</select></label>}
-      <label className={s.company}>Empresa<select disabled={busy||!selected} value={selected?.id??''} onChange={e=>{reset();setCompany(e.target.value);}}>
-        {!selected&&<option value="">{demo?'Empresa de demonstração':'Selecione uma empresa'}</option>}
-        {data?.companies.map(c=><option key={c.id} value={c.id}>{c.name} · {cnpj(c.cnpj)}</option>)}
+      <label className={s.company}>Empresa<select disabled={busy||!activeCompany} value={section==='portfolio'?'all':activeCompany?.id??''} onChange={e=>choose(e.target.value)}>
+        {activeCompany&&<option value="all">Todas as empresas · {shown?.companies.length}</option>}
+        {!activeCompany&&<option value="">Selecione uma empresa</option>}
+        {shown?.companies.map(c=><option key={c.id} value={c.id}>{c.name}{demo?'':' · '+cnpj(c.cnpj)}</option>)}
       </select></label>
       <div><label htmlFor="month">Competência</label><div className={s.month}>
         <button aria-label="Mês anterior" disabled={busy||!month} onClick={()=>step(-1)}>‹</button>
         <input id="month" type="month" lang="pt-BR" min="1000-01" max="9999-12" disabled={busy} value={month} onChange={e=>changeMonth(e.target.value)}/>
         <button aria-label="Próximo mês" disabled={busy||!month} onClick={()=>step(1)}>›</button>
       </div></div>
-      <button className={s.border} disabled={busy} onClick={()=>tenant?overview():location.reload()}>{view==='overview'?'Atualizar':'Voltar ao painel'}</button>
+      <button className={s.border} disabled={busy} onClick={()=>{if(!tenant){location.reload();return;}setExample(undefined);if(view!=='overview')setSection('overview');overview();}}>{view==='overview'?'Atualizar':'Voltar ao painel'}</button>
     </div>
     {error&&<p role="alert" className={s.notices}>{error}</p>}
-    {demo&&<div className={s.demo}><span><b>Demonstração</b> · Valores fictícios. Cadastre uma empresa para usar dados reais.</span><Link href="/admin/foundation?view=Carteira">Cadastrar empresa →</Link></div>}
-    {selected&&<div className={s.subnav}>
-      <span>CNPJ {cnpj(selected.cnpj)}{f?.regime?' · '+f.regime:''}{f?.version?' · '+f.pack+' v'+f.version:''}</span>
-      <button disabled={busy} aria-pressed={view==='operations'} onClick={()=>void operate(shortcuts[department][0]!)}>Operações</button>
-      <button disabled={busy} aria-pressed={view==='settings'} onClick={()=>{setScope(undefined);setView('settings');}}>Configurações de cálculo</button>
-    </div>}
-    {view==='settings'&&selected&&<OfficeDefaults key={selected.id} selectedId={selected.id} tenant={tenant} busy={busy} onSaving={setBusy} onSelect={()=>{}}/>}
-    {view==='operations'&&scope&&render(scope)}
-    {view==='overview'&&<>
-      {f?.needsRevenue&&<div className={s.controls}>
-        <label>Receita de 12 meses (RBT12 em R$)<input inputMode="decimal" placeholder="Informe a receita" value={revenue} onChange={e=>setRevenue(e.target.value)}/></label>
-        {f.needsPayroll&&<label>Folha de 12 meses (FS12 em R$)<input inputMode="decimal" placeholder="Informe a folha" value={salary} onChange={e=>setSalary(e.target.value)}/></label>}
-        <small>{invalid?'Use reais com até duas casas decimais, sem milhar.':'Usado só nesta competência. O cálculo é automático.'}</small>
-      </div>}
-      {loading?<p role="status">Atualizando a competência…</p>:shown&&!invalid&&<>
-        <Figures department={department} data={shown}/>
-        {f?<Taxes data={f} open={selected&&department==='fiscal'?line=>void operate('fiscalFromBatch',line):undefined}/>:<p>Prévia fiscal indisponível. Confira as permissões fiscais e a conexão.</p>}
-        {selected?<section className={s.quick}><h2>Ações rápidas</h2><div>{shortcuts[department].map(key=>
-          <button key={key} disabled={busy} onClick={()=>void operate(key)}>{actions[key].label.split(' · ').at(-1)}</button>)}</div></section>:
-          <Link className={s.all} href={'/departments/operations?view='+shortcuts[department][0]}>Abrir formulários do departamento →</Link>}
-      </>}
-    </>}
+    {demo&&<div className={s.demo}><span><b>Demonstração</b> · Dados fictícios, sem gravação.</span><Link href="/admin/foundation?view=Carteira">Cadastrar empresa →</Link></div>}
+    <div className={s.shell}>
+      <label className={s.mobileNav}>Rotinas de {area}<select value={section} disabled={busy} onChange={e=>go(e.target.value)}>{sections.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      <nav className={s.sidebar} aria-label={'Rotinas de '+area}>
+        {sections.map((item,i)=><button key={item.id} disabled={busy} aria-current={item.id===section?'page':undefined}
+          onClick={()=>go(item.id)}><span aria-hidden="true">{i===0?'⌂':item.id==='settings'?'⚙':String(i).padStart(2,'0')}</span>{item.name}</button>)}
+        {(department==='fiscal'||department==='payroll')&&<Link href="/departments/official">Integrações oficiais ↗</Link>}
+      </nav>
+      <div id="moduleContent" tabIndex={-1} className={s.content}>
+        <div className={s.sectionHead}><div><h2>{current.name}</h2><small>{section==='portfolio'?shown?.companies.length+' empresas ativas':demo?activeCompany?.name:selected?'CNPJ '+cnpj(selected.cnpj)+(f?.regime?' · '+f.regime:'')+(f?.version?' · '+f.pack+' v'+f.version:''):''}</small></div>
+          <div>{view!=='overview'||example?<button disabled={busy} onClick={()=>{setExample(undefined);overview();}}>Voltar à consulta</button>:<>
+            <button disabled={busy} onClick={()=>go('reports')}>Relatórios</button>
+            <button disabled={busy} onClick={()=>go('settings')}>Configurações de cálculo</button>
+          </>}</div>
+        </div>
+        {view==='settings'&&<>{selected?<OfficeDefaults key={selected.id} selectedId={selected.id} tenant={tenant} busy={busy} onSaving={setBusy} onSelect={()=>{}}/>:
+          <section className={s.box}><h3>Padrões por empresa</h3><p>Cadastre a empresa para salvar o percentual de adiantamento, empregador, pró-labore, regime, pacote fiscal e contas contábeis.</p><Link href="/admin/foundation?view=Carteira">Cadastrar empresa</Link></section>}
+          <button className={s.border} onClick={()=>go('rules')} disabled={busy}>Gerenciar pacotes de regras</button></>}
+        {view==='operations'&&scope&&render(scope)}
+        {view==='overview'&&<>
+          {f?.needsRevenue&&<div className={s.controls}>
+            <label>Receita de 12 meses (RBT12 em R$)<input inputMode="decimal" placeholder="Informe a receita" value={revenue} onChange={e=>setRevenue(e.target.value)}/></label>
+            {f.needsPayroll&&<label>Folha de 12 meses (FS12 em R$)<input inputMode="decimal" placeholder="Informe a folha" value={salary} onChange={e=>setSalary(e.target.value)}/></label>}
+            <small>{invalid?'Use reais com até duas casas decimais, sem milhar.':'Usado só nesta competência. O cálculo é automático.'}</small>
+          </div>}
+          {loading?<p role="status">Atualizando a competência…</p>:shown&&!invalid&&<div key={[activeCompany?.id,month,section,revision].join(':')}>
+            {section==='overview'?<div className={s.command}>
+              {quick.map(item=><button key={item.id} disabled={busy} onClick={()=>{setSection(item.id);void operate(item.options[0]!);}}>{item.id==='thirteenth'?'13º · 1ª parcela':labelOf(item.options[0]!)}</button>)}
+            </div>:current.options.length>0&&<div className={s.command}>{current.options.map((intent,i)=>
+              <button key={i} disabled={busy} onClick={()=>void operate(intent)}>{labelOf(intent)}</button>)}</div>}
+            {example&&!example.mode&&<ExampleFinance key={example.statement??example.key} tenant={tenant} month={month} intent={example}/>}
+            {example?.mode&&<ExamplePay key={example.mode} mode={example.mode} tenant={tenant} month={month}/>}
+            {section==='advance'&&<Advance staff={shown.staff??[]} percent={demo?'30':shown.defaults?.preferences.advancePercent} open={demo?undefined:operate}/>}
+            {!['reports','rules','docs','obligations','assess','journal','accounts','assets','integrations','reconcile','statements'].includes(section)&&<Summary data={shown} area={department} section={section} go={go}/>}
+            {section==='overview'&&department==='payroll'&&<PayTaxes runs={shown.runs??[]} go={go}/>}
+            {department==='payroll'&&section==='overview'&&<p className={s.caption}>Valores líquidos por rotina. Incluem folhas em revisão. Selecione um indicador para conferir os registros.</p>}
+            {section==='overview'&&department==='accounting'&&<section className={s.box}><h3>Movimentação por conta</h3>
+              {shown.accounting?.accounts.slice(0,5).map(a=><button key={a.code} className={s.account} onClick={()=>go('balance')}><span>{a.code} · {a.name}</span><b>{brl(BigInt(a.debit)-BigInt(a.credit))}</b></button>)}
+              {!shown.accounting?.accounts.length&&<p>Sem lançamentos postados nesta competência.</p>}</section>}
+            {f&&['overview','taxes','assess'].includes(section)&&<Taxes data={f} open={selected?line=>void operate({key:'fiscalFromBatch'},line):undefined}/>}
+            {section==='unions'&&<p className={s.caption}>Confira a categoria, a vigência, as progressões por tempo de serviço e os adicionais. Biênios, triênios e quinquênios dependem das regras do instrumento cadastrado.</p>}
+            {section==='close'&&<p className={s.caption}>Confira os registros pendentes antes de aprovar ou fechar a competência.</p>}
+            {section==='rules'&&demo&&<Link href="/departments/operations?view=rulesCreate">Abrir cadastro de regras do escritório →</Link>}
+            {visible.length>0&&<ReportTable key={reportId} tables={section==='reports'&&selectedReport?[selectedReport,...visible.filter(t=>t!==selectedReport)]:visible} heading={heading} month={month} open={demo?undefined:operate} select={choose} unavailable={shown.unavailable}/>}
+          </div>}
+        </>}
+      </div>
+    </div>
   </main>;
 }

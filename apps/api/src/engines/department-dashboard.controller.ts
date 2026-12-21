@@ -1,3 +1,5 @@
+import { journalExample, taxExample } from './finance-demo.js';
+import { simulatePayroll } from './payroll-demo.js';
 import { BadRequestException, Body, ConflictException, Controller, Get, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator.js';
@@ -13,7 +15,7 @@ const selection=z.object({
   establishmentId:z.string().uuid().optional(), rbt12Cents:money, fs12Cents:money
 }).strict();
 type Company={id:string;name:string;cnpj:string};
-type TaxRow={batch:string|null;code:string|null;status:string;tax:string;credits:string;base:string|null};
+type TaxRow={id?:string;batch:string|null;code:string|null;status:string;tax:string;credits:string;base:string|null};
 type Batch={id:string;status:string;count:number;docs:BatchDocument[]};
 type Settings={fiscalPack?:string;regimeCode?:string;jurisdictionType?:FiscalInput['jurisdiction']['type'];jurisdictionCode?:string};
 
@@ -50,8 +52,50 @@ export class DepartmentDashboardController {
       LEFT JOIN accounting.chart_of_accounts c ON c.tenant_id=l.tenant_id AND c.account_code=l.account_code
       WHERE e.tenant_id=$1 AND e.establishment_id=$2 AND e.competence=$3 AND e.status='posted'
       GROUP BY 1,2 ORDER BY sum(l.debit_cents+l.credit_cents) DESC,1`,args);
-    return {...header,accounting:{...totals.rows[0],accounts:accounts.rows}};
+    const ledger=await this.db.query(`SELECT l.account_code AS code,e.entry_number AS number,e.entry_date::text AS date,e.description,
+        l.debit_cents::text AS debit,l.credit_cents::text AS credit
+      FROM accounting.journal_entries e JOIN accounting.journal_lines l ON l.tenant_id=e.tenant_id AND l.journal_entry_id=e.id
+      WHERE e.tenant_id=$1 AND e.establishment_id=$2 AND e.competence=$3 AND e.status='posted'
+      ORDER BY l.account_code,e.entry_date,e.entry_number`,args);
+    const entries=await this.db.query(`SELECT id,entry_number AS number,entry_date::text AS date,description,status,
+      total_debits_cents::text AS debit,total_credits_cents::text AS credit,source_type AS source
+      FROM accounting.journal_entries WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3 ORDER BY entry_date DESC,entry_number`,args);
+    const portfolio=await this.db.query(`SELECT establishment_id AS id,count(*) FILTER(WHERE status='posted')::int AS posted,
+      count(*) FILTER(WHERE status IN ('draft','requires_review','approved'))::int AS pending,
+      coalesce(sum(total_debits_cents) FILTER(WHERE status='posted'),0)::text AS debit,
+      coalesce(sum(total_credits_cents) FILTER(WHERE status='posted'),0)::text AS credit
+      FROM accounting.journal_entries WHERE tenant_id=$1 AND competence=$2 GROUP BY establishment_id`,[args[0],args[2]]);
+    return {...header,portfolio:portfolio.rows,ledger:ledger.rows,accounting:{...totals.rows[0],accounts:accounts.rows,entries:entries.rows}};
   }
+
+  @Get('assets')
+  @RequireFeatures('department.accounting')
+  @RequirePermissions('accounting.engine.calculate')
+  async assets(@Query() query:unknown){
+    const {header,args}=await this.context(query);
+    if(!header.company)return [];
+    const result=await this.db.query(`SELECT a.id,a.asset_code AS code,a.description,a.cost_cents::text AS cost,a.status,
+      a.acquisition_date::text AS date,r.depreciation_cents::text AS depreciation,r.id AS "runId",r.status AS "runStatus"
+      FROM accounting.fixed_assets a LEFT JOIN accounting.depreciation_runs r
+        ON r.tenant_id=a.tenant_id AND r.asset_id=a.id AND r.competence=$3
+      WHERE a.tenant_id=$1 AND a.establishment_id=$2 AND to_char(a.acquisition_date,'YYYY-MM')<=$3 ORDER BY a.asset_code`,args);
+    return result.rows;
+  }
+
+  @Post('accounting-demo')
+  @RequireFeatures('department.accounting')
+  @RequirePermissions('accounting.journal.read')
+  simulateAccounting(@Body() body:unknown){return journalExample(body);}
+
+  @Post('fiscal-demo')
+  @RequireFeatures('department.fiscal')
+  @RequirePermissions('fiscal.engine.calculate')
+  simulateFiscal(@Body() body:unknown){return taxExample(body);}
+
+  @Post('payroll-demo')
+  @RequireFeatures('department.payroll')
+  @RequirePermissions('payroll.run.read')
+  simulate(@Body() body:unknown){return simulatePayroll(body);}
 
   @Get('payroll')
   @RequireFeatures('department.payroll')
@@ -59,15 +103,86 @@ export class DepartmentDashboardController {
   async payroll(@Query() query:unknown){
     const {header,args}=await this.context(query);
     if(!header.company)return header;
-    const runs=await this.db.query(`SELECT p.payroll_code AS employer,r.run_type AS type,r.status,
+    const employers=await this.db.query(`SELECT id,payroll_code AS code,status FROM payroll.employers
+      WHERE tenant_id=$1 AND establishment_id=$2 ORDER BY payroll_code`,args.slice(0,2));
+    const staff=await this.db.query(`SELECT e.id,e.employer_id AS "employerId",p.payroll_code AS employer,e.employee_code AS code,
+        e.admission_date::text AS admission,e.termination_date::text AS termination,e.category_code AS category,
+        e.monthly_salary_cents::text AS salary,e.status
+      FROM payroll.employees e JOIN payroll.employers p ON p.tenant_id=e.tenant_id AND p.id=e.employer_id
+      WHERE p.tenant_id=$1 AND p.establishment_id=$2 AND to_char(e.admission_date,'YYYY-MM')<=$3
+        AND (e.termination_date IS NULL OR to_char(e.termination_date,'YYYY-MM')>=$3)
+      ORDER BY p.payroll_code,e.employee_code`,args);
+    const runs=await this.db.query(`SELECT r.id,p.payroll_code AS employer,r.run_type AS type,r.status,
         r.total_gross_cents::text AS gross,r.total_deductions_cents::text AS deductions,r.total_net_cents::text AS net,
         x.result_payload->>'totalEmployerChargesCents' AS charges,
-        (SELECT count(*)::int FROM payroll.run_items i WHERE i.tenant_id=r.tenant_id AND i.payroll_run_id=r.id) AS people
+        (SELECT jsonb_agg(jsonb_build_object('code',e.employee_code,'employeeId',i.employee_id,'gross',i.gross_cents::text,
+          'deductions',i.deductions_cents::text,'net',i.net_cents::text,'installment',i.result_payload->>'installment',
+          'inss',i.result_payload->>'socialSecurityCents','irrf',i.result_payload->>'incomeTaxCents',
+          'fgts',i.result_payload->>'fgtsEmployerChargeCents','advance',i.result_payload->>'advancePaidCents') ORDER BY e.employee_code)
+          FROM payroll.run_items i JOIN payroll.employees e ON e.tenant_id=i.tenant_id AND e.id=i.employee_id
+          WHERE i.tenant_id=r.tenant_id AND i.payroll_run_id=r.id) AS items
       FROM payroll.runs r JOIN payroll.employers p ON p.tenant_id=r.tenant_id AND p.id=r.employer_id
       JOIN engine.executions x ON x.tenant_id=r.tenant_id AND x.id=r.execution_id
       WHERE p.tenant_id=$1 AND p.establishment_id=$2 AND r.competence=$3 AND r.status<>'cancelled'
-      ORDER BY (r.run_type='MONTHLY') DESC,p.payroll_code,r.run_type,r.id`,args);
-    return {...header,runs:runs.rows};
+      ORDER BY (r.run_type='MONTHLY') DESC,p.payroll_code,r.run_type,r.created_at`,args);
+    // Sum monthly pay only. Special runs and settlements are shown on their own lines.
+    const portfolio=await this.db.query(`WITH headcount AS (
+      SELECT p.establishment_id AS id,count(*) FILTER(WHERE e.category_code<>'PRO_LABORE'
+        AND (e.termination_date IS NULL OR to_char(e.termination_date,'YYYY-MM')>$2))::int AS staff
+      FROM payroll.employers p LEFT JOIN payroll.employees e ON e.tenant_id=p.tenant_id AND e.employer_id=p.id
+        AND to_char(e.admission_date,'YYYY-MM')<=$2 WHERE p.tenant_id=$1 GROUP BY 1
+    ), processed AS (
+      SELECT p.establishment_id AS id,count(*)::int AS runs,
+        sum(r.total_net_cents) FILTER(WHERE r.run_type='MONTHLY')::text AS net,
+        count(*) FILTER(WHERE r.status='requires_review')::int AS pending
+      FROM payroll.runs r JOIN payroll.employers p ON p.tenant_id=r.tenant_id AND p.id=r.employer_id
+      WHERE r.tenant_id=$1 AND r.competence=$2 AND r.status<>'cancelled' GROUP BY 1
+    ) SELECT id,staff,runs,net,pending FROM headcount LEFT JOIN processed USING(id)`,[args[0],args[2]]);
+    return {...header,portfolio:portfolio.rows,staff:staff.rows,employers:employers.rows,runs:runs.rows};
+  }
+
+  @Get('leaves')
+  @RequireFeatures('department.payroll')
+  @RequirePermissions('payroll.leave.manage')
+  async leaves(@Query() query:unknown){
+    const {header,args}=await this.context(query);
+    if(!header.company)return [];
+    const result=await this.db.query(`SELECT l.id,e.employee_code AS code,p.payroll_code AS employer,l.leave_type AS type,
+        l.starts_on::text AS start,l.ends_on::text AS finish,l.requested_days AS days,l.status
+      FROM payroll.leave_periods l JOIN payroll.employees e ON e.tenant_id=l.tenant_id AND e.id=l.employee_id
+      JOIN payroll.employers p ON p.tenant_id=e.tenant_id AND p.id=e.employer_id
+      WHERE p.tenant_id=$1 AND p.establishment_id=$2 AND to_char(l.starts_on,'YYYY-MM')<=$3 AND to_char(l.ends_on,'YYYY-MM')>=$3
+      ORDER BY l.starts_on,e.employee_code`,args);
+    return result.rows;
+  }
+
+  @Get('time')
+  @RequireFeatures('department.payroll')
+  @RequirePermissions('payroll.time.manage')
+  async time(@Query() query:unknown){
+    const {header,args}=await this.context(query);
+    if(!header.company)return [];
+    const result=await this.db.query(`SELECT t.id,e.employee_code AS code,p.payroll_code AS employer,t.work_date::text AS date,
+      t.rubric_code AS rubric,t.quantity_milli::text AS quantity,t.status
+      FROM payroll.time_entries t JOIN payroll.employees e ON e.tenant_id=t.tenant_id AND e.id=t.employee_id
+      JOIN payroll.employers p ON p.tenant_id=e.tenant_id AND p.id=e.employer_id
+      WHERE p.tenant_id=$1 AND p.establishment_id=$2 AND to_char(t.work_date,'YYYY-MM')=$3 ORDER BY t.work_date,e.employee_code`,args);
+    return result.rows;
+  }
+
+  @Get('agreements')
+  @RequireFeatures('department.payroll')
+  @RequirePermissions('payroll.collective_agreement.read')
+  async agreements(@Query() query:unknown){
+    const {header,args}=await this.context(query);
+    if(!header.company)return [];
+    const result=await this.db.query(`SELECT a.id,p.payroll_code AS employer,a.agreement_code AS code,a.union_name AS union,
+      a.category_code AS category,a.valid_from::text AS start,a.valid_to::text AS finish,a.status,
+      a.rules_json->'progressions' AS progressions,a.rules_json->'additionalRubrics' AS extras
+      FROM payroll.collective_agreements a JOIN payroll.employers p ON p.tenant_id=a.tenant_id AND p.id=a.employer_id
+      WHERE p.tenant_id=$1 AND p.establishment_id=$2 AND to_char(a.valid_from,'YYYY-MM')<=$3
+        AND (a.valid_to IS NULL OR to_char(a.valid_to,'YYYY-MM')>=$3) ORDER BY a.agreement_code`,args);
+    return result.rows;
   }
 
   // The optional revenue and payroll figures belong only to this preview, never to the URL.
@@ -82,7 +197,7 @@ export class DepartmentDashboardController {
       EXISTS(SELECT 1 FROM tax.period_closures WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3) AS closed`,args);
     const {settings,closed}=config.rows[0]!;
     const {fiscalPack,regimeCode,jurisdictionType,jurisdictionCode}=settings??{};
-    const saved=await this.db.query<TaxRow>(`SELECT a.document_batch_id AS batch,x.result_payload->>'taxCode' AS code,
+    const saved=await this.db.query<TaxRow>(`SELECT a.id,a.document_batch_id AS batch,x.result_payload->>'taxCode' AS code,
         a.status,a.total_tax_cents::text AS tax,coalesce(x.result_payload->>'totalCreditsCents','0') AS credits,
         (SELECT sum((item->>'baseCents')::numeric)::text FROM jsonb_array_elements(x.result_payload->'lines') item) AS base
       FROM tax.assessments a JOIN engine.executions x ON x.tenant_id=a.tenant_id AND x.id=a.execution_id
@@ -97,6 +212,22 @@ export class DepartmentDashboardController {
       LEFT JOIN docs.documents g ON g.tenant_id=d.tenant_id AND g.id=d.source_document_id
         AND g.status='active' AND g.scan_status='clean' AND lower(g.sha256)=lower(d.content_hash)
       WHERE b.tenant_id=$1 AND b.establishment_id=$2 AND b.competence=$3 GROUP BY b.id,b.status,b.received_count ORDER BY b.id`,[...args,closed]);
+    const documents=await this.db.query(`SELECT d.id,d.batch_id AS batch,d.document_key AS key,d.document_type AS type,
+      d.issued_at::date::text AS date,d.gross_amount_cents::text AS gross,d.status
+      FROM tax.fiscal_documents d WHERE d.tenant_id=$1 AND d.establishment_id=$2 AND d.competence=$3
+      ORDER BY d.issued_at DESC,d.id`,args);
+    const portfolio=await this.db.query(`WITH by_code AS (
+      SELECT a.establishment_id AS id,coalesce(x.result_payload->>'taxCode',a.id::text) AS code,
+        sum(a.total_tax_cents-coalesce((x.result_payload->>'totalCreditsCents')::numeric,0)) AS net,
+        count(*) FILTER(WHERE a.status='requires_review') AS pending
+      FROM tax.assessments a JOIN engine.executions x ON x.tenant_id=a.tenant_id AND x.id=a.execution_id
+      WHERE a.tenant_id=$1 AND a.competence=$2 AND a.status<>'cancelled' GROUP BY 1,2
+    ), amounts AS (
+      SELECT id,sum(greatest(net,0))::text AS payable,sum(greatest(-net,0))::text AS credits,sum(pending)::int AS pending FROM by_code GROUP BY 1
+    ), docs AS (
+      SELECT establishment_id AS id,count(*)::int AS documents,sum(gross_amount_cents)::text AS gross
+      FROM tax.fiscal_documents WHERE tenant_id=$1 AND competence=$2 AND status='validated' GROUP BY 1
+    ) SELECT id,documents,gross,payable,credits,pending FROM amounts FULL JOIN docs USING(id)`,[args[0],args[2]]);
     const valid=batches.rows.filter(b=>b.status==='validated' && b.docs.length===Number(b.count) && b.docs.every(d=>d.status==='validated'));
     const notices=new Set<string>();
     const fiscal={
@@ -105,7 +236,7 @@ export class DepartmentDashboardController {
       gross:valid.flatMap(b=>b.docs).reduce((n,d)=>n+BigInt(d.gross),0n).toString(),
       taxes:saved.rows,needsRevenue:false,needsPayroll:false
     };
-    const finish=()=>({...header,fiscal:{...fiscal,notices:[...notices]}});
+    const finish=()=>({...header,portfolio:portfolio.rows,documents:documents.rows,lots:batches.rows.map(({id,count,status})=>({id,count,status})),fiscal:{...fiscal,notices:[...notices]}});
     if(batches.rows.length!==valid.length)notices.add('Há lotes fora da prévia. Confira a validação dos documentos e a origem no GED.');
     if(closed)return finish();
     if(!fiscalPack||!regimeCode||!jurisdictionType||!jurisdictionCode){
