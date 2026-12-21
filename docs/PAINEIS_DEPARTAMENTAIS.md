@@ -4,6 +4,8 @@ Consulte também o [mapa de menus, integrações e acesso ao portal](MENUS_E_POR
 
 ## Como navegar
 
+Para conhecer os dois cadastros de teste e ver os valores por competência, consulte o [roteiro de conferência dos controles](HOMOLOGACAO_2026.md#onde-consultar-os-controles-gravados). Os atalhos **Meses com movimento** seguem a empresa e o módulo selecionados.
+
 Na página inicial, escolha [Pessoal](http://localhost:3000/departments/operations?module=payroll), [Contábil](http://localhost:3000/departments/operations?module=accounting) ou [Fiscal](http://localhost:3000/departments/operations?module=fiscal). O topo reúne empresa, competência e troca de módulo. Em telas pequenas, use a lista **Rotinas** ou deslize a faixa de atalhos.
 
 - **Visão geral** reúne indicadores clicáveis. Cada indicador abre a rotina correspondente.

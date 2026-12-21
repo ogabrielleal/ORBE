@@ -37,7 +37,9 @@ const one = async (sql, args=[]) => {
 
 // Change the signed identity within this one transaction for independent review.
 async function as(actor) {
-  const ctx = signRequestContext(actor,tenant,String(Math.floor(Date.now()/1000)),process.env.ORBE_CONTEXT_HMAC_SECRET);
+  // Both roles belong to this transaction. Preserve the original request timestamp.
+  const issuedAt=(await one("SELECT current_setting('app.context_issued_at') AS issued")).issued;
+  const ctx=signRequestContext(actor,tenant,issuedAt,process.env.ORBE_CONTEXT_HMAC_SECRET);
   await db.query("SELECT set_config('app.user_id',$1,true),set_config('app.context_issued_at',$2,true),set_config('app.context_signature',$3,true)",
     [ctx.userId,ctx.issuedAt,ctx.signature]);
   assert.equal((await one('SELECT core.current_user_id() AS id')).id,actor);

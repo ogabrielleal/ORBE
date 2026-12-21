@@ -6,7 +6,7 @@ type Cents=string|null;
 export type Staff={id:string;employerId:string;code:string;employer:string;category:string;admission:string;termination:string|null;salary:string;status:string};
 export type Slip={employeeId:string;code:string;gross:string;net:string;deductions:string;inss:Cents;irrf:Cents;fgts:Cents;advance?:Cents;installment?:string};
 export type Run={id:string;type:string;employer:string;net:string;gross:string;deductions:string;charges:Cents;items:Slip[];status:string};
-export type Tax={id?:string;code:string|null;status:string;tax:string;credits:string;batch:string|null;base:Cents};
+export type Tax={id?:string;rbt12?:Cents;code:string|null;status:string;tax:string;credits:string;batch:string|null;base:Cents};
 type Entry={id:string;number:string;date:string;description:string;source:string;debit:string;credit:string;status:string};
 export type Accounting={posted:number;pending:number;closed:boolean;accounts:{code:string;name:string;debit:string;credit:string}[];entries:Entry[]};
 export type Company={id:string;name:string;cnpj:string};
@@ -25,7 +25,8 @@ export type Records={
   lots?:{id:string;count:number;status:string}[];
   obligations?:{id:string;obligationCode:string;dueDate:string;status:string;jurisdictionType:string}[];
   rules?:{id:string;code:string;name:string;activeVersion:number;activeVersionId:string;versionStatus:string;status:string}[];
-  unavailable?:string[];
+  unavailable?:string[];months?:string[];
+  statements?:{type:'BALANCE_SHEET'|'INCOME_STATEMENT'|'CASH_FLOW';start:string|null;total:string;lines:{label:string;amountCents:string}[]}[];
 };
 const captions:Record<string,string>={preview:'Prévia',draft:'Rascunho',approved:'Aprovado',closed:'Fechado',active:'Ativo',inactive:'Inativo',pending:'Pendente',posted:'Postado',requires_review:'Em revisão',under_review:'Em revisão',in_review:'Em revisão',requested:'Solicitado',cancelled:'Cancelado',validated:'Validado',rejected:'Rejeitado',transmitted:'Transmitido',terminated:'Desligado',in_progress:'Em andamento',prepared:'Preparado',reviewed:'Revisado',received:'Recebido',MONTHLY:'Mensal',ADVANCE:'1ª parcela',FINAL:'Quitação',VACATION:'Férias',THIRTEENTH:'13º salário',PRO_LABORE:'Pró-labore',TERMINATION:'Rescisão',COMPLEMENTARY:'Complementar',DEBIT:'Devedora',CREDIT:'Credora',ASSET:'Ativo',LIABILITY:'Passivo',EQUITY:'Patrimônio líquido',REVENUE:'Receita',EXPENSE:'Despesa',FEDERAL:'Federal',STATE:'Estadual',MUNICIPAL:'Municipal',MANUAL:'Manual',PAYROLL_RUN:'Folha',FISCAL_ASSESSMENT:'Fiscal',DEPRECIATION_RUN:'Depreciação'};
 export const title=(value?:string)=>value?captions[value]??value.replaceAll('_',' '):'—';
@@ -133,6 +134,14 @@ export function reports(dept:Department,data:Records,taxes:Tax[],id=data.company
     add('journal','Diário','journal overview',cols,entries.map(entryRow));
     add('pending','Aguardando postagem','close',cols,entries.filter(e=>['draft','validated','approved','requires_review'].includes(e.status)).map(entryRow));
     add('integrations','Lançamentos integrados','integrations',cols,entries.filter(e=>e.source&&e.source!=='MANUAL').map(entryRow));
+    const names={BALANCE_SHEET:'Balanço patrimonial',INCOME_STATEMENT:'DRE',CASH_FLOW:'Fluxo de caixa'};
+    const totals={BALANCE_SHEET:'Diferença entre os lados',INCOME_STATEMENT:'Resultado',CASH_FLOW:'Variação de caixa'};
+    for(const st of data.statements??[]){
+      const start=st.start==='INCEPTION'?'Início dos registros':st.start??'Início não informado';
+      add('statement-'+st.type,names[st.type],'statements','Linha|Valor',
+        [...st.lines.map(row=>({cells:[row.label,brl(row.amountCents)]})),{cells:[totals[st.type],brl(st.total)]}],
+        'Última versão aprovada · '+start+' até '+data.competence+'. Valores conforme os sinais do mapeamento.');
+    }
     add('balance','Movimento por conta','balance statements accounts close','Conta|Descrição|Débitos|Créditos|Débitos − créditos',(a?.accounts??[]).map(r=>({cells:[r.code,r.name,brl(r.debit),brl(r.credit),brl(BigInt(r.debit)-BigInt(r.credit))]})),'Movimento postado no mês, sem saldo de abertura.');
     add('ledger','Razão','balance reconcile','Conta|Data|Lançamento|Histórico|Débito|Crédito',(data.ledger??[]).map(r=>({cells:[r.code,date(r.date),r.number,r.description,brl(r.debit),brl(r.credit)]})));
     add('chart','Plano de contas','accounts','Código|Conta|Tipo|Natureza|Situação',(data.chart??[]).map(a=>({cells:[a.accountCode,a.accountName,title(a.accountType),title(a.normalSide),a.active?'Ativa':'Inativa']})),'Plano compartilhado pelo escritório.');
@@ -141,7 +150,8 @@ export function reports(dept:Department,data:Records,taxes:Tax[],id=data.company
   if(dept==='fiscal'){
     add('documents','Escrituração de documentos','docs','Data|Tipo|Chave|Lote|Valor|Situação|No total validado',(data.documents??[]).map(d=>({cells:[date(d.date),d.type,d.key,d.batch.slice(0,8),brl(d.gross),title(d.status),d.eligible==null?'—':d.eligible?'Sim':'Não'],open:d.status!=='validated'?{key:'fiscalReview',target:d.id}:undefined})));
     add('lots','Lotes','docs','Identificador|Documentos|Situação',(data.lots??[]).map(l=>({cells:[l.id,l.count,title(l.status)]})));
-    add('assess','Apurações e prévias','assess taxes close','Tributo|Lote|Base|Débitos|Créditos|Saldo|Situação',taxes.map(t=>({cells:[t.code??'Sem código',t.batch?.slice(0,8)??'—',brl(t.base),brl(t.tax),brl(t.credits),brl(BigInt(t.tax)-BigInt(t.credits)),title(t.status)],open:t.status==='requires_review'&&t.id?{key:'fiscalApprove',target:t.id}:undefined})));
+    const history=taxes.some(t=>t.rbt12!=null);
+    add('assess','Apurações e prévias','assess taxes close','Tributo|Lote|Base|'+(history?'RBT12|':'')+'Débitos|Créditos|Saldo|Situação',taxes.map(t=>({cells:[t.code??'Sem código',t.batch?.slice(0,8)??'—',brl(t.base),...(history?[brl(t.rbt12)]:[]),brl(t.tax),brl(t.credits),brl(BigInt(t.tax)-BigInt(t.credits)),title(t.status)],open:t.status==='requires_review'&&t.id?{key:'fiscalApprove',target:t.id}:undefined})));
     add('obligations','Agenda de obrigações','obligations close overview','Obrigação|Jurisdição|Vencimento|Situação',(data.obligations??[]).map(o=>({cells:[o.obligationCode,title(o.jurisdictionType),date(o.dueDate),title(o.status)],open:!['transmitted','cancelled'].includes(o.status)?{key:'fiscalObligationTransition',target:o.id}:undefined})));
   }
   add('checks','Conferência da competência','close','Indicador|Origem dos valores|Valor 1|Valor 2|Diferença|Verificação',

@@ -1,8 +1,40 @@
 # ORBE | Conferência de Pessoal, Fiscal e Contábil em 2026
 
-**Situação** — Os controles técnicos passaram. A conferência de clientes e o aceite do responsável permanecem pendentes. O escritório local acessível estava sem estabelecimentos, folhas, apurações, lançamentos ou documentos de origem. As empresas A e B são fictícias. As tabelas públicas e as hipóteses comerciais usadas nos cálculos estão identificadas abaixo.
+**Situação** — Os controles técnicos passaram. A conferência de clientes e o aceite do responsável permanecem pendentes. A base local de desenvolvimento agora contém os dois controles persistentes, com 13 processamentos de folha, 8 apurações e 31 lançamentos. As empresas A e B são fictícias. As tabelas públicas e as hipóteses comerciais usadas nos cálculos estão identificadas abaixo.
 
-## Conferência integrada por estabelecimento e competência
+## Onde consultar os controles gravados
+
+1. Abra [Pessoal](http://localhost:3000/departments/operations?module=payroll&competence=2026-01), [Fiscal](http://localhost:3000/departments/operations?module=fiscal&competence=2026-01) ou [Contábil](http://localhost:3000/departments/operations?module=accounting&competence=2026-01). Estes links selecionam janeiro de 2026.
+2. Selecione **Controle A · Teste ORBE** ou **Controle B · Teste ORBE**. Use os botões **Meses com movimento** logo abaixo da seleção de empresa. Eles mostram até 24 competências recentes do módulo. Janeiro e fevereiro permitem comparar as duas empresas em **Todas as empresas**. Nos demais meses de controle, só uma tem movimento.
+3. Em **Relatórios → Conferência da competência**, verifique a coluna **Diferença**. Para ver os detalhes, abra **Por funcionário** no Pessoal, **Apurações e prévias** no Fiscal ou **Movimento por conta**, **DRE**, **Balanço patrimonial** e **Fluxo de caixa** no Contábil. Os demonstrativos mostram a última versão aprovada de cada tipo. Use **Exportar CSV** para levar a seleção para a planilha.
+
+| Empresa | Mês de 2026 | Evento principal | Líquidos de todas as folhas | DAS | Débitos = créditos | Resultado |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| A | Janeiro | Folha mensal | 3.631,42 | 5.320,00 | 109.640,00 | 90.360,00 |
+| A | Fevereiro | Adiantamento de R$ 1.000,00 | 2.631,42 | 3.922,00 | 79.242,00 | 61.758,00 |
+| A | Abril | Férias de 30 dias | 4.662,72 | 3.720,00 | 69.479,99 | 50.520,01 |
+| A | Junho | Rescisão e nova admissão | 8.986,73 | 3.210,00 | 65.516,67 | 35.483,33 |
+| B | Janeiro | Folha mensal com IRRF | 4.973,39 | 400,00 | 16.880,00 | 3.120,00 |
+| B | Fevereiro | Adiantamento de R$ 1.200,00 | 3.773,39 | 480,00 | 20.160,00 | 5.040,00 |
+| B | Novembro | Mensal e primeira parcela do 13º | 7.973,39 | 480,00 | 22.200,00 | 4.800,00 |
+| B | Dezembro | Mensal, quitação do 13º e pró-labore | 11.906,76 | 960,00 | 43.680,00 | 4.320,00 |
+
+Valores em reais. A coluna de líquidos soma todos os processamentos do mês. O indicador **Folha mensal** exclui as folhas especiais. Em abril, por exemplo, esse indicador é zero e o líquido está em **Férias**. Em dezembro, os R$ 11.906,76 se dividem entre folha mensal de R$ 4.973,39, quitação do 13º de R$ 1.973,39 e pró-labore de R$ 4.959,98.
+
+Os oito períodos estão fechados para preservar os cálculos. Para confrontar os três módulos, abra **Contábil → Revisão e fechamento → Comparar competência fechada dos três módulos**. Em `var/controle-2026` há um JSON por empresa e mês, por exemplo `controle-A-2026-01.json`. Os arquivos usam os identificadores da instalação local e valores esperados em centavos. Esses controles permitem verificar o funcionamento interno. O aceite de um cliente exige referências de origem independente.
+
+### Movimentação fiscal e contábil acrescentada às folhas especiais
+
+| Empresa | Competência | Vendas à vista | RBT12 informada | Variação de caixa |
+| --- | --- | ---: | ---: | ---: |
+| A | 04/2026 | 60.000,00 | 420.000,00 | 60.000,00 |
+| A | 06/2026 | 50.000,00 | 450.000,00 | 49.000,00 |
+| B | 11/2026 | 12.000,00 | 42.000,00 | 12.000,00 |
+| B | 12/2026 | 24.000,00 | 34.000,00 | 24.000,00 |
+
+As vendas desses quatro meses são hipóteses complementares para permitir a consulta dos três módulos. A RBT12 é uma entrada do cenário. Cada venda tem um arquivo JSON de controle no GED, sem valor fiscal. Cada competência tem uma apuração de DAS, lançamentos postados e três demonstrações aprovadas. O adiantamento do 13º em novembro foi reconhecido no ativo e baixado na quitação de dezembro. Os saldos a pagar são provisões de teste. Não houve transmissão nem pagamento.
+
+## Conferência integrada de janeiro e fevereiro
 
 Os valores estão em reais. A e B simulam comércio no Simples Nacional, Anexo I, com receita integralmente tributável, sem substituição, monofásico ou segregações adicionais. RBT12 e salários são entradas de controle. Para cada empresa, o teste processou um vínculo mensal sem dependentes. Não há CPP, RAT ou terceiros adicionais fora do DAS neste cenário. O encargo da folha aqui é o FGTS. Os adiantamentos de fevereiro foram pagos e baixados no próprio mês.
 
@@ -72,13 +104,16 @@ Outros testes exercitam fator R, lucro real, IRPJ presumido e adicional, retenç
 
 | Execução local | Resultado |
 | --- | --- |
-| Compilação, tipagem, verificações P0–P3 e SQL | Passaram. 1.111 consultas estáticas verificadas. |
+| Compilação, tipagem, verificações P0–P3 e SQL | Passaram. 1.115 consultas estáticas verificadas. |
 | `pnpm test` | 147 testes na API e 20 na web e scripts, sem falhas ou casos ignorados. |
 | `pnpm test:ui` | Login e logout, 13 rotas e 250 requisições sem falha. |
-| `pnpm test:2026` | 112 campos confrontados após fechamento integrado, 27 por empresa em janeiro e 29 por empresa em fevereiro. Mais quatro fechamentos de folha com nove processamentos. |
-| Navegador no mesmo comando | 57 indicadores, 96 verificações internas e 47 exportações CSV. Três desses arquivos incluem diferenças intencionais de R$ 0,01 e valor ausente, detectados também nas telas. |
+| `pnpm test:2026` | 261 campos após fechamento integrado. São 112 em janeiro e fevereiro e 149 nas outras quatro competências. |
+| Navegador no mesmo comando | 73 indicadores, 136 verificações internas e 71 exportações CSV. Três desses arquivos incluem diferenças intencionais de R$ 0,01 e valor ausente, detectados também nas telas. |
+| `pnpm test:2026:live` | 73 indicadores, 136 verificações e 92 arquivos CSV com dados obtidos pela API local, incluindo 24 demonstrativos aprovados. |
 
-Para repetir, use a base local de desenvolvimento migrada e inicializada com as identidades de teste, Keycloak, API compilada e interface ativa. Execute os comandos da tabela na raiz. O [teste de integração](../scripts/check-departments.mjs) chama os serviços e controladores no PostgreSQL e reverte a transação. O [roteiro de valores](../scripts/verify-2026.mjs) contém as entradas e expectativas em centavos. Após a reversão, o [navegador](../scripts/check-2026-ui.mjs) faz login no Keycloak local e reproduz as respostas limitadas aos controles para conferir os painéis e arquivos. Essa etapa separada não atesta um fluxo HTTP completo com dados de cliente persistidos.
+A [carga local](../scripts/seed-2026.mjs) usa `pnpm seed:2026` para instalar os controles somente na base de desenvolvimento. O comando requer a API compilada, armazenamento local e ClamAV local na porta configurada. Os documentos passam pelo serviço de upload e verificação. Uma segunda execução preserva os cadastros existentes e verifica os dados. A conferência posterior à gravação comparou 261 valores e verificou os oito arquivos no GED. O comando `pnpm test:2026:live` usa a base gravada e as respostas HTTP do sistema.
+
+Para repetir o teste isolado, use a base local de desenvolvimento migrada e inicializada com as identidades de teste, Keycloak, API compilada e interface ativa. Execute os comandos da tabela na raiz. O [teste de integração](../scripts/check-departments.mjs) chama os serviços e controladores no PostgreSQL e reverte a transação. O [roteiro de valores](../scripts/verify-2026.mjs) contém as entradas e expectativas em centavos. Após a reversão, o [navegador](../scripts/check-2026-ui.mjs) faz login no Keycloak local e reproduz as respostas limitadas aos controles para conferir os painéis e arquivos. Essa etapa separada não atesta um fluxo HTTP completo com dados de cliente persistidos.
 
 ## Como concluir o aceite por empresa
 

@@ -4,7 +4,7 @@
 
 ## Atualização da execução
 
-A [conferência atual](GUIA_CALCULOS.md#resultados-da-execução-local) registra 21 migrações, 167 testes da suíte principal, 1.111 consultas estáticas e 78 opções de processo. O [registro por empresa e competência](HOMOLOGACAO_2026.md) detalha os 112 campos de referência, a folha, os painéis e os arquivos CSV.
+A [conferência atual](GUIA_CALCULOS.md#resultados-da-execução-local) registra 21 migrações, 167 testes da suíte principal, 1.115 consultas estáticas e 78 opções de processo. O [registro por empresa e competência](HOMOLOGACAO_2026.md) detalha os 261 campos de referência, a folha, os painéis e os arquivos CSV.
 
 O [mapa de navegação](MENUS_E_PORTAL.md) cobre as 13 rotas, a separação dos setores, o login do cliente e a página de serviços. A verificação de restauração local confirmou 21 migrações e a tabela de reinos do Keycloak.
 

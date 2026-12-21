@@ -3,22 +3,36 @@ import assert from 'node:assert/strict';
 import {readFileSync,existsSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {cases,extraPayroll} from './verify-2026.mjs';
+import {cases,extraPayroll,periods} from './verify-2026.mjs';
 
 const root=resolve(import.meta.dirname,'..');
 process.loadEnvFile(resolve(root,'.env'));
 const origin='http://localhost:3000';
 const api='http://localhost:3001/api/v1/tenants/current/';
-execFileSync(process.execPath,[resolve(root,'scripts/check-departments.mjs')],{
-  cwd:root,env:{...process.env,ORBE_TEST_DASHBOARDS:'1'},stdio:'inherit'
-});
-const fixtures=JSON.parse(readFileSync(resolve(root,'.tmp/controls-2026.json'),'utf8'));
-assert.equal(fixtures.length,cases.length+extraPayroll.length);
+const live=process.argv.includes('--live');
+let fixtures;
+if(live){
+  // Use only the reference IDs. All dashboard and report data must come from the live HTTP API.
+  fixtures=periods.map(c=>{
+    const ref=JSON.parse(readFileSync(resolve(root,'var/controle-2026/controle-'+c.company+'-'+c.competence+'.json'),'utf8'));
+    const company={id:ref.establishmentId,name:'Controle '+c.company+' · Teste ORBE'};
+    return {company:c.company,competence:c.competence,payroll:{company},accounting:{company},fiscal:{company}};
+  });
+}else{
+  execFileSync(process.execPath,[resolve(root,'scripts/check-departments.mjs')],{
+    cwd:root,env:{...process.env,ORBE_TEST_DASHBOARDS:'1'},stdio:'inherit'
+  });
+  fixtures=JSON.parse(readFileSync(resolve(root,'.tmp/controls-2026.json'),'utf8'));
+}
+assert.equal(fixtures.length,periods.length);
 const browser=await chromium.launch({channel:process.env.ORBE_BROWSER||(existsSync('C:/Program Files/Google/Chrome/Application/chrome.exe')?'chrome':undefined)});
 const page=await browser.newPage({locale:'pt-BR',viewport:{width:1440,height:960}});
-page.setDefaultTimeout(10000);
+page.setDefaultTimeout(live?30000:10000);
 const errors=[];
 page.on('pageerror',e=>errors.push(e.message));
+if(live)page.on('response',res=>{
+  if(res.url().startsWith(api)&&res.status()>=400)errors.push(res.status()+' '+new URL(res.url()).pathname);
+});
 let exportsChecked=0,indicators=0,comparisons=0;
 const brl=n=>'R$ '+(n/100).toLocaleString('pt-BR',{maximumFractionDigits:2,minimumFractionDigits:2});
 const amounts={
@@ -32,6 +46,18 @@ const section=name=>nav.getByRole('button',{name,exact:true}).click();
 const chooseReport=name=>view.getByRole('navigation',{name:'Relatórios disponíveis'}).getByRole('button',{name,exact:true}).click();
 const company=page.getByRole('combobox',{name:'Empresa',exact:true});
 const month=page.getByLabel('Competência',{exact:true});
+async function selectPeriod(c,id){
+  if(await company.inputValue()!==id){
+    await company.selectOption(id);
+    await page.waitForLoadState('networkidle');
+  }
+  const label=c.competence.slice(5)+'/2026';
+  const button=page.getByRole('navigation',{name:'Competências com movimento'}).getByRole('button',{name:label});
+  await button.click();
+  await page.waitForLoadState('networkidle');
+  assert.equal(await month.inputValue(),c.competence);
+  assert.equal(await button.getAttribute('aria-pressed'),'true');
+}
 const report=async(c,name,values)=>{
   const pending=page.waitForEvent('download');
   await view.getByRole('button',{name:'Exportar CSV'}).click();
@@ -52,28 +78,30 @@ try{
   await page.locator('#password').fill(process.env.ORBE_DEV_USER_PASSWORD);
   await page.locator('#kc-login').click();
   await page.getByRole('button',{name:'Sair',exact:true}).waitFor();
-  // The DB scenarios have already rolled back. Replay their exact scoped responses.
-  await page.route(api+'department-dashboard/**',route=>{
-    const req=route.request(),url=new URL(req.url()),dept=url.pathname.split('/').at(-1);
-    if(!Object.hasOwn(amounts,dept))return route.fulfill({json:[]});
-    const params=req.method()==='POST'?req.postDataJSON():Object.fromEntries(url.searchParams);
-    const rows=fixtures.filter(r=>r[dept]&&r.competence===params.competence);
-    const hit=rows.find(r=>r[dept].company.id===params.establishmentId)??rows[0];
-    const json=hit?hit[dept]:{companies:fixtures[0][dept].companies,company:fixtures[0][dept].company,competence:params.competence};
-    return route.fulfill({json});
-  });
-  await page.route(api+'engines/**',route=>route.fulfill({json:[]}));
-  await page.route(api+'calculation-defaults',route=>route.fulfill({json:{offices:[],employers:[],partners:[]}}));
+  if(!live){
+    // The DB scenarios have already rolled back. Replay their exact scoped responses.
+    await page.route(api+'department-dashboard/**',route=>{
+      const req=route.request(),url=new URL(req.url()),dept=url.pathname.split('/').at(-1);
+      if(!Object.hasOwn(amounts,dept))return route.fulfill({json:[]});
+      const params=req.method()==='POST'?req.postDataJSON():Object.fromEntries(url.searchParams);
+      const rows=fixtures.filter(r=>r[dept]&&r.competence===params.competence);
+      const current=(fixtures.find(r=>r[dept].company.id===params.establishmentId)??fixtures[0])[dept];
+      const hit=rows.find(r=>r[dept].company.id===current.company.id);
+      const json=hit?hit[dept]:{companies:current.companies,company:current.company,months:current.months,competence:params.competence};
+      return route.fulfill({json});
+    });
+    await page.route(api+'engines/**',route=>route.fulfill({json:[]}));
+    await page.route(api+'calculation-defaults',route=>route.fulfill({json:{offices:[],employers:[],partners:[]}}));
+  }
   for(const dept of Object.keys(amounts)){
-    await page.goto(origin+'/departments/operations?module='+dept);
+    await page.goto(origin+'/departments/operations?module='+dept+'&competence=2026-01');
     await company.waitFor();
     await page.waitForLoadState('networkidle');
-    for(const c of cases){
+    assert.equal(await month.inputValue(),'2026-01');
+    for(const c of dept==='payroll'?cases:periods){
       const entry=fixtures.find(x=>x.company===c.company&&x.competence===c.competence)[dept];
-      if(await month.inputValue()!==c.competence)await month.fill(c.competence);
+      await selectPeriod(c,entry.company.id);
       await view.getByRole('button',{name:'Relatórios',exact:true}).waitFor();
-      await page.waitForLoadState('networkidle');
-      await company.selectOption(entry.company.id);
       await page.waitForLoadState('networkidle');
       await section('Visão geral');
       assert.equal(await company.inputValue(),entry.company.id);
@@ -102,16 +130,24 @@ try{
       }
       if(dept==='fiscal'){
         await chooseReport('Apurações e prévias');
-        await report(c,entry.company.name,[c.sales,c.das]);
+        await report(c,entry.company.name,[c.sales,c.das,c.rbt]);
       }
       if(dept==='accounting'){
         await chooseReport('Movimento por conta');
-        await report(c,entry.company.name,[c.sales,c.das,c.gross,c.deductions-c.advance,c.net,c.fgts]);
+        await report(c,entry.company.name,[c.sales,c.das,c.gross-c.granted,c.inss+c.irrf,c.net,c.fgts]);
+        if(live){
+          for(const [name,expected] of [['DRE',c.income],['Fluxo de caixa',c.sales-c.advance],['Balanço patrimonial',0]]){
+            await chooseReport(name);
+            const output=await report(c,entry.company.name,[expected]);
+            assert.equal(await view.locator('tbody tr').last().locator('td').last().textContent(),brl(expected));
+            assert.ok(output.trimEnd().endsWith('"'+brl(expected)+'"'));
+          }
+        }
       }
       await section('Todas as empresas');
       const total=await view.locator('tbody tr').last().innerText();
       const keys={payroll:['net','inss','irrf','fgts'],accounting:['posted'],fiscal:['sales','das']}[dept];
-      const sums=keys.map(k=>cases.filter(x=>x.competence===c.competence).reduce((n,x)=>n+x[k],0));
+      const sums=keys.map(k=>periods.filter(x=>x.competence===c.competence).reduce((n,x)=>n+x[k],0));
       for(const sum of sums)assert.ok(total.includes(brl(sum)),total+' / '+brl(sum));
       await report(c,'Todas as empresas',sums);
       await company.selectOption(entry.company.id);
@@ -123,10 +159,7 @@ try{
       const labels={MONTHLY:'Folha mensal',THIRTEENTH:'13º salário',VACATION:'Férias',TERMINATION:'Rescisões',PRO_LABORE:'Pró-labore'};
       for(const c of extraPayroll){
         const entry=fixtures.find(x=>x.competence===c.competence&&x.company===c.company).payroll;
-        await month.fill(c.competence);
-        await page.waitForLoadState('networkidle');
-        await company.selectOption(entry.company.id);
-        await page.waitForLoadState('networkidle');
+        await selectPeriod(c,entry.company.id);
         await section('Visão geral');
         const totals=[1,2,3].map(i=>Object.values(c.runs).reduce((n,r)=>n+r[i],0));
         const cards=Object.entries(c.runs).map(([type,r])=>[labels[type],r[0]]);
@@ -140,9 +173,8 @@ try{
         await chooseReport('Por funcionário');
         const csv=await report(c,entry.company.name,Object.values(c.runs).flat());
         const lines=view.locator('tbody tr');
-        assert.equal(await lines.count(),entry.runs.length);
-        for(const run of entry.runs){
-          const [net,inss,irrf,fgts]=c.runs[run.type];
+        assert.equal(await lines.count(),Object.keys(c.runs).length);
+        for(const [net,inss,irrf,fgts] of Object.values(c.runs)){
           const expected=[inss,irrf,fgts,net].map(brl);
           const row=lines.filter({hasText:brl(net)});
           const cells=await row.locator('td').allTextContents();
@@ -157,6 +189,7 @@ try{
         console.log('Pessoal misto',c.competence,'OK');
       }
     }
+    if(live)continue;
     // Modify only the in-memory replay. The same page must distinguish an
     // unavailable value from a one-cent difference on a different indicator.
     const target=fixtures.find(f=>f.company==='B'&&f.competence==='2026-01')[dept];

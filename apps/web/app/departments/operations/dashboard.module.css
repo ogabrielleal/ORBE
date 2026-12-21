@@ -221,3 +221,9 @@
  .content .command button:first-child{flex-basis:130px}
 }
 @media print{.mobileNav{display:none}}
+
+.periods{display:flex;align-items:center;gap:8px;overflow-x:auto;padding:10px 3px 5px;color:var(--sub);font-size:13px;white-space:nowrap}
+.periods strong{margin-right:5px}
+.periods button{font:inherit;font-weight:650;color:var(--green);background:white;cursor:pointer;padding:7px 13px;border-radius:8px;border:1px solid #b9d2d7}
+.periods button:hover,.periods button[aria-pressed=true]{color:white;background:var(--green);border-color:var(--green)}
+@media print{.periods{display:none}}

@@ -77,7 +77,7 @@ Em **Configurações de cálculo → Contabilização de tributos, créditos e f
 
 A [conferência de 2026](HOMOLOGACAO_2026.md) mostra as referências, o resultado por empresa e mês e os requisitos para o aceite. Use `pnpm test:2026` com os serviços em execução para repetir o teste de banco, painéis e CSV.
 
-A compilação e a suíte P0–P3 passaram. A última execução de `pnpm test` incluiu 147 testes da API e 20 de web e scripts, com zero falhas. Os 15 testes de formatos oficiais também fazem parte da suíte da API. A verificação de SQL preparou 1.111 consultas estáticas sem erros e executou 14 rotinas de conferência. A cópia cifrada foi restaurada em bancos temporários com 21 migrações e a tabela de reinos do Keycloak.
+A compilação e a suíte P0–P3 passaram. A última execução de `pnpm test` incluiu 147 testes da API e 20 de web e scripts, com zero falhas. Os 15 testes de formatos oficiais também fazem parte da suíte da API. A verificação de SQL preparou 1.115 consultas estáticas sem erros e executou 14 rotinas de conferência. A cópia cifrada foi restaurada em bancos temporários com 21 migrações e a tabela de reinos do Keycloak.
 
 O navegador completou login e logout, abriu 13 rotas e selecionou 78 processos. Foram registradas 250 requisições sem falha. O teste verificou a abertura dos painéis, a troca de mês e os atalhos do catálogo. Com respostas simuladas, verificou cadastro, cancelamento de edição, alteração de conta, troca de empresa, abertura da apuração por lote e reaplicação de padrões. A integração em PostgreSQL verificou gravação, releitura, conflito de versão e cálculo, com reversão dos dados de teste. Não foram enviadas obrigações nem realizados pagamentos.
 

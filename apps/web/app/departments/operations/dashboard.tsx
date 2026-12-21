@@ -157,7 +157,7 @@ function Taxes({data,open}:{data:Fiscal;open?:(tax:Tax)=>void}){
         {filter!=='all'&&<p>Saldo devedor {brl(total.payable)} · Saldo credor {brl(total.credit)}</p>}
       </div>
       <aside><h3>{current.code??'Detalhamento'} <small>{titles[current.status]??current.status}</small></h3>
-        <dl>{[['Base de cálculo',brl(current.base)],['Débitos',brl(current.tax)],['Créditos',brl(current.credits)],[BigInt(current.tax)<BigInt(current.credits)?'Saldo credor':'Valor líquido',brl(BigInt(current.tax)<BigInt(current.credits)?BigInt(current.credits)-BigInt(current.tax):BigInt(current.tax)-BigInt(current.credits))]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+        <dl>{[['Base de cálculo',brl(current.base)],...(current.rbt12!=null?[['Receita de 12 meses (RBT12)',brl(current.rbt12)]]:[]),['Débitos',brl(current.tax)],['Créditos',brl(current.credits)],[BigInt(current.tax)<BigInt(current.credits)?'Saldo credor':'Valor líquido',brl(BigInt(current.tax)<BigInt(current.credits)?BigInt(current.credits)-BigInt(current.tax):BigInt(current.tax)-BigInt(current.credits))]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         {open&&current.status==='preview'&&<button className={s.primary} onClick={()=>open(current)}>Conferir apuração</button>}
       </aside>
     </div>:<p className={s.empty}>{data.taxes.length?'Nenhum valor neste filtro.':data.closed?'Sem apurações registradas.':!data.validated?'Receba e valide um lote para calcular os impostos.':'Nenhum tributo calculado. Confira os dados abaixo.'}</p>}
@@ -189,9 +189,16 @@ export function Dashboard({department,render}:{department:Department;render:(sco
   function reset(){
     setExample(undefined);if(section==='settings')setSection('overview');setView('overview');setData(undefined);setScope(undefined);setError('');setSalary('');setRevenue('');setLoading(true);
   }
-  function switchTenant(id:string){
+  function switchTenant(id:string,initial=false){
     reset();setTenant(id);localStorage.setItem('orbe.activeTenant',id);
     setCompany(localStorage.getItem('orbe:office:'+id)??'');
+    const link=initial?new URLSearchParams(window.location.search).get('competence'):null;
+    if(link&&monthPattern.test(link)){
+      localStorage.setItem('orbe:month:'+id,link);
+      const url=new URL(window.location.href);
+      url.searchParams.delete('competence');
+      window.history.replaceState(window.history.state,'',url);
+    }
     const saved=localStorage.getItem('orbe:month:'+id)??'';
     setMonth(monthPattern.test(saved)?saved:monthOf(new Date()));
   }
@@ -209,7 +216,7 @@ export function Dashboard({department,render}:{department:Department;render:(sco
       if(!alive)return;
       setMembers(me.memberships);
       const chosen=me.memberships.find(m=>m.tenantId===localStorage.getItem('orbe.activeTenant'))??me.memberships[0];
-      if(chosen)switchTenant(chosen.tenantId);
+      if(chosen)switchTenant(chosen.tenantId,true);
       else {setLoading(false);setError('Nenhum escritório vinculado ao usuário.');}
     }).catch(()=>{if(alive){setLoading(false);setError('Não foi possível carregar os escritórios.');}});
     return ()=>{alive=false;};
@@ -236,7 +243,7 @@ export function Dashboard({department,render}:{department:Department;render:(sco
           const engines='/tenants/current/engines/';
           const sources:Record<string,string>={rules:engines+'rules/packs?departmentCode='+department.toUpperCase()};
           if(department==='payroll')Object.assign(sources,{leaves:endpoint+'leaves'+query,time:endpoint+'time'+query,agreements:endpoint+'agreements'+query});
-          if(department==='accounting')Object.assign(sources,{chart:engines+'accounting/chart-of-accounts',assets:endpoint+'assets'+query});
+          if(department==='accounting')Object.assign(sources,{chart:engines+'accounting/chart-of-accounts',assets:endpoint+'assets'+query,statements:endpoint+'statements'+query});
           if(department==='fiscal')sources.obligations=engines+'fiscal/obligations'+query;
           response.unavailable=[];
           await Promise.all(Object.entries(sources).map(async([key,url])=>{
@@ -345,6 +352,12 @@ export function Dashboard({department,render}:{department:Department;render:(sco
       </div></div>
       <button className={s.border} disabled={busy} onClick={()=>{if(!tenant){location.reload();return;}setExample(undefined);if(view!=='overview')setSection('overview');overview();}}>{view==='overview'?'Atualizar':'Voltar ao painel'}</button>
     </div>
+    {view==='overview'&&section!=='portfolio'&&!!shown?.months?.length&&
+      <nav className={s.periods} aria-label="Competências com movimento">
+        <strong>Meses com movimento</strong>
+        {shown.months.slice().reverse().map(value=><button type="button" key={value} aria-pressed={value===month}
+          disabled={busy||loading} onClick={()=>changeMonth(value)}>{value.slice(5)+'/'+value.slice(0,4)}</button>)}
+      </nav>}
     {error&&<p role="alert" className={s.notices}>{error}</p>}
     {demo&&<div className={s.demo}><span><b>Demonstração</b> · Dados fictícios, sem gravação.</span><Link href="/admin/foundation?view=Carteira">Cadastrar empresa →</Link></div>}
     <div className={s.shell}>
@@ -371,6 +384,7 @@ export function Dashboard({department,render}:{department:Department;render:(sco
             {f.needsPayroll&&<label>Folha de 12 meses (FS12 em R$)<input inputMode="decimal" placeholder="Informe a folha" value={salary} onChange={e=>setSalary(e.target.value)}/></label>}
             <small>{invalid?'Use reais com até duas casas decimais, sem milhar.':'Usado só nesta competência. O cálculo é automático.'}</small>
           </div>}
+          {shown?.unavailable?.includes('statements')&&section==='statements'&&<p role="status">Não foi possível consultar os demonstrativos aprovados.</p>}
           {loading?<p role="status">Atualizando a competência…</p>:shown&&!invalid&&<div key={[activeCompany?.id,month,section,revision].join(':')}>
             {section==='overview'?<div className={s.command}>
               {quick.map(item=><button key={item.id} disabled={busy} onClick={()=>{setSection(item.id);void operate(item.options[0]!);}}>{item.id==='thirteenth'?'13º · 1ª parcela':labelOf(item.options[0]!)}</button>)}
