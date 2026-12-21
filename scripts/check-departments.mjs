@@ -22,6 +22,8 @@ types.setTypeParser(pg.types.builtins.DATE,'text',v=>v);
 const pool = new pg.Pool({connectionString:local.href,types});
 const db = new TenantDatabaseService(pool);
 const engine = new EnginesService(db,new PayrollPiiCryptoService());
+const { DepartmentDashboardController } = await import('../apps/api/dist/engines/department-dashboard.controller.js');
+const dashboard=new DepartmentDashboardController(db,engine);
 const user = process.env.ORBE_AUTOMATION_USER_ID;
 const tenant = '00000000-0000-4000-8000-000000000001';
 const competence = '2026-12';
@@ -62,20 +64,39 @@ async function exercise() {
   await db.query('SAVEPOINT examples');
   const simulation=await rules('FISCAL',example('fiscal-simulation.json'));
   const exampleItem={lineId:'L1',metadata:{taxClass:'000001',operation:'VENDA_TESTE'},amountCents:'100000'};
+  await db.query('SAVEPOINT manual');
   const runExample=items=>engine.calculateFiscal(user,{...period,rulePackCode:simulation,regimeCode:'GENERAL',jurisdiction:{type:'FEDERAL',code:'BR'},items});
   assert.equal((await runExample([exampleItem])).result.netTaxCents,'4500');
   await assert.rejects(runExample([{...exampleItem,ruleCode:'TESTE_CBS'}]),{status:400});
+  await db.query('ROLLBACK TO SAVEPOINT manual');
+  assert.equal((await dashboard.fiscal(period)).fiscal.taxes.length,0);
+  await assert.rejects(dashboard.fiscal({...period,competence:'2026-13'}),{status:400});
+  await db.query('INSERT INTO engine.calculation_defaults(tenant_id,establishment_id,preferences,updated_by) VALUES($1,$2,$3::jsonb,$4)',
+    [tenant,establishmentId,JSON.stringify({fiscalPack:simulation,regimeCode:'GENERAL',jurisdictionType:'FEDERAL',jurisdictionCode:'BR'}),user]);
   const fiscalDoc=await one(`INSERT INTO docs.documents(tenant_id,storage_key,file_name,media_type,byte_size,sha256,department_code,scan_status)
     VALUES($1,$2,'fiscal.xml','application/xml',1,repeat('c',64),'FISCAL','clean') RETURNING id`,[tenant,'FISCAL-'+key]);
   const linked=await engine.createFiscalDocumentBatch(user,{...period,documents:[{sourceDocumentId:fiscalDoc.id,documentType:'OTHER',documentKey:'TESTE-'+key,
     issuedAt:competence+'-01',competence,grossAmountCents:'100000',contentHash:'c'.repeat(64),normalizedPayload:{metadata:exampleItem.metadata}}]});
   const linkedCalc=()=>engine.calculateFiscal(user,{...period,useBatchItems:true,documentBatchId:linked.id,rulePackCode:simulation,taxCode:'IBS',regimeCode:'GENERAL',jurisdiction:{type:'FEDERAL',code:'BR'}});
   await assert.rejects(linkedCalc(),{status:409});
+  assert.equal((await dashboard.fiscal(period)).fiscal.taxes.length,0);
   const docId=(await engine.listFiscalDocuments({batchId:linked.id}))[0].id;
   await as(reviewer);
   await engine.reviewFiscalDocument(reviewer,docId,'validated');
   await as(user);
+  const before=async()=>one('SELECT count(*) AS count FROM engine.executions WHERE tenant_id=$1',[tenant]);
+  const count=await before();
+  const preview=(await dashboard.fiscal(period)).fiscal;
+  assert.deepEqual(preview.taxes,[{code:'IBS',batch:linked.id,tax:'4500',base:'100000',credits:'0',status:'preview'}]);
+  assert.deepEqual((await dashboard.fiscal(period)).fiscal,preview);
+  assert.equal((await dashboard.fiscal({...period,competence:'2026-11'})).fiscal.taxes.length,0);
+  assert.equal((await dashboard.fiscal({...period,establishmentId:randomUUID()})).company,null);
+  assert.deepEqual(await before(),count);
   const auto=await linkedCalc();
+  const persisted=(await dashboard.fiscal(period)).fiscal.taxes;
+  assert.equal(persisted.length,1);
+  assert.equal(persisted[0].status,'requires_review');
+  assert.equal(persisted[0].tax,preview.taxes[0].tax);
   assert.equal(auto.result.netTaxCents,'4500');
   assert.equal(auto.result.lines[0].lineId,docId+'-1');
   await assert.rejects(linkedCalc(),{status:409});
@@ -102,6 +123,7 @@ async function exercise() {
   await engine.approveTaxAssessment(reviewer,assessment.id);
   await as(user);
   await engine.closeFiscalPeriod(user,period);
+  assert.equal((await dashboard.fiscal(period)).fiscal.closed,true);
   await assert.rejects(engine.calculateFiscal(user,fiscalInput),{status:409});
   console.log('Fiscal OK: cálculo, bloqueio, revisão, fechamento e recusa após fechamento');
 
@@ -116,6 +138,7 @@ async function exercise() {
   await engine.approveJournal(reviewer,journal.journalEntry.id);
   await as(user);
   await engine.postJournal(user,journal.journalEntry.id);
+  assert.equal((await dashboard.accounting(period)).accounting.posted,1);
   await assert.rejects(engine.closeAccountingPeriod(user,period),/approved fiscal assessments/);
   const entryDate = '2026-12-31';
   async function post(draft) {
@@ -179,6 +202,7 @@ async function exercise() {
   const partner={employerId,competence,runType:'PRO_LABORE',rulePackCode:payrollPack,employees:[{employeeId:owner.id,grossCents:stored.proLaboreCents}]};
   const ownerPay=await engine.calculateSpecialPayroll(user,partner);
   assert.equal(ownerPay.result.totalNetCents,'160200');
+  assert.ok((await dashboard.payroll(period)).runs.some(r=>r.net==='160200' && r.type==='PRO_LABORE'));
   await assert.rejects(engine.calculateSpecialPayroll(user,partner),{status:409});
   console.log('Pró-labore OK: padrões por empresa, atualização, conflito e duplicação');
   for(const [runType,params,expected] of [

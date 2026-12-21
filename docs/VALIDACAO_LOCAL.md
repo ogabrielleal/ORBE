@@ -4,7 +4,7 @@
 
 ## Atualização da execução
 
-A [conferência atual](GUIA_CALCULOS.md#resultados-da-execução-local) registra 20 migrações, 155 testes da suíte principal, 1.087 consultas estáticas e 78 opções de processo. Inclui os valores de conferência de férias, 13º, rescisão e pró-labore.
+A [conferência atual](GUIA_CALCULOS.md#resultados-da-execução-local) registra 20 migrações, 155 testes da suíte principal, 1.094 consultas estáticas e 78 opções de processo. Inclui os valores de conferência de férias, 13º, rescisão e pró-labore.
 
 ## Execução anterior
 

@@ -73,7 +73,7 @@ export class EnginesService {
     await this.db.query(`UPDATE engine.rule_versions SET status='active',activated_by=$3,activated_at=now() WHERE tenant_id=$1 AND id=$2`,[this.tenant(),versionId,userId]);
     await this.db.query(`UPDATE engine.rule_packs SET status='active',updated_at=now() WHERE tenant_id=$1 AND id=$2`,[this.tenant(),row.rulePackId]);await this.audit('engine.rule_version.activated','rule_version',versionId,{departmentCode:row.departmentCode});return {id:versionId,status:'active',validFrom:row.validFrom,validTo:row.validTo??null};
   }
-  private async activeRule(_userId:string,input:{rulePackCode:string;departmentCode:string;competence:string;regimeCode?:string;jurisdictionType?:string;jurisdictionCode?:string}):Promise<RuleVersionRow>{
+  private async activeRule(input:{rulePackCode:string;departmentCode:string;competence:string;regimeCode?:string;jurisdictionType?:string;jurisdictionCode?:string}):Promise<RuleVersionRow>{
     assertValidCompetence(input.competence);const start=`${input.competence}-01`;const year=Number(input.competence.slice(0,4)),month=Number(input.competence.slice(5));const end=new Date(Date.UTC(year,month,0)).toISOString().slice(0,10);
     const r=await this.db.query(`SELECT rv.id,rv.rule_pack_id AS "rulePackId",p.code,p.department_code AS "departmentCode",rv.version_number AS "versionNumber",rv.rules_json AS "rulesJson",rv.valid_from AS "validFrom",rv.valid_to AS "validTo",rv.status,p.regime_code AS "regimeCode",p.jurisdiction_type AS "jurisdictionType",p.jurisdiction_code AS "jurisdictionCode" FROM engine.rule_versions rv JOIN engine.rule_packs p ON p.tenant_id=rv.tenant_id AND p.id=rv.rule_pack_id WHERE rv.tenant_id=$1 AND p.code=$2 AND p.department_code=$3 AND p.status='active' AND rv.status IN ('active','retired') AND rv.valid_from<=$4::date AND (rv.valid_to IS NULL OR rv.valid_to>=$5::date) AND (p.regime_code=$6 OR p.regime_code='GENERAL') AND (p.jurisdiction_type=$7 OR p.jurisdiction_type='NATIONAL') AND (p.jurisdiction_code=$8 OR p.jurisdiction_code IN ('BR','*')) ORDER BY (p.regime_code=$6) DESC,(p.jurisdiction_type=$7) DESC,(p.jurisdiction_code=$8) DESC,rv.version_number DESC LIMIT 1`,[this.tenant(),input.rulePackCode,input.departmentCode,start,end,input.regimeCode??'GENERAL',input.jurisdictionType??'NATIONAL',input.jurisdictionCode??'BR']);
     if(!r.rowCount)throw new ConflictException(`No approved and active ${input.departmentCode} rule version covers competence ${input.competence}, regime and jurisdiction. Calculation blocked.`);return r.rows[0] as RuleVersionRow;
@@ -86,20 +86,28 @@ export class EnginesService {
     if(workItem){await this.db.query(`UPDATE ops.work_items SET status='in_review',updated_at=now() WHERE tenant_id=$1 AND id=$2`,[this.tenant(),input.workItemId]);await this.db.query(`INSERT INTO ops.work_item_status_history(tenant_id,work_item_id,old_status,new_status,changed_by,reason) VALUES($1,$2,$3,'in_review',$4,$5)`,[this.tenant(),input.workItemId,workItem.status,userId,`Deterministic engine execution ${id} completed; waiting for technical review.`]);}
     await this.audit('engine.execution.created','engine_execution',id,{departmentCode:input.departmentCode,engineCode:input.engineCode,inputHash,resultHash,workItemId:input.workItemId??null});return {executionId:id,engineCode:input.engineCode,status:input.status,inputHash,resultHash,createdAt:new Date().toISOString(),result:input.result};
   }
+  async fiscalPack(input:{rulePackCode:string;competence:string;regimeCode:string;jurisdictionType:string;jurisdictionCode:string}){
+    const version=await this.activeRule({...input,departmentCode:'FISCAL'});
+    return {pack:version.rulesJson as FiscalRulePack,version:version.versionNumber};
+  }
+  batchRules(pack:FiscalRulePack,taxCode:string){
+      const rules=pack.rules.filter(r=>r.taxCode===taxCode);
+      if(!rules.length||rules.some(r=>!r.match||r.method==='ACTUAL_PROFIT'||r.method==='PRESUMPTIVE'))
+        throw new BadRequestException('O tributo exige regras de operação automáticas. Use a apuração consolidada para lucro real e presumido.');
+      return rules;
+  }
   async calculateFiscal(userId:string,input:FiscalInput & {establishmentId:string;rulePackCode:string;ruleVersionId?:string;workItemId?:string;documentBatchId?:string;useBatchItems?:boolean;taxCode?:string;rbt12Cents?:string;fs12Cents?:string}){
     await this.db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[this.tenant()+':fiscal:'+input.establishmentId]);
     assertValidCompetence(input.competence);
     const closed=await this.db.query(`SELECT id FROM tax.period_closures WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3`,[this.tenant(),input.establishmentId,input.competence]);
     if(closed.rowCount)throw new ConflictException('Fiscal competence is closed; reopen only through a controlled correction workflow.');
     if(input.documentBatchId){const batch=await this.db.query(`SELECT id,status FROM tax.fiscal_document_batches WHERE tenant_id=$1 AND id=$2 AND establishment_id=$3 AND competence=$4`,[this.tenant(),input.documentBatchId,input.establishmentId,input.competence]);if(!batch.rowCount||requiredRow(batch).status!=='validated')throw new ConflictException('The linked fiscal document batch must exist and be fully validated for the same establishment and competence.');}
-    const version=input.ruleVersionId?await this.getRuleVersion(input.ruleVersionId,'FISCAL',input.competence,input.regimeCode,input.jurisdiction.type,input.jurisdiction.code):await this.activeRule(userId,{rulePackCode:input.rulePackCode,departmentCode:'FISCAL',competence:input.competence,regimeCode:input.regimeCode,jurisdictionType:input.jurisdiction.type,jurisdictionCode:input.jurisdiction.code});
+    const version=input.ruleVersionId?await this.getRuleVersion(input.ruleVersionId,'FISCAL',input.competence,input.regimeCode,input.jurisdiction.type,input.jurisdiction.code):await this.activeRule({rulePackCode:input.rulePackCode,departmentCode:'FISCAL',competence:input.competence,regimeCode:input.regimeCode,jurisdictionType:input.jurisdiction.type,jurisdictionCode:input.jurisdiction.code});
     let pack=version.rulesJson as FiscalRulePack;
     if(input.useBatchItems){
       if(input.useBatchItems!==true||!input.documentBatchId||!input.taxCode?.trim()||input.items?.length)
         throw new BadRequestException('Escolha um lote e um tributo sem preencher itens manuais.');
-      const rules=pack.rules.filter(r=>r.taxCode===input.taxCode);
-      if(!rules.length||rules.some(r=>!r.match||r.method==='ACTUAL_PROFIT'||r.method==='PRESUMPTIVE'))
-        throw new BadRequestException('O tributo exige regras de operação automáticas. Use a apuração consolidada para lucro real e presumido.');
+      const rules=this.batchRules(pack,input.taxCode);
       const docs=await this.db.query<BatchDocument>(`SELECT d.id,d.status,d.gross_amount_cents::text AS gross,d.normalized_payload AS payload
         FROM tax.fiscal_documents d JOIN docs.documents g ON g.tenant_id=d.tenant_id AND g.id=d.source_document_id
         WHERE d.tenant_id=$1 AND d.establishment_id=$2 AND d.batch_id=$3 AND d.competence=$4
@@ -414,7 +422,7 @@ export class EnginesService {
   }
   async calculatePayroll(userId:string,input:{employerId:string;competence:string;rulePackCode:string;runType:'MONTHLY'|'COMPLEMENTARY';originalRunId?:string;employees:Array<{employeeId:string;advancePaidCents?:string|number;correctedSalaryCents?:string|number;dependentCount?:number;events:Array<{rubricCode:string;quantityMilli?:number;unitRateCents?:string|number;valueCents?:string|number}>}>;includeApprovedTimeEntries?:boolean;workItemId?:string}){
     await this.db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[this.tenant()+':payroll:'+input.employerId]);
-    assertValidCompetence(input.competence);const closed=await this.db.query(`SELECT id FROM payroll.period_closures WHERE tenant_id=$1 AND employer_id=$2 AND competence=$3`,[this.tenant(),input.employerId,input.competence]);if(closed.rowCount)throw new ConflictException('Payroll competence is closed.');const version=await this.activeRule(userId,{rulePackCode:input.rulePackCode,departmentCode:'PAYROLL',competence:input.competence});
+    assertValidCompetence(input.competence);const closed=await this.db.query(`SELECT id FROM payroll.period_closures WHERE tenant_id=$1 AND employer_id=$2 AND competence=$3`,[this.tenant(),input.employerId,input.competence]);if(closed.rowCount)throw new ConflictException('Payroll competence is closed.');const version=await this.activeRule({rulePackCode:input.rulePackCode,departmentCode:'PAYROLL',competence:input.competence});
     const ids=input.employees.map(x=>x.employeeId);if(!ids.length||new Set(ids).size!==ids.length)throw new BadRequestException('Employees must be a non-empty list without duplicates.');
     if(!['MONTHLY','COMPLEMENTARY'].includes(input.runType))throw new BadRequestException('Use the dedicated thirteenth, vacation or termination calculation endpoints for non-monthly payroll events.');
     if(input.runType==='MONTHLY'){
@@ -485,7 +493,7 @@ export class EnginesService {
   }
   async calculateSpecialPayroll(userId:string,input:{employerId:string;competence:string;rulePackCode:string;runType:'THIRTEENTH'|'VACATION'|'TERMINATION'|'PRO_LABORE';employees:Array<SettlementInput & {automaticDates?:boolean;excludedMonths?:string;countThroughDate?:string;terminationDate?:string;grossCents?:string|number;otherContributionBaseCents?:string|number;installment?:'ADVANCE'|'FINAL';fgtsFineBaseCents?:string|number;avos?:number;days?:number;workedDays?:number;thirteenthAvos?:number;vacationDays?:number;noticeDays?:number;averageVariableCents?:string|number;terminationCode?:string}>;workItemId?:string}){
     await this.db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[this.tenant()+':payroll:'+input.employerId]);
-    assertValidCompetence(input.competence);const closed=await this.db.query(`SELECT id FROM payroll.period_closures WHERE tenant_id=$1 AND employer_id=$2 AND competence=$3`,[this.tenant(),input.employerId,input.competence]);if(closed.rowCount)throw new ConflictException('Payroll competence is closed.');const version=await this.activeRule(userId,{rulePackCode:input.rulePackCode,departmentCode:'PAYROLL',competence:input.competence});const pack=version.rulesJson as Record<string,any>;
+    assertValidCompetence(input.competence);const closed=await this.db.query(`SELECT id FROM payroll.period_closures WHERE tenant_id=$1 AND employer_id=$2 AND competence=$3`,[this.tenant(),input.employerId,input.competence]);if(closed.rowCount)throw new ConflictException('Payroll competence is closed.');const version=await this.activeRule({rulePackCode:input.rulePackCode,departmentCode:'PAYROLL',competence:input.competence});const pack=version.rulesJson as Record<string,any>;
     const ids=input.employees.map(x=>x.employeeId);if(!ids.length||new Set(ids).size!==ids.length)throw new BadRequestException('Employees must be a non-empty list without duplicates.');
     const employees=await this.db.query(`SELECT id,admission_date::text AS "admissionDate",category_code AS "categoryCode",monthly_salary_cents AS "monthlySalaryCents" FROM payroll.employees WHERE tenant_id=$1 AND employer_id=$2 AND id=ANY($3::uuid[]) AND status IN ('active','leave') AND admission_date < (($4||'-01')::date + interval '1 month')`,[this.tenant(),input.employerId,ids,input.competence]);if(employees.rowCount!==ids.length)throw new ConflictException('One or more employees do not belong to this employer or are not eligible for the selected run.');
     type Staff={id:string;categoryCode:string|null;admissionDate:string;monthlySalaryCents:string};
@@ -586,7 +594,7 @@ export class EnginesService {
   async calculateThirteenth(input:{remunerationCents:string|number;avos:number;annualDivisor:number}){return calculateThirteenth(input);}
   async calculateVacation(input:{monthlyRemunerationCents:string|number;days:number;additionalRateBps:number;divisor:number}){return calculateVacation(input);}
   async validateCorporateCase(userId:string,input:CorporateCaseInput & {establishmentId:string;rulePackCode:string;workItemId?:string}){
-    const competence=input.openedAt.slice(0,7);const version=await this.activeRule(userId,{rulePackCode:input.rulePackCode,departmentCode:'CORPORATE',competence});const config=version.rulesJson as {requirements?:CorporateCaseInput['requirements']};if(!Array.isArray(config.requirements))throw new ConflictException('Corporate rule pack must contain a requirements array.');
+    const competence=input.openedAt.slice(0,7);const version=await this.activeRule({rulePackCode:input.rulePackCode,departmentCode:'CORPORATE',competence});const config=version.rulesJson as {requirements?:CorporateCaseInput['requirements']};if(!Array.isArray(config.requirements))throw new ConflictException('Corporate rule pack must contain a requirements array.');
     const establishment=await this.db.query(`SELECT id FROM core.establishments WHERE tenant_id=$1 AND id=$2 AND status='active'`,[this.tenant(),input.establishmentId]);if(!establishment.rowCount)throw new NotFoundException('Active establishment not found.');
     const documentIds=input.documents.map(x=>x.documentId);if(documentIds.length&&new Set(documentIds).size!==documentIds.length)throw new BadRequestException('Duplicate corporate document IDs are not allowed.');
     if (documentIds.length) await this.assertCorporateDocuments(documentIds);

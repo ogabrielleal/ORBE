@@ -28,9 +28,9 @@ const items = [
 {slug:'portal',href:'/portal',title:'Portal do parceiro',group:'Operações',desc:'Entrada de demandas e aprovações.'},
 {slug:'documents',href:'/operations',title:'GED documental',group:'Operações',desc:'Documentos, versões e retenção.'},
 {slug:'workflow',href:'/operations',title:'Workflow e PCP',group:'Operações',desc:'Tarefas, prazos, dependências e SLA.'},
-{slug:'fiscal',href:'/departments/operations?view=fiscalBatch',title:'Departamento Fiscal',group:'Produção',desc:'Motor determinístico de apuração, escrituração e obrigações.'},
-{slug:'accounting',href:'/departments/operations?view=accountingJournal',title:'Departamento Contábil',group:'Produção',desc:'Partidas dobradas, conciliação, ativo e fechamento.'},
-{slug:'payroll',href:'/departments/operations?view=payrollCalculate',title:'Departamento Pessoal',group:'Produção',desc:'Folha, rubricas, férias, 13º e rescisões parametrizadas.'},
+{slug:'fiscal',href:'/departments/operations?module=fiscal',title:'Departamento Fiscal',group:'Produção',desc:'Motor determinístico de apuração, escrituração e obrigações.'},
+{slug:'accounting',href:'/departments/operations?module=accounting',title:'Departamento Contábil',group:'Produção',desc:'Partidas dobradas, conciliação, ativo e fechamento.'},
+{slug:'payroll',href:'/departments/operations?module=payroll',title:'Departamento Pessoal',group:'Produção',desc:'Folha, rubricas, férias, 13º e rescisões parametrizadas.'},
 {slug:'corporate',href:'/departments/operations?view=corporateValidate',title:'Societário e legalização',group:'Produção',desc:'Processos, checklists determinísticos e protocolos.'},
 {slug:'support',href:'/management?view=support',title:'Partner Success',group:'Gestão',desc:'Chamados, comunicação e satisfação.'},
 {slug:'quality',href:'/management?view=quality',title:'Qualidade e compliance',group:'Gestão',desc:'Revisões, riscos e ações corretivas.'},
@@ -72,9 +72,20 @@ const shortcuts=[
   ['folder','Portal do parceiro','/portal'],
   ['settings','Configurações de cálculo','/departments/operations?defaults=open']
 ] as const;
+const areaDetails:Record<string,string>={
+  '/admin/foundation':'Cadastrar parceiros, empresas e usuários',
+  '/departments':'Abrir os painéis e acessar o Societário',
+  '/departments/operations':'Consultar, calcular e revisar operações',
+  '/departments/official':'Importar XML, validar SPED e preparar o eSocial',
+  '/management':'Abrir chamados e registrar ocorrências',
+  '/technology':'Configurar integrações, relatórios e alertas',
+  '/expansion':'Lançar pagamentos, recebimentos e projetos',
+  '/billing':'Consultar faturas e gerenciar pagamentos',
+  '/saas':'Criar planos e administrar assinaturas'
+};
 const catalog=[
   ...items,
-  ...navigation.filter(([href])=>!items.some(item=>item.href===href)).map(([href,title])=>({slug:href,href,title,desc:'',group:'Áreas do sistema'})),
+  ...navigation.filter(([href])=>!items.some(item=>item.href===href)).map(([href,title])=>({slug:href,href,title,desc:areaDetails[href]??'',group:'Áreas do sistema'})),
   {slug:'defaults',href:shortcuts[3][2],title:shortcuts[3][1],group:'Produção',desc:'Pró-labore, contas e parâmetros por empresa.'}
 ];
 const operations=Object.entries(actions).map(([key,action])=>({
@@ -136,7 +147,7 @@ export default function Home(){
         {Array.from(new Set(results.map(x=>x.group))).map(group=><section key={group}>
           <h2>{group}</h2>
           <div className={styles.list}>{results.filter(item=>item.group===group).map(item=>
-            <Link key={item.slug} id={results.length===1?'module-match':undefined} href={item.href}>{item.title}<Icon name="arrow" size={17}/></Link>
+            <Link key={item.slug} id={results.length===1?'module-match':undefined} href={item.href}><span>{item.title}{item.group==='Áreas do sistema'&&<small>{item.desc}</small>}</span><Icon name="arrow" size={17}/></Link>
           )}</div>
         </section>)}
       </div>:<>

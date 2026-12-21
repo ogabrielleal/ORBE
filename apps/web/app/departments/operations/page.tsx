@@ -1,16 +1,18 @@
 'use client';
 import { OfficeDefaults, withDefaults, type Office } from '../../../components/office-defaults';
 import { initialSelection } from '../../../lib/initial-selection';
-import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Dashboard, type Scope } from './dashboard';
+import { Suspense, createContext, useContext, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../../../components/auth-provider';
 import { apiRequest } from '../../../lib/api';
 
 type Membership = { tenantId: string; legalName: string };
-import { actions, fiscalMetadata, payrollFields, departmentRequest, movement, specialEmployee, statementLine, type ActionKey, type JsonValue } from '../../../lib/department-actions';
+import { actions, fiscalMetadata, payrollFields, departmentRequest, movement, specialEmployee, statementLine, type FormData, type ActionKey, type JsonValue } from '../../../lib/department-actions';
 
 const fieldLabels: Record<string,string> = {
-  lineId:'Identificação da linha',ruleCode:'Código da regra (vazio para automático)',rbt12Cents:'Receita bruta dos 12 meses (R$)',metadata:'Enquadramento automático',operation:'Natureza da operação',origin:'Origem',destination:'Destino',customerType:'Tipo de destinatário',serviceCode:'Código de serviço',
+  jurisdiction:'Jurisdição',type:'Tipo',lineId:'Identificação da linha',ruleCode:'Código da regra (vazio para automático)',rbt12Cents:'Receita bruta dos 12 meses (R$)',metadata:'Enquadramento automático',operation:'Natureza da operação',origin:'Origem',destination:'Destino',customerType:'Tipo de destinatário',serviceCode:'Código de serviço',
   requirementCode:'Código da exigência', documentId:'Identificador do documento no GED',
   documentBatchId:'Lote fiscal validado (UUID, opcional)', receiptDocumentId:'Recibo no GED (UUID)',
   sourceReferences:'Fontes oficiais', title:'Título', url:'Endereço HTTPS', checkedAt:'Conferido em',
@@ -96,8 +98,10 @@ function MoneyField({label,value,onChange}:{label:string;value:unknown;onChange:
 }
 
 function FormEditor({label,value,onChange,path,actionKey}:{label:string;value:JsonValue;onChange:(value:JsonValue)=>void;path:string;actionKey:ActionKey}){
-  if(Array.isArray(value))return <fieldset className="engine-nested"><legend>{label}</legend>{value.map((item,index)=><div className="engine-array-item" key={`${path}-${index}`}><FormEditor label={`${label} ${index+1}`} value={item} path={`${path}.${index}`} actionKey={actionKey} onChange={next=>onChange(value.map((old,i)=>i===index?next:old))}/><button type="button" className="secondary" onClick={()=>onChange(value.filter((_,i)=>i!==index))}>Remover item</button></div>)}<button type="button" className="secondary" onClick={()=>onChange([...value,arrayTemplate(path,actionKey)])}>Adicionar item</button></fieldset>;
-  if(value!==null&&typeof value==='object')return <fieldset className="engine-nested"><legend>{label}</legend>{Object.entries(value).map(([key,child])=><FormEditor key={`${path}.${key}`} label={humanize(key)} value={child} path={path?`${path}.${key}`:key} actionKey={actionKey} onChange={next=>onChange({...value,[key]:next})}/>)}</fieldset>;
+  const month=useContext(ContextMonth);
+  if(month&&(path==='establishmentId'||path==='competence'||path.endsWith('.competence')))return null;
+  if(Array.isArray(value))return <fieldset className="engine-nested"><legend>{label}</legend>{value.map((item,index)=><div className="engine-array-item" key={`${path}-${index}`}><FormEditor label={`${label} ${index+1}`} value={item} path={`${path}.${index}`} actionKey={actionKey} onChange={next=>onChange(value.map((old,i)=>i===index?next:old))}/><button type="button" className="secondary" onClick={()=>onChange(value.filter((_,i)=>i!==index))}>Remover item</button></div>)}<button type="button" className="secondary" onClick={()=>onChange([...value,month&&path==='documents'&&actionKey==='fiscalBatch'?{...(arrayTemplate(path,actionKey) as FormData),competence:month,issuedAt:month+'-01'}:arrayTemplate(path,actionKey)])}>Adicionar item</button></fieldset>;
+  if(value!==null&&typeof value==='object')return <fieldset className="engine-nested"><legend>{label}</legend>{Object.entries(value).map(([key,child])=><FormEditor key={`${path}.${key}`} label={actionKey==='fiscalFromBatch'&&key==='documentBatchId'?'Lote fiscal validado (UUID)':humanize(key)} value={child} path={path?`${path}.${key}`:key} actionKey={actionKey} onChange={next=>onChange({...value,[key]:next})}/>)}</fieldset>;
   if(path==='useBatchItems'&&actionKey==='fiscalFromBatch')return null;
   if(typeof value==='boolean')return <label className="engine-check"><input type="checkbox" checked={value} onChange={e=>onChange(e.target.checked)}/><span>{label}</span></label>;
   if(typeof value==='number')return <label className="engine-label">{label}<input type="number" value={value} onChange={e=>onChange(e.target.value===''?0:Number(e.target.value))}/></label>;
@@ -105,9 +109,10 @@ function FormEditor({label,value,onChange,path,actionKey}:{label:string;value:Js
   if(isMoneyKey(path.split('.').at(-1)??''))return <MoneyField label={label} value={value} onChange={onChange}/>;
   const leaf=path.split('.').at(-1)??'';
   const type=/(Date|At|From|To|On|^date)$/.test(leaf)?'date':leaf==='competence'?'month':'text';
-  const captions:Record<string,string>={ADVANCE:'Adiantamento',FINAL:'Quitação',MONTHLY:'Mensal',COMPLEMENTARY:'Complementar',
+  const captions:Record<string,string>={FEDERAL:'Federal',STATE:'Estadual',MUNICIPAL:'Municipal',ADVANCE:'Adiantamento',FINAL:'Quitação',MONTHLY:'Mensal',COMPLEMENTARY:'Complementar',
     VACATION:'Férias',THIRTEENTH:'13º salário',TERMINATION:'Rescisão',PRO_LABORE:'Pró-labore'};
   const options:Record<string,string[]>={
+    ...(path==='jurisdiction.type'?{type:['FEDERAL','STATE','MUNICIPAL']}:{}),
     installment:['FINAL','ADVANCE'],
     progressionMode:['CUMULATIVE','HIGHEST_THRESHOLD'],
     departmentCode:['FISCAL','ACCOUNTING','PAYROLL','CORPORATE'],
@@ -128,9 +133,37 @@ function ReadonlyResult({value,label}:{value:unknown;label:string}){
   return <span>{label.toLowerCase().endsWith('cents')||label.includes('(R$)')?`R$ ${formatMoney(value)}`:String(value??'—')}</span>;
 }
 
+const ContextMonth=createContext('');
+function scopedForm(key:ActionKey,office?:Office,scope?:Scope){
+  const form=withDefaults(key,office);
+  if(!scope)return form;
+  if('competence' in form)form.competence=scope.month;
+  if(key==='accountingJournal')form.entryDate=scope.month+'-01';
+  if(key==='fiscalObligation')form.dueDate='';
+  if(key==='fiscalBatch'){
+    for(const item of form.documents as FormData[]){item.competence=scope.month;item.issuedAt=scope.month+'-01';}
+  }
+  if(key==='fiscalFromBatch'){
+    if(scope.line){form.documentBatchId=scope.line.batch;form.taxCode=scope.line.code;}
+    if(scope.history.rbt12Cents)form.rbt12Cents=scope.history.rbt12Cents;
+    if(scope.history.fs12Cents)form.fs12Cents=scope.history.fs12Cents;
+  }
+  return form;
+}
+
 export default function DepartmentOperationsPage(){
-  const auth=useAuth();const [members,setMembers]=useState<Membership[]>([]);const [tenant,setTenant]=useState('');const [actionKey,setActionKey]=useState<ActionKey>(() => initialSelection(Object.keys(actions) as ActionKey[], 'fiscalBatch'));const [targetId,setTargetId]=useState('');const [formData,setFormData]=useState<JsonValue>(() => actions[actionKey].body);const [result,setResult]=useState<unknown>(null);const [error,setError]=useState('');const [busy,setBusy]=useState(false);
-  const [office,setOffice]=useState<Office>();
+  return <Suspense><ChooseDepartment/></Suspense>;
+}
+function ChooseDepartment(){
+  const query=useSearchParams();
+  const department=query.get('module');
+  if(department==='accounting'||department==='payroll'||department==='fiscal')
+    return <Dashboard key={department} department={department} render={scope=><Operations key={scope.key} scope={scope}/>}/>;
+  return <Operations key={query.toString()} view={query.get('view')}/>;
+}
+function Operations({scope,view=null}:{scope?:Scope;view?:string|null}){
+  const auth=useAuth();const [members,setMembers]=useState<Membership[]>([]);const [tenant,setTenant]=useState(scope?.tenant??'');const [actionKey,setActionKey]=useState<ActionKey>(() => scope?.key??initialSelection(Object.keys(actions) as ActionKey[], 'fiscalBatch',view));const [targetId,setTargetId]=useState('');const [formData,setFormData]=useState<JsonValue>(() => scopedForm(actionKey,scope?.office,scope));const [result,setResult]=useState<unknown>(null);const [error,setError]=useState('');const [busy,setBusy]=useState(false);
+  const [office,setOffice]=useState<Office|undefined>(scope?.office);
   const action=actions[actionKey];
   const current=formData && typeof formData==='object' && !Array.isArray(formData)?payrollFields(actionKey,formData):{};
   function editForm(next:JsonValue){
@@ -154,11 +187,11 @@ export default function DepartmentOperationsPage(){
   const [documentId,setDocumentId]=useState('');
   const [attachment,setAttachment]=useState<File>();
   const [formRevision,setFormRevision]=useState(0);
-  const refresh=useCallback(async()=>{if(!auth.authenticated)return;const token=await auth.getAccessToken();const me=await apiRequest<{memberships:Membership[]}>('/me',token);setMembers(me.memberships);if(me.memberships[0])setTenant(me.memberships[0].tenantId);},[auth]);
+  const refresh=useCallback(async()=>{if(scope||!auth.authenticated)return;const token=await auth.getAccessToken();const me=await apiRequest<{memberships:Membership[]}>('/me',token);setMembers(me.memberships);if(me.memberships[0])setTenant(me.memberships[0].tenantId);},[auth]);
   useEffect(()=>{void refresh().catch(e=>setError(e instanceof Error?e.message:'Falha ao carregar escritórios.'));},[refresh]);
   function resetForm(next: ActionKey, selected:Office|null=office??null) {
     setActionKey(next);
-    setFormData(withDefaults(next,selected??undefined));
+    setFormData(scopedForm(next,selected??undefined,scope));
     setTargetId('');
     setDocumentId('');
     setAttachment(undefined);
@@ -170,25 +203,32 @@ export default function DepartmentOperationsPage(){
   async function execute() {
     const invalid=document.querySelector<HTMLInputElement>('.engine-fields input[aria-invalid="true"]');
     if(invalid){invalid.focus();setError('Corrija o valor monetário destacado antes de calcular.');return;}
-    setBusy(true);
+    setBusy(true);scope?.setBusy(true);
     setError('');
     setResult(null);
     try {
       const {path, method, body} = departmentRequest(actionKey, targetId, documentId, formData, await attachment?.text());
       const token = await auth.getAccessToken();
-      const response = await apiRequest(path, token, {tenantId:tenant, method, body});
+      let url=path;
+      if(scope&&['fiscalDocuments','fiscalBatches','fiscalObligations'].includes(actionKey)){
+        url+='?'+new URLSearchParams({establishmentId:scope.office.id,competence:scope.month});
+      }
+      if(scope&&actionKey==='accountingJournals')url+='?establishmentId='+scope.office.id;
+      if(scope&&actionKey==='payrollRuns'&&scope.office.preferences.employerId)url+='?employerId='+scope.office.preferences.employerId;
+      const response = await apiRequest(url, token, {tenantId:tenant, method, body});
       setResult(response ?? 'Operação concluída.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao executar operação.');
     } finally {
-      setBusy(false);
+      setBusy(false);scope?.setBusy(false);
     }
   }
   if(!auth.authenticated)return <main className="engine-shell"><h1>Operações departamentais</h1><button onClick={()=>void auth.login()}>Entrar</button></main>;
-  return <main className="engine-shell"><header className="engine-header"><div><div className="engine-eyebrow">ORBE ERP · P3 DEPARTMENT OPERATIONS</div><h1>Operações departamentais</h1><p>Formulários operacionais, aprovações e históricos. Confira identificadores, valores e competências antes de enviar. Os dados pré-preenchidos são exemplos.</p></div><button onClick={()=>void auth.logout()}>Sair</button></header>
-    <section className="engine-toolbar"><label>Escritório parceiro<select value={tenant} disabled={busy} onChange={e=>{setTenant(e.target.value);setOffice(undefined);resetForm(actionKey,null);}}>{members.map(m=><option key={m.tenantId} value={m.tenantId}>{m.legalName}</option>)}</select></label><span>{members.length} escritório(s) disponíveis</span></section>
-    {tenant&&<OfficeDefaults key={tenant} tenant={tenant} busy={busy} onSelect={o=>{setOffice(o);resetForm(actionKey,o??null);}}/>}
-    <section className="engine-card"><h2>Executar operação</h2><label className="engine-label">Processo<select value={actionKey} disabled={busy} onChange={e=>resetForm(e.target.value as ActionKey)}>{Object.entries(actions).map(([key,value])=><option key={key} value={key}>{value.label}</option>)}</select></label>
+  const title=action.label.split(' · ').slice(1).join(' · ')||action.label;
+  const group={accounting:'Contábil',payroll:'DP',fiscal:'Fiscal'};
+  const editor=<ContextMonth.Provider value={scope?.month??''}><section className="engine-card"><h2>{title}</h2>
+      {scope&&<p>{scope.line&&actionKey==='fiscalFromBatch'?'Lote e tributo preenchidos pela prévia. Confira os dados antes de registrar a apuração.':'Empresa e competência definidas no painel. Confira os valores de exemplo antes de confirmar.'}</p>}
+      {scope&&action.method==='GET'&&!['fiscalDocuments','fiscalBatches','fiscalObligations'].includes(actionKey)&&<p>Esta consulta pode incluir outras competências ou empresas do escritório.</p>}<label className="engine-label">Processo<select value={actionKey} disabled={busy} onChange={e=>resetForm(e.target.value as ActionKey)}>{Object.entries(actions).filter(([,v])=>!scope||v.label.startsWith(group[scope.department]+' ·')||v.label.startsWith('Regras ·')).map(([key,value])=><option key={key} value={key}>{value.label}</option>)}</select></label>
       <fieldset key={formRevision} disabled={busy} className="engine-fields">
       {action.target&&<label className="engine-label">Identificador do registro<input value={targetId} onChange={e=>setTargetId(e.target.value)} placeholder="Informe o UUID do registro"/></label>}
       {actionKey==='corporateReview'&&<label className="engine-label">Documento no GED<input value={documentId} onChange={e=>setDocumentId(e.target.value)} placeholder="UUID do documento vinculado ao processo"/></label>}
@@ -204,9 +244,14 @@ export default function DepartmentOperationsPage(){
       {actionKey==='comparePeriod'&&<p role="note">Compare os movimentos da competência fechada. Inclua contas, tributos e folhas no arquivo de referência, com valores em centavos.</p>}
       {actionKey==='fiscalFromBatch'&&<p role="note">Cada documento deve conter a natureza da operação e os campos de enquadramento. Use somente lotes validados. Os valores serão lidos dos documentos já cadastrados.</p>}
       {actionKey==='fiscalCalculate'&&<p role="note">Faça uma apuração por tributo. Deixe o código da regra vazio para enquadramento automático. No lucro real informe o lucro contábil no valor da linha ou o prejuízo em campo próprio.</p>}
-      <div className="engine-actions"><button disabled={busy||!tenant} onClick={()=>void execute()}>{busy?'Executando...':'Executar operação'}</button><button className="secondary" disabled={busy} onClick={()=>resetForm(actionKey)}>Restaurar formulário</button><Link href="/departments" className="engine-link">Voltar aos motores</Link></div>
+      <div className="engine-actions"><button data-action="execute" disabled={busy||!tenant} onClick={()=>void execute()}>{busy?'Executando…':title}</button><button className="secondary" disabled={busy} onClick={()=>scope?scope.cancel():resetForm(actionKey)}>Cancelar edição</button>{!scope&&<Link href="/departments" className="engine-link">Voltar aos departamentos</Link>}</div>
       {error&&<div className="engine-alert error">{error}</div>}{result!==null&&<><h3>Resultado da operação</h3><ReadonlyResult label="Retorno" value={result}/></>}
-    </section>
+    </section></ContextMonth.Provider>;
+  if(scope)return editor;
+  return <main className="engine-shell"><header className="engine-header"><div><div className="engine-eyebrow">ORBE / DEPARTAMENTOS</div><h1>Operações departamentais</h1><p>Formulários operacionais, aprovações e históricos. Confira identificadores, valores e competências antes de enviar. Os dados pré-preenchidos são exemplos.</p></div><button onClick={()=>void auth.logout()}>Sair</button></header>
+    <section className="engine-toolbar"><label>Escritório parceiro<select value={tenant} disabled={busy} onChange={e=>{setTenant(e.target.value);setOffice(undefined);resetForm(actionKey,null);}}>{members.map(m=><option key={m.tenantId} value={m.tenantId}>{m.legalName}</option>)}</select></label><span>{members.length} escritório(s) disponíveis</span></section>
+    {tenant&&<OfficeDefaults key={tenant} tenant={tenant} busy={busy} onSelect={o=>{setOffice(o);resetForm(actionKey,o??null);}}/>}
+    {editor}
     <section className="engine-card"><h2>Controles de produção</h2><ul><li>Fechamentos bloqueiam novas operações na competência encerrada.</li><li>Estornos criam novos lançamentos; não alteram lançamentos postados.</li><li>Depreciações exigem aprovação independente e lançamento contábil postado antes do fechamento.</li><li>Apontamentos de jornada precisam ser aprovados antes de integrar a folha.</li><li>Protocolos societários são registrados; transmissões a órgãos públicos dependem de conectores homologados.</li><li>Convenções coletivas exigem documento-fonte, aprovação independente e vigência válida.</li><li>Documentos fiscais devem estar armazenados no GED e passar pelo antivírus; o lote recebe metadados normalizados.</li></ul></section>
     <footer>ORBE ERP · P3 · Operações sujeitas a revisão, aprovação e homologação.</footer>
   </main>;

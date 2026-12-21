@@ -25,7 +25,7 @@ export default function OfficialIntegrationsPage() {
   const [operation, setOperation] = useState<Operation>('xml');
   const [establishmentId, setEstablishmentId] = useState('');
   const [sourceDocumentId, setSourceDocumentId] = useState('');
-  const [competence, setCompetence] = useState('2026-12');
+  const [competence, setCompetence] = useState(()=>new Date().toISOString().slice(0,7));
   const [xmlKind, setXmlKind] = useState('NFE');
   const [spedKind, setSpedKind] = useState('EFD_ICMS_IPI');
   const [eventCode, setEventCode] = useState('S-2200');
@@ -78,18 +78,19 @@ export default function OfficialIntegrationsPage() {
   if (!auth.authenticated) return <main className="engine-shell"><h1>Integrações oficiais</h1><button onClick={() => void auth.login()}>Entrar</button></main>;
 
   return <main className="engine-shell">
-    <header className="engine-header"><div><div className="engine-eyebrow">ORBE ERP · P3 · FISCAL / DP / CONTÁBIL</div><h1>Obrigações e integrações oficiais</h1><p>Importação XML, validação estrutural SPED e preparação de eventos eSocial.</p></div><button onClick={() => void auth.logout()}>Sair</button></header>
+    <header className="engine-header"><div><div className="engine-eyebrow">ORBE / DEPARTAMENTOS</div><h1>Obrigações e integrações oficiais</h1><p>Importação XML, validação estrutural SPED e preparação de eventos eSocial.</p></div><button onClick={() => void auth.logout()}>Sair</button></header>
     <section className="engine-toolbar"><label>Escritório parceiro<select value={tenant} disabled={busy} onChange={(e) => { setTenant(e.target.value); setSubmissions([]); setCapabilities([]); setResult(null); setEstablishmentId(''); setSourceDocumentId(''); }}>{members.map((m) => <option key={m.tenantId} value={m.tenantId}>{m.legalName}</option>)}</select></label><span>{members.length} escritório(s)</span></section>
     <section className="engine-card"><h2>Preparar processamento</h2>
-      <label className="engine-label">Operação<select value={operation} onChange={(e) => setOperation(e.target.value as Operation)}><option value="xml">Importar XML fiscal</option><option value="sped">Validar SPED / ECD / ECF</option><option value="esocial">Preparar evento eSocial</option></select></label>
+      <label className="engine-label">Operação<select value={operation} onChange={(e) => {setOperation(e.target.value as Operation);setResult(null);setError('');}}><option value="xml">Importar XML fiscal</option><option value="sped">Validar SPED / ECD / ECF</option><option value="esocial">Preparar evento eSocial</option></select></label>
       <label className="engine-label">Estabelecimento (UUID)<input value={establishmentId} onChange={(e) => setEstablishmentId(e.target.value)} placeholder="UUID do estabelecimento" /></label>
       <label className="engine-label">Documento de origem no GED (UUID)<input value={sourceDocumentId} onChange={(e) => setSourceDocumentId(e.target.value)} placeholder="UUID do documento já armazenado no GED" /></label>
-      {operation !== 'xml' && <label className="engine-label">Competência<input value={competence} onChange={(e) => setCompetence(e.target.value)} placeholder="AAAA-MM" /></label>}
+      {operation !== 'xml' && <label className="engine-label">Competência<input type="month" value={competence} onChange={(e) => setCompetence(e.target.value)} placeholder="AAAA-MM" /></label>}
       {operation === 'xml' && <label className="engine-label">Layout esperado<select value={xmlKind} onChange={(e) => setXmlKind(e.target.value)}><option value="NFE">NF-e</option><option value="NFCE">NFC-e</option><option value="CTE">CT-e</option><option value="NFSE_NACIONAL">NFS-e Nacional</option><option value="NFSE_ABRASF">NFS-e ABRASF</option></select></label>}
       {operation === 'sped' && <label className="engine-label">Arquivo SPED<select value={spedKind} onChange={(e) => setSpedKind(e.target.value)}><option value="EFD_ICMS_IPI">EFD ICMS/IPI</option><option value="EFD_CONTRIBUICOES">EFD Contribuições</option><option value="ECD">ECD</option><option value="ECF">ECF</option></select></label>}
       {operation === 'esocial' && <><label className="engine-label">Evento<select value={eventCode} onChange={(e) => setEventCode(e.target.value)}>{['S-1000','S-1005','S-1010','S-1020','S-2200','S-2205','S-2206','S-2230','S-2299','S-2300','S-2399','S-1200','S-1210','S-1298','S-1299','S-2500','S-2501'].map((code) => <option key={code}>{code}</option>)}</select></label><label className="engine-label">Ambiente<select value={environment} onChange={(e) => setEnvironment(e.target.value as 'HOMOLOGATION'|'PRODUCTION')}><option value="HOMOLOGATION">Homologação</option><option value="PRODUCTION">Produção</option></select></label></>}
       <p>O arquivo precisa estar previamente armazenado no GED, ativo e íntegro. O ORBE recupera o conteúdo e confere seu SHA-256.</p>
-      <div className="engine-actions"><button disabled={busy || !tenant} onClick={() => void execute()}>{busy ? 'Processando...' : 'Executar validação'}</button><button className="secondary" onClick={() => void refresh().catch(e => setError(e instanceof Error ? e.message : 'Falha ao atualizar histórico.'))}>Atualizar histórico</button><Link href="/departments" className="engine-link">Voltar aos departamentos</Link></div>
+      <div className="engine-actions"><button disabled={busy || !tenant} onClick={() => void execute()}>{busy ? 'Processando...' : {xml:'Importar XML',sped:'Validar arquivo',esocial:'Preparar evento'}[operation]}</button>
+      <button className="secondary" disabled={busy} onClick={()=>{setEstablishmentId('');setSourceDocumentId('');setCompetence(new Date().toISOString().slice(0,7));setXmlKind('NFE');setSpedKind('EFD_ICMS_IPI');setEventCode('S-2200');setEnvironment('HOMOLOGATION');setError('');setResult(null);}}>Cancelar edição</button><button className="secondary" onClick={() => void refresh().catch(e => setError(e instanceof Error ? e.message : 'Falha ao atualizar histórico.'))}>Atualizar histórico</button><Link href="/departments" className="engine-link">Voltar aos departamentos</Link></div>
       {error && <div className="engine-alert error">{error}</div>}
       {result !== null && <><h3>Resultado</h3><pre className="engine-result">{JSON.stringify(result, null, 2)}</pre></>}
     </section>

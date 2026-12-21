@@ -1,18 +1,18 @@
 'use client';
-import { initialSelection } from '../../../lib/initial-selection';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { withInitialView } from '../../../lib/initial-selection';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useAuth } from '../../providers';
 import { apiRequest } from '../../../lib/api';
 type Tenant={tenantId:string;slug:string;legalName:string;status:string}; type Row=Record<string,unknown>;
 const tabs=['Parceiros','CRM','Contratos','Onboarding','Carteira','Usuários','Configurações'] as const; type Tab=(typeof tabs)[number];
 const operations:Record<Tab,[{value:string;label:string}, ...{value:string;label:string}[]]>={
- Parceiros:[{value:'create',label:'Provisionar parceiro'},{value:'update',label:'Atualizar cadastro'},{value:'status',label:'Alterar status'},{value:'limits',label:'Definir limites'},{value:'support',label:'Conceder suporte temporário'},{value:'revokeSupport',label:'Revogar suporte'}],
+ Parceiros:[{value:'create',label:'Criar parceiro'},{value:'update',label:'Alterar cadastro'},{value:'status',label:'Alterar status'},{value:'limits',label:'Definir limites'},{value:'support',label:'Conceder suporte temporário'},{value:'revokeSupport',label:'Revogar suporte'}],
  CRM:[{value:'lead',label:'Cadastrar lead'},{value:'opportunity',label:'Criar oportunidade'},{value:'contact',label:'Cadastrar contato'},{value:'activity',label:'Registrar atividade'},{value:'proposal',label:'Criar proposta'},{value:'diagnostic',label:'Criar diagnóstico'},{value:'convert',label:'Converter oportunidade ganha'}],
  Contratos:[{value:'contract',label:'Criar contrato'},{value:'service',label:'Adicionar serviço'},{value:'establishment',label:'Vincular CNPJ'},{value:'activate',label:'Ativar contrato'}],
  Onboarding:[{value:'project',label:'Criar projeto'},{value:'projectStatus',label:'Atualizar etapa'},{value:'checklist',label:'Atualizar checklist'},{value:'batch',label:'Registrar lote de migração'},{value:'batchStatus',label:'Atualizar lote'},{value:'goLive',label:'Solicitar Go-live'},{value:'decision',label:'Decidir Go-live'}],
- Carteira:[{value:'account',label:'Cadastrar conta de cliente'},{value:'establishment',label:'Cadastrar estabelecimento/CNPJ'},{value:'updateAccount',label:'Atualizar conta'},{value:'updateEstablishment',label:'Atualizar estabelecimento'},{value:'tax',label:'Perfil Fiscal'},{value:'accounting',label:'Perfil Contábil'},{value:'payroll',label:'Perfil DP'}],
- Usuários:[{value:'invite',label:'Convidar usuário'},{value:'assign',label:'Atribuir papel'},{value:'revokeRole',label:'Revogar papel'},{value:'status',label:'Alterar membership'},{value:'revokeInvite',label:'Revogar convite'}],
- Configurações:[{value:'settings',label:'Configurações e identidade visual'}]
+ Carteira:[{value:'account',label:'Cadastrar conta de cliente'},{value:'establishment',label:'Cadastrar estabelecimento/CNPJ'},{value:'updateAccount',label:'Alterar conta'},{value:'updateEstablishment',label:'Alterar estabelecimento'},{value:'tax',label:'Salvar perfil Fiscal'},{value:'accounting',label:'Salvar perfil Contábil'},{value:'payroll',label:'Salvar perfil DP'}],
+ Usuários:[{value:'invite',label:'Convidar usuário'},{value:'assign',label:'Atribuir papel'},{value:'revokeRole',label:'Revogar papel'},{value:'status',label:'Alterar vínculo'},{value:'revokeInvite',label:'Revogar convite'}],
+ Configurações:[{value:'settings',label:'Salvar configurações'}]
 };
 const fields:Record<string,string>={
  create:'slug,legalName,tradeName,cnpj,ownerUserId,deploymentMode,deploymentKey',update:'tenantId,legalName,tradeName,cnpj',status:'tenantId,status',limits:'tenantId,maxUsers,maxClientAccounts,maxEstablishments,maxStorageBytes',support:'tenantId,supportUserId,reason,expiresAt',revokeSupport:'grantId',
@@ -24,12 +24,41 @@ const fields:Record<string,string>={
  settings:'timezone,locale,whiteLabelEnabled,portalName,portalDomain,displayName,primaryColor,accentColor'
 };
 function fieldsFor(tab:Tab,op:string){const key=tab==='Carteira'&&op==='establishment'?'establishmentCreate':tab==='Usuários'&&op==='status'?'memberStatus':tab==='Configurações'?'settings':op;return (fields[key]??'').split(',').filter(Boolean);}
-export default function FoundationAdminPage(){
- const auth=useAuth();const [tab,setTab]=useState<Tab>(() => initialSelection(tabs, 'Parceiros'));const [tenantId,setTenantId]=useState('');const [memberships,setMemberships]=useState<Tenant[]>([]);const [rows,setRows]=useState<Row[]>([]);const [platformTenants,setPlatformTenants]=useState<Row[]>([]);const [form,setForm]=useState<Record<string,string>>({operation:operations[tab][0].value});const [message,setMessage]=useState('');const [error,setError]=useState('');const [busy,setBusy]=useState(false);
+function partnerRows(rows:Row[]){
+ return rows.map(({legal_name,trade_name,deployment_mode,created_at,...r})=>({...r,legalName:legal_name,tradeName:trade_name,deploymentMode:deployment_mode,createdAt:created_at}));
+}
+const names:Record<string,string>={
+ id:'Identificador',slug:'Código do parceiro',legalName:'Razão social',tradeName:'Nome fantasia',cnpj:'CNPJ',ownerUserId:'ID do responsável',deploymentMode:'Ambiente',deploymentKey:'Chave do ambiente',
+ tenantId:'Parceiro',status:'Situação',maxUsers:'Limite de usuários',maxClientAccounts:'Limite de clientes',maxEstablishments:'Limite de CNPJs',maxStorageBytes:'Armazenamento (bytes)',supportUserId:'ID do agente de suporte',reason:'Motivo',expiresAt:'Expira em',grantId:'ID da autorização',
+ companyName:'Nome da empresa',website:'Site',source:'Origem',notes:'Observações',leadId:'Lead',title:'Título',stage:'Etapa',probability:'Probabilidade (%)',estimatedMonthlyValue:'Valor mensal estimado (R$)',expectedCloseDate:'Previsão de fechamento',fullName:'Nome completo',email:'E-mail',phone:'Telefone',jobTitle:'Cargo',isDecisionMaker:'Responsável pela decisão',opportunityId:'ID da oportunidade',activityType:'Tipo de atividade',subject:'Assunto',description:'Descrição',dueAt:'Prazo',proposalNumber:'Número da proposta',version:'Versão',validUntil:'Validade',monthlyValue:'Valor mensal (R$)',scope:'Escopo',exclusions:'Exclusões',questionnaire:'Questionário',findings:'Conclusões',
+ contractNumber:'Número do contrato',clientAccountId:'Conta do cliente',startsOn:'Início',endsOn:'Término',pricingModel:'Modelo de cobrança',slaPolicy:'Política de atendimento',contractId:'Contrato',serviceCode:'Código do serviço',unitCode:'Unidade',unitPrice:'Preço unitário (R$)',contractedQuantity:'Quantidade contratada',billingFrequency:'Periodicidade da cobrança',establishmentId:'Estabelecimento',signedAt:'Data da assinatura',
+ projectCode:'Código do projeto',plannedStart:'Início previsto',plannedGoLive:'Entrada em produção prevista',projectId:'Projeto',checklistItemId:'ID do item',assignedUserId:'ID do responsável',evidenceDocumentId:'ID do comprovante',entityType:'Tipo de cadastro',fileName:'Nome do arquivo',batchId:'ID do lote',totalRows:'Total de linhas',validRows:'Linhas válidas',invalidRows:'Linhas inválidas',errorReport:'Relatório de erros',approvalId:'ID da aprovação',decision:'Decisão',
+ externalCode:'Código externo',taxRegimeCode:'Código do regime tributário',state:'UF',accountId:'Conta do cliente',cnaes:'CNAEs',stateRegistrations:'Inscrições estaduais',municipalRegistrations:'Inscrições municipais',effectiveFrom:'Início da vigência',effectiveTo:'Fim da vigência',chartCode:'Código do plano de contas',costCenterConfig:'Centros de custo',openingBalanceStatus:'Situação do saldo inicial',settings:'Configurações',payrollSystem:'Sistema de folha',employeeCount:'Número de colaboradores',unionConfig:'Configuração sindical',payrollCalendar:'Calendário da folha',
+ roleCode:'Código do perfil',departmentCode:'Código do departamento',userId:'ID do usuário',invitationId:'ID do convite',timezone:'Fuso horário',locale:'Idioma',whiteLabelEnabled:'Identidade personalizada',portalName:'Nome do portal',portalDomain:'Domínio do portal',displayName:'Nome de exibição',primaryColor:'Cor principal',accentColor:'Cor de destaque',createdAt:'Criado em',updatedAt:'Atualizado em'
+};
+const formats:Record<string,string>={cnpj:'00.000.000/0000-00',state:'Ex. SP',slug:'Ex. escritorio-central',timezone:'America/Sao_Paulo',locale:'pt-BR',email:'nome@empresa.com.br',primaryColor:'#001840',accentColor:'#00A0B0'};
+const jsonFields='scope exclusions questionnaire findings slaPolicy errorReport cnaes stateRegistrations municipalRegistrations costCenterConfig settings unionConfig payrollCalendar'.split(' ');
+const labels:Record<string,string>={suspended:'Suspenso',closed:'Encerrado',active:'Ativo',inactive:'Inativo',onboarding:'Em implantação',offboarding:'Em encerramento',shared:'Compartilhado',dedicated:'Dedicado',true:'Sim',false:'Não'};
+function fieldType(field:string){
+ if(['expectedCloseDate','validUntil','startsOn','endsOn','plannedStart','plannedGoLive','effectiveFrom','effectiveTo'].includes(field))return 'date';
+ if(['signedAt','expiresAt','dueAt'].includes(field))return 'datetime-local';
+ if(['maxUsers','maxClientAccounts','maxEstablishments','maxStorageBytes','probability','estimatedMonthlyValue','monthlyValue','unitPrice','contractedQuantity','version','totalRows','validRows','invalidRows','employeeCount'].includes(field))return 'number';
+ return field==='email'?'email':'text';
+}
+export default withInitialView<Tab>(tabs, 'Parceiros', FoundationAdminPage);
+function FoundationAdminPage({initialView}:{initialView:Tab}){
+ const [establishments,setEstablishments]=useState<Row[]>([]);
+ const [owner,setOwner]=useState('');const revision=useRef(0);
+ const auth=useAuth();const [tab,setTab]=useState<Tab>(initialView);const [tenantId,setTenantId]=useState('');const [memberships,setMemberships]=useState<Tenant[]>([]);const [rows,setRows]=useState<Row[]>([]);const [platformTenants,setPlatformTenants]=useState<Row[]>([]);const [form,setForm]=useState<Record<string,string>>({operation:operations[tab][0].value});const [message,setMessage]=useState('');const [error,setError]=useState('');const [busy,setBusy]=useState(false);
  const call=async<T,>(path:string,method='GET',body?:unknown,global=false)=>apiRequest<T>(path,await auth.getAccessToken(),{tenantId:global?undefined:tenantId,method,body});
- useEffect(()=>{if(!auth.authenticated)return;void(async()=>{try{const me=await call<{memberships:Tenant[];user:{id:string}}>('/me','GET',undefined,true);setMemberships(me.memberships);setForm(f=>({...f,ownerUserId:me.user.id}));const saved=localStorage.getItem('orbe.activeTenant');setTenantId(me.memberships.find(x=>x.tenantId===saved)?.tenantId??me.memberships[0]?.tenantId??'');try{setPlatformTenants(await call<Row[]>('/admin/platform/tenants','GET',undefined,true));}catch{/* usuário sem privilégio global */}}catch(e){setError(e instanceof Error?e.message:'Falha ao carregar identidade.');}})();},[auth.authenticated]);
+ useEffect(()=>{if(!auth.authenticated)return;void(async()=>{try{const me=await call<{memberships:Tenant[];user:{id:string}}>('/me','GET',undefined,true);setOwner(me.user.id);setMemberships(me.memberships);setForm(f=>({...f,ownerUserId:me.user.id}));const saved=localStorage.getItem('orbe.activeTenant');setTenantId(me.memberships.find(x=>x.tenantId===saved)?.tenantId??me.memberships[0]?.tenantId??'');try{setPlatformTenants(partnerRows(await call<Row[]>('/admin/platform/tenants','GET',undefined,true)));}catch{/* usuário sem privilégio global */}}catch(e){setError(e instanceof Error?e.message:'Falha ao carregar identidade.');}})();},[auth.authenticated]);
  useEffect(()=>{if(tenantId)localStorage.setItem('orbe.activeTenant',tenantId);},[tenantId]);
- async function refresh(){if(!tenantId||tab==='Parceiros')return;const path:Record<Tab,string>={Parceiros:'',CRM:'/tenants/current/crm/leads',Contratos:'/tenants/current/contracts',Onboarding:'/tenants/current/onboarding/projects',Carteira:'/tenants/current/client-accounts',Usuários:'/tenants/current/memberships',Configurações:'/tenants/current/settings'};setBusy(true);try{const data=await call<any>(path[tab]);setRows(Array.isArray(data)?data:(data?[data]:[]));}catch(e){setError(e instanceof Error?e.message:'Erro ao consultar módulo.');setRows([]);}finally{setBusy(false);}}
+ async function refresh(){const seq=++revision.current;if(!tenantId||tab==='Parceiros')return;const path:Record<Tab,string>={Parceiros:'',CRM:'/tenants/current/crm/leads',Contratos:'/tenants/current/contracts',Onboarding:'/tenants/current/onboarding/projects',Carteira:'/tenants/current/client-accounts',Usuários:'/tenants/current/memberships',Configurações:'/tenants/current/settings'};setBusy(true);try{const data=await call<any>(path[tab]);if(seq!==revision.current)return;setRows(Array.isArray(data)?data:(data?[data]:[]));
+ if(tab==='Carteira'||tab==='Contratos'){
+   const cnpjs=await call<Row[]>('/tenants/current/establishments');
+   if(seq===revision.current)setEstablishments(cnpjs);
+ }
+ }catch(e){if(seq===revision.current)setError(e instanceof Error?e.message:'Erro ao consultar módulo.');}finally{if(seq===revision.current)setBusy(false);}}
  useEffect(()=>{void refresh();},[tenantId,tab]);
  async function submit(e:FormEvent){e.preventDefault();setError('');setMessage('');setBusy(true);const op=form.operation||operations[tab][0].value;const val=(k:string)=>form[k]||undefined;const json=(k:string,fallback:unknown={})=>{try{return form[k]?JSON.parse(form[k]):fallback;}catch{throw new Error(`O campo ${k} precisa conter JSON válido.`);}};try{
   if(tab==='Parceiros'){
@@ -39,7 +68,7 @@ export default function FoundationAdminPage(){
    if(op==='limits')await call(`/admin/platform/tenants/${val('tenantId')}/limits`,'PATCH',{maxUsers:Number(val('maxUsers')),maxClientAccounts:Number(val('maxClientAccounts')),maxEstablishments:Number(val('maxEstablishments')),maxStorageBytes:Number(val('maxStorageBytes'))},true);
    if(op==='support')await call('/admin/platform/support-grants','POST',{tenantId:val('tenantId'),supportUserId:val('supportUserId'),reason:val('reason'),expiresAt:val('expiresAt')},true);
    if(op==='revokeSupport')await call(`/admin/platform/support-grants/${val('grantId')}/revoke`,'POST',{},true);
-   setPlatformTenants(await call<Row[]>('/admin/platform/tenants','GET',undefined,true));if(!message)setMessage('Administração do parceiro atualizada.');
+   setPlatformTenants(partnerRows(await call<Row[]>('/admin/platform/tenants','GET',undefined,true)));if(!message)setMessage('Administração do parceiro atualizada.');
   } else if(tab==='CRM'){
    if(op==='lead')await call('/tenants/current/crm/leads','POST',{companyName:val('companyName'),cnpj:val('cnpj'),website:val('website'),source:val('source')||'manual',notes:val('notes')},false);
    if(op==='opportunity')await call('/tenants/current/crm/opportunities','POST',{leadId:val('leadId'),title:val('title'),stage:val('stage')||'qualification',probability:Number(val('probability')||10),estimatedMonthlyValue:Number(val('estimatedMonthlyValue')||0),expectedCloseDate:val('expectedCloseDate')},false);
@@ -83,15 +112,78 @@ export default function FoundationAdminPage(){
   } else if(tab==='Configurações'){
    await call('/tenants/current/settings','PATCH',{timezone:val('timezone')||'America/Sao_Paulo',locale:val('locale')||'pt-BR',whiteLabelEnabled:val('whiteLabelEnabled')==='true',portalName:val('portalName'),portalDomain:val('portalDomain'),displayName:val('displayName'),primaryColor:val('primaryColor')||'#001840',accentColor:val('accentColor')||'#00A0B0'},false);setMessage('Configurações e branding salvos.');
   }
-  setForm(f=>({...f,operation:op}));await refresh();
+  if(!op.startsWith('update'))setForm({operation:op,...(op==='create'?{ownerUserId:owner}:{})});await refresh();
  }catch(e){setError(e instanceof Error?e.message:'Não foi possível concluir.');}finally{setBusy(false);}}
  if(!auth.authenticated)return <main className="foundation-shell"><h1>ORBE ERP · Fundação e Administração</h1><p>Entre para acessar os módulos administrativos.</p><button onClick={()=>void auth.login()}>Entrar</button></main>;
  const op=form.operation||operations[tab][0].value;
- return <main className="foundation-shell"><header className="foundation-header"><div><div className="foundation-eyebrow">ORBE ERP · FOUNDATION</div><h1>Fundação e Administração</h1><p>Gestão central de parceiros, identidade, comercial, contratos, implantação e carteira.</p></div><button onClick={()=>void auth.logout()}>Sair</button></header>
- <div className="foundation-toolbar"><label>Escritório ativo<select value={tenantId} onChange={e=>setTenantId(e.target.value)}><option value="">Selecione</option>{memberships.map(m=><option key={m.tenantId} value={m.tenantId}>{m.legalName} · {m.slug}</option>)}</select></label><span>{memberships.length} vínculo(s)</span></div>
- <nav className="foundation-tabs">{tabs.map(t=><button key={t} className={tab===t?'selected':''} onClick={()=>{setTab(t);setRows([]);setMessage('');setError('');setForm({operation:operations[t][0].value});}}>{t}</button>)}</nav>
- {error&&<div className="foundation-alert error">{error}</div>}{message&&<div className="foundation-alert success">{message}</div>}
- <section className="foundation-panel"><h2>{tab}</h2><label className="foundation-operation">Operação<select value={op} onChange={e=>setForm({operation:e.target.value})}>{operations[tab].map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select></label><form onSubmit={submit} className="foundation-form">{fieldsFor(tab,op).map(f=><input key={f} required={['slug','legalName','ownerUserId','companyName','contractNumber','projectCode','title','email','fullName','clientAccountId','cnpj','leadId','opportunityId','contractId','establishmentId','userId','tenantId','supportUserId','reason','expiresAt','status','checklistItemId','batchId','approvalId','projectId','grantId','invitationId','signedAt','proposalNumber','serviceCode','unitCode'].includes(f)} placeholder={f} value={form[f]||''} onChange={e=>setForm({...form,[f]:e.target.value})}/>)}{op==='create'&&tab==='Parceiros'&&<select value={form.deploymentMode||'shared'} onChange={e=>setForm({...form,deploymentMode:e.target.value})}><option value="shared">Compartilhado</option><option value="dedicated">Dedicado</option></select>}<button type="submit" disabled={busy}>{busy?'Processando...':'Executar operação'}</button></form>{tab==='Parceiros'?<Rows rows={platformTenants}/>:<Rows rows={rows}/>}</section>
+ const pickerLabels:Record<string,string>={account:'Nova conta',establishment:tab==='Carteira'?'Novo estabelecimento':'Vincular CNPJ',create:'Novo parceiro',tax:'Perfil fiscal',accounting:'Perfil contábil',payroll:'Perfil de pessoal',settings:'Identidade visual'};
+ const title=operations[tab].find(x=>x.value===op)?.label??'Salvar';
+ function start(operation:string,row?:Row){
+   const next:Record<string,string>={operation};
+   if(operation==='create')next.ownerUserId=owner;
+   if(row)for(const f of fieldsFor(tab,operation)){
+     const value=['tenantId','accountId','establishmentId'].includes(f)?row.id:row[f];
+     if(value!=null)next[f]=String(value);
+   }
+   setError('');setMessage('');setForm(next);
+ }
+ function edit(operation:string,row:Row){
+   if(busy)return;
+   start(operation,row);
+   requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('.foundation-form input')?.focus());
+ }
+ function records(f:string){
+   if(f==='tenantId')return platformTenants;
+   if(f==='establishmentId')return establishments;
+   if(tab==='Carteira'&&['accountId','clientAccountId'].includes(f))return rows;
+   if((tab==='CRM'&&f==='leadId')||(tab==='Contratos'&&f==='contractId')||(tab==='Onboarding'&&f==='projectId'))return rows;
+ }
+ function options(f:string){
+   if(f==='deploymentMode')return ['shared','dedicated'];
+   if(f==='isDecisionMaker'||f==='whiteLabelEnabled')return ['true','false'];
+   if(f==='status'&&tab==='Parceiros')return ['active','suspended','closed'];
+   if(f==='status'&&tab==='Carteira')return ['active','inactive','onboarding','offboarding'];
+ }
+ return <main className="foundation-shell"><header className="foundation-header"><div><div className="foundation-eyebrow">ORBE / ADMINISTRAÇÃO</div><h1>Fundação e Administração</h1><p>Gestão central de parceiros, identidade, comercial, contratos, implantação e carteira.</p></div><button onClick={()=>void auth.logout()}>Sair</button></header>
+ <div className="foundation-toolbar"><label>Escritório ativo<select value={tenantId} disabled={busy} onChange={e=>{setTenantId(e.target.value);setRows([]);setEstablishments([]);start(op);}}><option value="">Selecione</option>{memberships.map(m=><option key={m.tenantId} value={m.tenantId}>{m.legalName} · {m.slug}</option>)}</select></label><span>{memberships.length} vínculo(s)</span></div>
+ <nav className="foundation-tabs">{tabs.map(t=><button key={t} disabled={busy} className={tab===t?'selected':''} onClick={()=>{setTab(t);setRows([]);setMessage('');setError('');setEstablishments([]);start(operations[t][0].value);}}>{t}</button>)}</nav>
+ {error&&<div role="alert" className="foundation-alert error">{error}</div>}{message&&<div role="status" className="foundation-alert success">{message}</div>}
+ <section className="foundation-panel"><h2>{tab}</h2>
+ <div className="operation-picker" role="group" aria-label="Ações disponíveis">{operations[tab].map(x=>
+   <button type="button" key={x.value} aria-pressed={op===x.value} disabled={busy} onClick={()=>start(x.value)}>{pickerLabels[x.value]??x.label}</button>)}</div>
+ <form onSubmit={submit} className="foundation-form" aria-label={title}>
+   <div className="form-heading"><strong>{title}</strong><small>* Campo obrigatório</small></div>
+   {fieldsFor(tab,op).map(f=>{
+     const required=['slug','legalName','ownerUserId','companyName','contractNumber','projectCode','title','email','fullName','clientAccountId','leadId','opportunityId','contractId','establishmentId','userId','tenantId','supportUserId','reason','expiresAt','status','checklistItemId','batchId','approvalId','projectId','grantId','invitationId','signedAt','proposalNumber','serviceCode','unitCode'].includes(f) || (f==='cnpj'&&tab==='Carteira') || (f==='accountId'&&op==='updateAccount');
+     const choices=options(f);
+     const type=fieldType(f);
+     const choicesList=records(f);
+     const bind={required,disabled:busy,value:form[f]??(f==='deploymentMode'?'shared':''),name:f};
+     const change=(value:string)=>{
+       const row=choicesList?.find(r=>r.id===value);
+       if(row && ['updateAccount','updateEstablishment','update'].includes(op))start(op,row);
+       else setForm({...form,[f]:value});
+     };
+     return <label key={f} className="work-field"><span>{names[f]??f}{required&&<b aria-hidden="true"> *</b>}</span>
+       {choices?<select {...bind} onChange={e=>change(e.target.value)}>
+         {f!=='deploymentMode'&&<option value="">Selecione</option>}
+         {choices.map(value=><option key={value} value={value}>{labels[value]??value}</option>)}</select>
+       :choicesList?.length?<select {...bind} onChange={e=>change(e.target.value)}>
+         <option value="">Selecione</option>{choicesList.map(row=><option key={String(row.id)} value={String(row.id)}>{String(row.legalName??row.companyName??row.contractNumber??row.title??row.slug??row.id)}{row.cnpj?' · '+row.cnpj:''}</option>)}</select>
+       :jsonFields.includes(f)?<textarea {...bind} placeholder="Informe os dados em JSON" onChange={e=>change(e.target.value)}/>
+       :<input {...bind} type={type} step={type==='number'?'any':undefined} maxLength={f==='state'?2:undefined}
+          placeholder={formats[f]??(f.endsWith('Id')?'Cole o identificador do registro':'')} onChange={e=>change(e.target.value)}/>}
+     </label>;
+   })}
+   <div className="work-actions">
+     <button type="submit" disabled={busy||(!tenantId&&tab!=='Parceiros')}>{busy?'Processando…':op.startsWith('update')?'Salvar alterações':title}</button>
+     <button className="cancel-draft" type="button" disabled={busy} onClick={()=>{start(operations[tab][0].value);setMessage('Edição cancelada. Os registros salvos foram mantidos.');}}>Cancelar edição</button>
+   </div>
+ </form>
+ <h3>{tab==='Carteira'?'Contas de clientes':'Registros'}</h3>
+ <Rows rows={tab==='Parceiros'?platformTenants:rows} onEdit={tab==='Carteira'||tab==='Parceiros'?row=>edit(tab==='Carteira'?'updateAccount':'update',row):undefined}/>
+ {tab==='Carteira'&&<><h3>Estabelecimentos</h3><Rows rows={establishments} onEdit={row=>edit('updateEstablishment',row)}/></>}
+ </section>
  <footer className="foundation-footer">ORBE ERP · Foundation & Administration · v0.3</footer></main>;
 }
-function Rows({rows}:{rows:Row[]}){if(!rows.length)return <p className="foundation-muted">Nenhum registro para exibir.</p>;const cols=Object.keys(rows[0] ?? {}).slice(0,8);return <div className="foundation-table-wrap"><table><thead><tr>{cols.map(k=><th key={k}>{k}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={String(r.id??r.tenant_id??i)}>{cols.map(k=><td key={k}>{typeof r[k]==='object'?JSON.stringify(r[k]):String(r[k]??'—')}</td>)}</tr>)}</tbody></table></div>}
+function Rows({rows,onEdit}:{rows:Row[];onEdit?:(row:Row)=>void}){if(!rows.length)return <p className="foundation-muted">Nenhum registro para exibir.</p>;const cols=Object.keys(rows[0] ?? {}).filter(k=>!onEdit||!['id','clientAccountId'].includes(k)).slice(0,8);return <div className="foundation-table-wrap"><table><thead><tr>{onEdit&&<th>Ações</th>}{cols.map(k=><th key={k}>{names[k]??k}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={String(r.id??r.tenant_id??i)}>{onEdit&&<td><button className="edit-record" onClick={()=>onEdit(r)}>Alterar</button></td>}{cols.map(k=><td key={k}>{typeof r[k]==='object'?(r[k]===null?'—':JSON.stringify(r[k])):labels[String(r[k])]??String(r[k]??'—')}</td>)}</tr>)}</tbody></table></div>}

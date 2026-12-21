@@ -1,4 +1,5 @@
 'use client';
+import { useSearchParams } from 'next/navigation';
 import { useEffect,useState } from 'react';
 import { useAuth } from './auth-provider';
 import { apiRequest } from '../lib/api';
@@ -40,10 +41,10 @@ export function withDefaults(key:ActionKey,office?:Office) {
   return body;
 }
 
-export function OfficeDefaults({tenant,busy,onSelect}:{tenant:string;busy:boolean;onSelect:(o?:Office)=>void}){
+export function OfficeDefaults({tenant,busy,onSelect,selectedId,onSaving}:{selectedId?:string;onSaving?:(busy:boolean)=>void;tenant:string;busy:boolean;onSelect:(o?:Office)=>void}){
   const auth=useAuth();
-  const [panelOpen,setPanelOpen]=useState(false);
-  useEffect(()=>{setPanelOpen(new URLSearchParams(window.location.search).get('defaults')==='open');},[]);
+  const params=useSearchParams();
+  const [panelOpen,setPanelOpen]=useState(!!selectedId||params.get('defaults')==='open');
   const [data,setData]=useState<Data>();
   const [active,setActive]=useState<Office>();
   const [draft,setDraft]=useState<Prefs>({});
@@ -62,14 +63,14 @@ export function OfficeDefaults({tenant,busy,onSelect}:{tenant:string;busy:boolea
     void auth.getAccessToken().then(token=>apiRequest<Data>(endpoint,token,{tenantId:tenant})).then(response=>{
       if(!active)return;
       setData(response);
-      const saved=response.offices.find(o=>o.id===localStorage.getItem(storageKey));
+      const saved=response.offices.find(o=>o.id===(selectedId??localStorage.getItem(storageKey)));
       if(saved)choose(saved);
     }).catch(()=>{if(active)setMessage('Configuração indisponível. Confira a conexão e as permissões de folha e regras.');});
     return ()=>{active=false;};
-  },[tenant]);
+  },[tenant,selectedId]);
   async function save(){
     if(!active)return;
-    setSaving(true);setMessage('');
+    setSaving(true);onSaving?.(true);setMessage('');
     try{
       const preferences=Object.fromEntries(Object.entries(draft).filter(([k,v])=>k!=='proLaboreCents' && v.trim()));
       if(amount.trim()){
@@ -81,9 +82,9 @@ export function OfficeDefaults({tenant,busy,onSelect}:{tenant:string;busy:boolea
         tenantId:tenant,method:'PUT',body:{establishmentId:active.id,revision:active.revision,preferences}});
       const next={...active,...result};
       setData(prev=>prev&&({...prev,offices:prev.offices.map(o=>o.id===next.id?next:o)}));
-      choose(next);setMessage('Padrões salvos e aplicados ao formulário.');
+      choose(next);setMessage('Padrões salvos para esta empresa.');
     }catch(e){setMessage(e instanceof Error?e.message:'Não foi possível salvar.');}
-    finally{setSaving(false);}
+    finally{setSaving(false);onSaving?.(false);}
   }
   function field(name:string,label:string){
     return <label className="engine-label">{label}<input maxLength={80} value={draft[name]??''}
@@ -93,8 +94,8 @@ export function OfficeDefaults({tenant,busy,onSelect}:{tenant:string;busy:boolea
     <summary style={{cursor:'pointer',fontWeight:700}}>Configurações de cálculo · {active?.name??'Selecionar empresa'}</summary>
     <p>Escolher outra empresa ou salvar redefine o formulário atual. Alterar um lançamento não muda o padrão.</p>
     <fieldset disabled={saving||busy} style={{border:0,padding:0,minWidth:0}}>
-    <label className="engine-label">Empresa e CNPJ<select value={active?.id??''} onChange={e=>choose(data?.offices.find(o=>o.id===e.target.value))}>
-      <option value="">Sem padrão</option>{data?.offices.map(o=><option key={o.id} value={o.id}>{o.name} · {o.cnpj}</option>)}</select></label>
+    {!selectedId&&<label className="engine-label">Empresa e CNPJ<select value={active?.id??''} onChange={e=>choose(data?.offices.find(o=>o.id===e.target.value))}>
+      <option value="">Sem padrão</option>{data?.offices.map(o=><option key={o.id} value={o.id}>{o.name} · {o.cnpj}</option>)}</select></label>}
     {data&&!data.offices.length&&<p>Cadastre um estabelecimento ativo em Administração → Carteira antes de salvar padrões.</p>}
     {active&&<>
       <h3>Folha e pró-labore</h3>

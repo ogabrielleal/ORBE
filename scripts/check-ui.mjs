@@ -39,6 +39,80 @@ try {
   await page.getByRole('button',{name:'Sair',exact:true}).waitFor();
   const mainNav=page.getByRole('navigation',{name:'Departamentos principais'});
   assert.equal(await mainNav.getByRole('link').count(),3);
+  current='Painéis por departamento';
+  for(const name of ['Fiscal','Contábil','Pessoal']){
+    await mainNav.getByRole('link',{name:new RegExp('^'+name)}).click();
+    const heading=page.getByRole('heading',{name:'Impostos por tributo'});
+    await heading.waitFor();
+    const previous=await page.getByLabel('Competência',{exact:true}).inputValue();
+    assert.match(previous,/^\d{4}-\d{2}$/);
+    await page.getByRole('button',{name:'Mês anterior'}).click();
+    await heading.waitFor();
+    assert.notEqual(await page.getByLabel('Competência',{exact:true}).inputValue(),previous);
+    await page.getByRole('button',{name:'Próximo mês'}).click();
+    await heading.waitFor();
+    assert.equal(await page.getByLabel('Competência',{exact:true}).inputValue(),previous);
+    await page.setViewportSize({width:375,height:812});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),name+' em tela pequena');
+    await page.setViewportSize({width:1440,height:960});
+    await page.goto(origin);await mainNav.waitFor();
+  }
+  console.log('Painéis fiscal, contábil e pessoal OK com competência e visualização móvel');
+  current='Rótulos e cancelamento';
+  await page.getByRole('link',{name:'Carteira de clientes'}).click();
+  await settle();
+  const account=page.getByLabel('Razão social');
+  await account.fill('Rascunho');
+  await page.getByRole('button',{name:'Cancelar edição'}).click();
+  assert.equal(await account.inputValue(),'');
+  await page.getByRole('button',{name:'Alterar estabelecimento',exact:true}).click();
+  await page.getByRole('button',{name:'Salvar alterações'}).waitFor();
+  await page.getByRole('button',{name:'Cancelar edição'}).click();
+  await page.goto(origin);
+  await mainNav.waitFor();
+  current='Atalhos do catálogo';
+  for(const [name,target] of [['Financeiro ORBE','Financeiro ORBE'],['BI e indicadores','BI e relatórios'],['BPO Financeiro','BPO Financeiro'],['CRM comercial B2B','CRM']]){
+    await page.getByRole('button',{name:'Todos os módulos'}).click();
+    await page.getByRole('link',{name,exact:true}).click();
+    await settle();
+    const active=page.locator('nav.management-tabs button.selected,nav.foundation-tabs button.selected');
+    assert.ok((await active.first().innerText()).includes(target),name);
+    await page.goto(origin);
+    await mainNav.waitFor();
+  }
+  current='Cadastro e edição na Carteira';
+  const accountApi=api+'/tenants/current/client-accounts';
+  const testAccounts=[];
+  const submitted=[];
+  await page.route(accountApi+'**',async route=>{
+    const req=route.request();
+    if(req.method()==='GET')return route.fulfill({json:testAccounts});
+    const data=req.postDataJSON();
+    submitted.push(req.method());
+    if(req.method()==='POST')testAccounts.push({...data,id:'10000000-0000-4000-8000-000000000001',status:'active'});
+    if(req.method()==='PATCH')Object.assign(testAccounts[0],data);
+    return route.fulfill({json:testAccounts[0]});
+  });
+  await page.getByRole('link',{name:'Carteira de clientes'}).click();
+  await settle();
+  await account.fill('Teste isolado');
+  await page.locator('.foundation-form button[type=submit]').click();
+  await page.getByRole('cell',{name:'Teste isolado'}).waitFor();
+  const alter=page.getByRole('row').filter({hasText:'Teste isolado'}).getByRole('button',{name:'Alterar'});
+  await alter.click();
+  assert.equal(await account.inputValue(),'Teste isolado');
+  await account.fill('Descartar rascunho');
+  await page.getByRole('button',{name:'Cancelar edição'}).click();
+  await alter.click();
+  assert.equal(await account.inputValue(),'Teste isolado');
+  await account.fill('Cadastro alterado');
+  await page.getByRole('button',{name:'Salvar alterações'}).click();
+  await page.getByRole('cell',{name:'Cadastro alterado'}).waitFor();
+  assert.deepEqual(submitted,['POST','PATCH']);
+  await page.unroute(accountApi+'**');
+  await page.goto(origin);
+  await mainNav.waitFor();
+  console.log('Atalhos e cadastro, cancelamento e alteração isolados OK');
   await page.getByRole('button',{name:'Todos os módulos'}).click();
   await page.getByRole('link',{name:'Societário e legalização'}).waitFor();
   await page.getByLabel('Pesquisar módulo').fill('rescisao');
@@ -82,7 +156,7 @@ try {
           const action = actions[value];
           if (action.method === 'GET' && !action.target) {
             const response = page.waitForResponse(r=>r.url()===api+action.path && r.request().method()==='GET');
-            await page.getByRole('button',{name:'Executar operação',exact:true}).click();
+            await page.locator('[data-action="execute"]').click();
             const res = await response;
             if (res.ok()) await page.getByText('Resultado da operação',{exact:true}).waitFor();
           }
@@ -155,6 +229,41 @@ try {
   assert.equal(await page.getByLabel('Código da rescisão').count(),1);
   await runMode.selectOption('VACATION');
   assert.equal(await page.getByLabel('Código da rescisão').count(),0);
+  current='Formulário aberto pelo painel';
+  const dashboardUrl=api+'/tenants/current/department-dashboard/fiscal';
+  const batch='10000000-0000-4000-8000-000000000007';
+  const other={...fixture,id:'10000000-0000-4000-8000-000000000008',name:'Outra empresa'};
+  const companies=[fixture,other];
+  const bodies=[];
+  await page.route(dashboardUrl,async route=>{
+    const input=route.request().postDataJSON();
+    bodies.push(input);
+    const company=companies.find(c=>c.id===input.establishmentId)??fixture;
+    await route.fulfill({json:{companies,company,competence:input.competence,fiscal:{
+      taxes:[{code:'IBS',tax:'4500',base:'100000',credits:'0',batch,status:'preview'}],
+      gross:'100000',pack:'EXEMPLO',regime:'GENERAL',jurisdictionType:'FEDERAL',jurisdictionCode:'BR',notices:[],batches:1,validated:1,documents:1,closed:false
+    }}});
+  });
+  await page.goto(origin+'/departments/operations?module=fiscal');
+  await settle();
+  const companySelect=page.getByRole('combobox',{name:'Empresa',exact:true});
+  await companySelect.selectOption(other.id);
+  await page.getByRole('button',{name:'Conferir apuração'}).waitFor();
+  assert.equal(bodies.at(-1).establishmentId,other.id);
+  await companySelect.selectOption(fixture.id);
+  await page.getByRole('button',{name:'Conferir apuração'}).click();
+  await page.locator('.engine-fields').waitFor();
+  assert.equal(await page.locator('.engine-fields').getByLabel('Pacote de regras').inputValue(),'EXEMPLO');
+  assert.equal(await page.locator('[data-action=execute]').evaluate(button=>getComputedStyle(button).color),'rgb(255, 255, 255)');
+  assert.equal(await page.locator('.engine-fields').getByLabel('Tributo do pacote').inputValue(),'IBS');
+  assert.ok(await page.locator('.engine-fields input').evaluateAll((all,id)=>all.some(el=>el.value===id),batch));
+  await page.getByRole('button',{name:'Cancelar edição'}).click();
+  await page.getByRole('button',{name:'Configurações de cálculo'}).click();
+  await page.locator('summary').filter({hasText:fixture.name}).waitFor();
+  assert.equal(fixture.revision,2);
+  await page.unroute(dashboardUrl);
+  await page.goto(origin);
+  await mainNav.waitFor();
   await page.unroute(endpoint);
   console.log('Interface OK com empresa simulada, gravação, alteração e reaplicação de pró-labore');
   assert.ok(requests.includes('/me'),'O teste não acessou a identidade da API');

@@ -1,0 +1,88 @@
+.page{max-width:1240px;margin:auto;padding:30px clamp(16px,3vw,40px) 60px;color:#0b2546;--line:#dbe6ed;--green:#007378;--sub:#536b80;font:15px/1.5 'DM Sans','Segoe UI',sans-serif}
+.heading,.controls,.subnav,.demo,.box header,.heading nav,.month,.quick>div,.breakdown dl>div,.breakdown h3{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.heading,.subnav,.demo,.box header,.breakdown dl>div,.breakdown h3{justify-content:space-between}
+.heading small{font-weight:800;letter-spacing:.13em;font-size:11px;color:var(--green)}
+.heading h1{font:800 32px/1.2 Manrope,'Segoe UI',sans-serif;letter-spacing:-.8px;margin:4px 0}
+.heading nav{background:#e6edf2;padding:4px;border-radius:12px;gap:3px}
+.heading a,.rows button,.all,.demo a{color:#14415b;text-decoration:none;font:700 14px/1.35 'DM Sans',sans-serif}
+.heading a{padding:10px 18px;border-radius:9px}
+.heading a[aria-current],.heading a:hover{background:white;box-shadow:0 2px 5px #102b4612;color:var(--green)}
+.controls,.box,.cards article{background:white;border:1px solid var(--line);border-radius:16px;box-shadow:0 2px 6px #17365204}
+.controls{align-items:end;margin-top:18px;padding:18px;gap:16px}
+.controls>*,.cards article,.breakdown>*{min-width:0}
+.controls label,.run,.subnav,.box p,.cards span,.barTitle{font-size:14px;font-weight:600;color:var(--sub)}
+.controls label,.run{display:grid;gap:6px}
+.company,.controls>label{flex:1 1 220px}
+.controls small{max-width:220px}
+.controls :is(input,select),.run select,.box header select,.page .border,.month button,.quick button,.page .primary,.subnav button{height:44px;border:1px solid #adbfce;border-radius:9px;background:#fff;padding:0 13px;font:600 14px 'DM Sans',sans-serif;color:#153653;min-width:0;max-width:100%}
+.controls select:disabled{color:#3b566c;opacity:1;background:#f6f9fb}
+.month{gap:0;flex-wrap:nowrap;margin-top:6px}
+.month button{font-size:24px;line-height:1;width:44px;padding:0;border-radius:9px 0 0 9px}
+.month button:last-child{border-radius:0 9px 9px 0}
+.month input{border-radius:0;padding:0 10px;margin-inline:-1px;flex:1;max-width:210px}
+.page button{cursor:pointer}
+.page button:disabled{cursor:wait;opacity:.65}
+.subnav{margin:14px 0;gap:8px}
+.subnav span{margin-right:auto;overflow-wrap:anywhere}
+.subnav button,.quick button{height:auto;min-height:40px;border-color:#b8cbd6}
+.page .primary,.subnav button:first-of-type,.quick button:first-child,.subnav button[aria-pressed=true]{color:white;background:#0b3150;border-color:#0b3150;font-weight:700}
+.page :is(.border,.month button,.quick button,.primary,.subnav button):enabled:hover{background:var(--green);color:white;border-color:var(--green)}
+.demo,.notices{margin:16px 0 0;padding:13px 17px;border-radius:12px;background:#e3f3f2;font-size:14px;color:#12565c}
+.demo a,.all{color:#00696e;text-decoration:underline;text-underline-offset:3px}
+.run{margin:18px 0 0;max-width:440px}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px;margin:18px 0}
+.cards article{display:flex;flex-direction:column;gap:6px;padding:20px;overflow-wrap:anywhere}
+.cards strong{font:800 clamp(19px,1.75vw,25px)/1.35 Manrope,'Segoe UI',sans-serif;letter-spacing:-.55px}
+.cards small,.box small,.controls small{font-size:13px;color:var(--sub)}
+.cards article:first-child{background:#103653;color:white;border-color:#103653}
+.cards article:first-child :is(small,span){color:#cde6f1}
+.cards article:nth-child(2) strong{color:var(--green)}
+.box,.quick{margin:18px 0}
+.box{padding:22px 24px}
+.box h2,.quick h2,.breakdown h3{margin:0;font:800 19px/1.35 Manrope,'Segoe UI',sans-serif}
+.box header p{margin:4px 0 0;font-weight:400}
+.box header{align-items:start}
+.breakdown{margin-top:22px;display:grid;grid-template-columns:1.45fr 1fr;gap:26px}
+.barTitle{margin:0 12px 6px;font-size:13px}
+.rows{max-height:340px;overflow-y:auto}
+.rows button{background:transparent;display:grid;grid-template-columns:1fr auto;gap:8px;padding:12px;text-align:left;border:1px solid transparent;width:100%;border-radius:10px;overflow-wrap:anywhere}
+.rows small{margin-left:5px;font-weight:500}
+.rows button[aria-pressed=true],.rows button:hover{background:#edf8f8;border-color:#a1d5d6}
+.track{height:7px;background:#e5edf2;grid-column:1/-1;border-radius:5px;overflow:hidden}
+.track i{display:block;height:100%;background:#6385ad;border-radius:5px}
+.rows button[aria-pressed=true] i{background:#00858a}
+.breakdown aside{border-radius:12px;background:#f4f7fa;padding:18px 22px;align-self:start;overflow-wrap:anywhere}
+.breakdown h3 small{background:#d9eeee;color:#00646b;padding:4px 10px;border-radius:14px}
+.breakdown dl{margin:16px 0 2px;font-size:14px}
+.breakdown dl>div{margin-top:10px;color:var(--sub);gap:4px}
+.breakdown dd{margin:0;font-weight:700;color:#153653}
+.breakdown dl>div:last-child{border-top:1px solid #d9e3ec;padding-top:12px;font-weight:700;font-size:16px}
+.breakdown dl>div:last-child dd{color:var(--green)}
+.breakdown aside button{margin-top:16px;width:100%}
+.notices{color:#744c14;background:#fff6e5;overflow-wrap:anywhere}
+.notices ul{margin:5px 0 0;padding-left:20px;max-height:180px;overflow:auto}
+.quick h2{margin:24px 0 12px}
+.scroll{overflow:auto;max-height:260px;margin-top:12px}
+.box table{width:100%;border-collapse:collapse;font-size:14px}
+.box :is(th,td){padding:10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.box tr>:first-child{text-align:left}
+.box th{background:#f6f9fb;position:sticky;top:0}
+@media(max-width:940px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.breakdown{grid-template-columns:1fr 1fr;gap:14px}}
+@media(max-width:710px){
+ .page{padding-top:18px}
+ .heading h1{font-size:27px}
+ .heading nav,.quick button,.controls>*,.month input,.demo a,.subnav span,.box header select{width:100%;max-width:100%}
+ .heading a{flex:1;text-align:center;padding-inline:8px}
+ .controls,.box{padding:15px}
+ .controls{gap:12px}
+ .controls :is(input,select),.run select{font-size:16px}
+ .cards{gap:9px}
+ .cards article{padding:13px}
+ .cards strong{font-size:clamp(16px,4vw,19px);letter-spacing:-.4px}
+ .cards span,.cards small{font-size:12px}
+ .breakdown{grid-template-columns:minmax(0,1fr)}
+ .rows button{padding:10px 8px;font-size:13px}
+ .rows small{margin:3px 0;display:block}
+ .subnav button{flex:1;padding:8px}
+ .quick>div{gap:9px}
+}
