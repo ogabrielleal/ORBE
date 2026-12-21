@@ -6,7 +6,7 @@ import { useAuth } from '../../../components/auth-provider';
 import { OfficeDefaults, type Office } from '../../../components/office-defaults';
 import { apiRequest } from '../../../lib/api';
 import { navigation, labelOf, type Intent, type Department } from './routines';
-import { brl, sum, title, payrollTax, portfolioRows, reports, ReportTable, type Run, type Tax, type Records } from './reports';
+import { brl, sum, totals, title, payrollTax, portfolioRows, reports, ReportTable, type Run, type Tax, type Records } from './reports';
 import { Advance, ExamplePay, ExampleFinance, cents } from './pay-tools';
 import { type ActionKey } from '../../../lib/department-actions';
 import s from './dashboard.module.css';
@@ -21,17 +21,8 @@ const titles:Record<string,string>={preview:'Prévia',approved:'Aprovado',closed
 const monthPattern=/^[1-9]\d{3}-(0[1-9]|1[0-2])$/;
 function monthOf(date:Date){return date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0');}
 function cnpj(id:string){return id.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5');}
-function totals(rows:Tax[]){
-  const byCode=new Map<string,bigint>();
-  rows.forEach((r,i)=>{
-    const key=r.code??'#'+i;
-    byCode.set(key,(byCode.get(key)??0n)+BigInt(r.tax)-BigInt(r.credits));
-  });
-  return [...byCode.values()].reduce((a,n)=>({payable:a.payable+(n>0n?n:0n),credit:a.credit+(n<0n?-n:0n)}),{payable:0n,credit:0n});
-}
-
 // Illustrative data is local to the empty portfolio. It cannot start an operation.
-function sample(month:string,second:boolean,department:Department):Data{
+function sample(month:string,second:boolean,department:Department,includePortfolio=true):Data{
   const companies=[{id:'demo1',name:'Aurora · Demonstração',cnpj:'Fictício A'},{id:'demo2',name:'Horizonte · Demonstração',cnpj:'Fictício B'}];
   const gross=(10000000+Number(month.slice(5))*250000)/(second?2:1);
   const salary=second?200000:300000;
@@ -57,15 +48,21 @@ function sample(month:string,second:boolean,department:Department):Data{
     agreements:[{id:'ct',employer:'Exemplo',code:'CCT-01',union:'Sindicato de exemplo',category:'ADMINISTRATIVO',start:month+'-01',finish:'',status:'active',progressions:[{code:'Triênio',minimumServiceMonths:36,adjustmentBps:300}]}],
     time:[{id:'t1',employer:'Exemplo',code:'MAT-002',date:month+'-03',rubric:'Hora extra',quantity:'2000',status:'approved'}],
     }),...(department==='fiscal'&&{fiscal:{gross:String(gross),batches:1,validated:1,documents:1,regime:'Simulação',notices:[],closed:false,taxes:taxRows},
-    documents:[{id:'nf1',batch:'Lote 001',key:'Exemplo 001',type:'NF-e',date:month+'-10',gross:String(gross),status:'validated'}],
+    documents:[{id:'nf1',batch:'Lote 001',key:'Exemplo 001',type:'NF-e',eligible:true,date:month+'-10',gross:String(gross),status:'validated'}],
     lots:[{id:'Lote 001',count:1,status:'validated'}],obligations:[{id:'ob1',obligationCode:'Declaração de exemplo',jurisdictionType:'FEDERAL',dueDate:month+'-20',status:'in_progress'}],
     }),...(department==='accounting'&&{accounting:{posted:entries.length,pending:0,closed:false,accounts,entries},
     assets:[{id:'asset',code:'B-01',description:'Equipamento',date:'2024-01-01',cost:'1200000',depreciation:'20000',status:'active'}],
     ledger:accounts.map((a,i)=>({...entries[Math.floor(i/2)]!,...a})),
     chart:accounts.map((a,i)=>({accountCode:a.code,accountName:a.name,accountType:['ASSET','REVENUE','EXPENSE','LIABILITY'][i]!,normalSide:i%2?'CREDIT':'DEBIT',active:true})),
-    }),portfolio:companies.map((c,i)=>{
+    }),portfolio:!includePortfolio?[]:companies.map((c,i)=>{
+      if(department==='payroll'){
+        const rows=sample(month,!!i,'payroll',false).runs!;
+        const slips=rows.flatMap(r=>r.items);
+        return {id:c.id,net:rows.find(r=>r.type==='MONTHLY')!.net,staff:i?2:5,runs:rows.length,pending:rows.filter(r=>r.status==='requires_review').length,
+          inss:String(payrollTax(slips,'inss')),irrf:String(payrollTax(slips,'irrf')),fgts:String(payrollTax(slips,'fgts'))};
+      }
       const total=(10000000+Number(month.slice(5))*250000)/(i?2:1);
-      return {id:c.id,net:i?'112000':'897000',staff:i?2:5,runs:6,posted:2,debit:String(total+(i?200000:300000)),credit:String(total+(i?200000:300000)),documents:1,gross:String(total),payable:String(total/50),credits:'0',pending:department==='payroll'?1:0};
+      return {id:c.id,posted:2,debit:String(total+(i?200000:300000)),credit:String(total+(i?200000:300000)),documents:1,gross:String(total),payable:String(total/50),credits:'0',pending:0};
     })};
 }
 function Summary({data,area,section,go}:{data:Data;area:Department;section:string;go:(id:string)=>void}){
@@ -272,7 +269,7 @@ export function Dashboard({department,render}:{department:Department;render:(sco
   const sections=navigation(department);
   const current=sections.find(s=>s.id===section)??sections[0]!;
   const activeCompany=demo?shown?.companies.find(c=>c.id===demoId):selected;
-  const tables=shown?reports(department,shown,f?.taxes??[]):[];
+  const tables=shown?reports(department,shown,f?.taxes??[],activeCompany?.id):[];
   const visible=tables.filter(t=>section==='reports'?t.id!=='portfolio':t.sections.includes(section));
   const selectedReport=tables.find(t=>t.id===reportId);
   function go(id:string){
@@ -284,6 +281,11 @@ export function Dashboard({department,render}:{department:Department;render:(sco
   }
   function choose(id:string){
     if(id==='all'){go('portfolio');return;}
+    if(activeCompany?.id===id){
+      // Returning to the same company must not clear data without triggering a fetch.
+      if(section==='portfolio')go('overview');
+      return;
+    }
     if(demo){setDemoId(id);setScope(undefined);setView('overview');setExample(undefined);}
     else{reset();setCompany(id);}
     if(section==='portfolio'||section==='settings')setSection('overview');

@@ -10,7 +10,7 @@ export type Tax={id?:string;code:string|null;status:string;tax:string;credits:st
 type Entry={id:string;number:string;date:string;description:string;source:string;debit:string;credit:string;status:string};
 export type Accounting={posted:number;pending:number;closed:boolean;accounts:{code:string;name:string;debit:string;credit:string}[];entries:Entry[]};
 export type Company={id:string;name:string;cnpj:string};
-type Summary={id:string;net?:Cents;staff?:number;runs?:number;posted?:number;pending?:number;debit?:Cents;credit?:Cents;payable?:Cents;credits?:Cents;documents?:number;gross?:Cents};
+type Summary={id:string;inss?:Cents;irrf?:Cents;fgts?:Cents;net?:Cents;staff?:number;runs?:number;posted?:number;pending?:number;debit?:Cents;credit?:Cents;payable?:Cents;credits?:Cents;documents?:number;gross?:Cents};
 type Allowance={code:string;minimumServiceMonths?:number;repeatEveryMonths?:number;adjustmentBps?:number;rateBps?:number};
 export type Records={
   companies:Company[];company:Company|null;competence:string;portfolio?:Summary[];
@@ -21,7 +21,7 @@ export type Records={
   accounting?:Accounting;chart?:{accountCode:string;accountName:string;accountType:string;normalSide:string;active:boolean}[];
   assets?:{id:string;code:string;description:string;date:string;cost:string;depreciation:Cents;status:string;runStatus?:string;runId?:string}[];
   ledger?:{number:string;code:string;date:string;debit:string;credit:string;description:string}[];
-  documents?:{id:string;type:string;key:string;batch:string;date:string;gross:string;status:string}[];
+  documents?:{id:string;eligible?:boolean;type:string;key:string;batch:string;date:string;gross:string;status:string}[];
   lots?:{id:string;count:number;status:string}[];
   obligations?:{id:string;obligationCode:string;dueDate:string;status:string;jurisdictionType:string}[];
   rules?:{id:string;code:string;name:string;activeVersion:number;activeVersionId:string;versionStatus:string;status:string}[];
@@ -50,7 +50,57 @@ type Row={cells:Cell[];open?:Intent;companyId?:string};
 export type Report={id:string;label:string;sections:string[];columns:string[];rows:Row[];note?:string};
 const entryRow=(e:Entry):Row=>({cells:[date(e.date),e.number,e.description,title(e.source),brl(e.debit),brl(e.credit),title(e.status)],
   open:e.status==='approved'?{key:'accountingPost',target:e.id}:e.status==='posted'?{key:'accountingReverse',target:e.id}:{key:'accountingApprove',target:e.id}});
-export function reports(dept:Department,data:Records,taxes:Tax[]):Report[]{
+export function totals(rows:Tax[]){
+  const byCode=new Map<string,bigint>();
+  rows.forEach((r,i)=>{
+    const key=r.code??'#'+i;
+    byCode.set(key,(byCode.get(key)??0n)+BigInt(r.tax)-BigInt(r.credits));
+  });
+  return [...byCode.values()].reduce((a,n)=>({payable:a.payable+(n>0n?n:0n),credit:a.credit+(n<0n?-n:0n)}),{payable:0n,credit:0n});
+}
+
+// Independent comparisons across the detailed reports and portfolio aggregates.
+// Missing data must not be silently converted to a zero or a successful comparison.
+function checks(dept:Department,data:Records,taxes:Tax[],id:string|undefined):Row[]{
+  const rows:Row[]=[];
+  const portfolio=data.portfolio?.find(r=>r.id===id);
+  const compare=(name:string,source:string,first:bigint|Cents|undefined,second:bigint|Cents|undefined)=>{
+    const delta=first==null||second==null?null:BigInt(first)-BigInt(second);
+    rows.push({cells:[name,source,brl(first),brl(second),brl(delta),delta==null?'Sem base':delta===0n?'Confere':'Divergência']});
+  };
+  if(dept==='payroll'){
+    const runs=data.runs??[];
+    const items=runs.flatMap(r=>r.items);
+    const monthly=runs.filter(r=>r.type==='MONTHLY');
+    if(runs.length){
+      compare('Proventos','Folhas × matrículas',sum(runs,r=>r.gross),items.length?sum(items,r=>r.gross):null);
+      compare('Descontos','Folhas × matrículas',sum(runs,r=>r.deductions),items.length?sum(items,r=>r.deductions):null);
+      compare('Líquido de todas as folhas','Folhas × matrículas',sum(runs,r=>r.net),items.length?sum(items,r=>r.net):null);
+    }
+    compare('Líquido mensal','Mensal × carteira',monthly.length?sum(monthly,r=>r.net):null,portfolio?.net);
+    for(const [key,label] of [['inss','INSS retido'],['irrf','IRRF'],['fgts','FGTS']] as const)
+      compare(label,'Matrículas × carteira',payrollTax(items,key),portfolio?.[key]);
+  }else if(dept==='fiscal'){
+    const docs=data.documents?.filter(d=>d.eligible);
+    const saved=taxes.filter(t=>t.status!=='preview');
+    const total=totals(saved);
+    compare('Documentos válidos','Documentos × carteira',docs?.length?sum(docs,d=>d.gross):null,portfolio?.gross);
+    compare('Saldo devedor','Apurações × carteira',saved.length?total.payable:null,portfolio?.payable);
+    compare('Saldo credor','Apurações × carteira',saved.length?total.credit:null,portfolio?.credits);
+  }else{
+    const accounts=data.accounting?.accounts;
+    const posted=data.accounting?.entries.filter(e=>e.status==='posted');
+    for(const [key,label] of [['debit','Débitos'],['credit','Créditos']] as const){
+      const amount=accounts?.length?sum(accounts,a=>a[key]):null;
+      compare(label,'Contas × diário postado',amount,posted?.length?sum(posted,e=>e[key]):null);
+      compare(label,'Contas × razão',amount,data.ledger?.length?sum(data.ledger,l=>l[key]):null);
+      compare(label,'Contas × carteira',amount,portfolio?.posted?portfolio[key]:null);
+    }
+    if(accounts?.length)compare('Partidas dobradas','Débitos × créditos',sum(accounts,a=>a.debit),sum(accounts,a=>a.credit));
+  }
+  return rows;
+}
+export function reports(dept:Department,data:Records,taxes:Tax[],id=data.company?.id):Report[]{
   const out:Report[]=[];
   function add(id:string,label:string,sections:string,columns:string,rows:Row[],note?:string){
     out.push({id,label,sections:sections.split(' '),columns:columns.split('|'),rows,note});
@@ -81,7 +131,7 @@ export function reports(dept:Department,data:Records,taxes:Tax[]):Report[]{
     const a=data.accounting,entries=a?.entries??[];
     const cols='Data|Número|Histórico|Origem|Débito|Crédito|Situação';
     add('journal','Diário','journal overview',cols,entries.map(entryRow));
-    add('pending','Aguardando postagem','close',cols,entries.filter(e=>['draft','approved','requires_review'].includes(e.status)).map(entryRow));
+    add('pending','Aguardando postagem','close',cols,entries.filter(e=>['draft','validated','approved','requires_review'].includes(e.status)).map(entryRow));
     add('integrations','Lançamentos integrados','integrations',cols,entries.filter(e=>e.source&&e.source!=='MANUAL').map(entryRow));
     add('balance','Movimento por conta','balance statements accounts close','Conta|Descrição|Débitos|Créditos|Débitos − créditos',(a?.accounts??[]).map(r=>({cells:[r.code,r.name,brl(r.debit),brl(r.credit),brl(BigInt(r.debit)-BigInt(r.credit))]})),'Movimento postado no mês, sem saldo de abertura.');
     add('ledger','Razão','balance reconcile','Conta|Data|Lançamento|Histórico|Débito|Crédito',(data.ledger??[]).map(r=>({cells:[r.code,date(r.date),r.number,r.description,brl(r.debit),brl(r.credit)]})));
@@ -89,15 +139,17 @@ export function reports(dept:Department,data:Records,taxes:Tax[]):Report[]{
     add('assets','Bens e depreciação','assets','Código|Descrição|Aquisição|Custo|Depreciação no mês|Situação',(data.assets??[]).map(a=>({cells:[a.code,a.description,date(a.date),brl(a.cost),brl(a.depreciation),title(a.runStatus??a.status)],open:a.runId?{key:a.runStatus==='approved'?'accountingDepreciationPost':'accountingDepreciationApprove',target:a.runId}:{key:'accountingDepreciate',target:a.id}})));
   }
   if(dept==='fiscal'){
-    add('documents','Escrituração de documentos','docs','Data|Tipo|Chave|Lote|Valor|Situação',(data.documents??[]).map(d=>({cells:[date(d.date),d.type,d.key,d.batch.slice(0,8),brl(d.gross),title(d.status)],open:d.status!=='validated'?{key:'fiscalReview',target:d.id}:undefined})));
+    add('documents','Escrituração de documentos','docs','Data|Tipo|Chave|Lote|Valor|Situação|No total validado',(data.documents??[]).map(d=>({cells:[date(d.date),d.type,d.key,d.batch.slice(0,8),brl(d.gross),title(d.status),d.eligible==null?'—':d.eligible?'Sim':'Não'],open:d.status!=='validated'?{key:'fiscalReview',target:d.id}:undefined})));
     add('lots','Lotes','docs','Identificador|Documentos|Situação',(data.lots??[]).map(l=>({cells:[l.id,l.count,title(l.status)]})));
     add('assess','Apurações e prévias','assess taxes close','Tributo|Lote|Base|Débitos|Créditos|Saldo|Situação',taxes.map(t=>({cells:[t.code??'Sem código',t.batch?.slice(0,8)??'—',brl(t.base),brl(t.tax),brl(t.credits),brl(BigInt(t.tax)-BigInt(t.credits)),title(t.status)],open:t.status==='requires_review'&&t.id?{key:'fiscalApprove',target:t.id}:undefined})));
     add('obligations','Agenda de obrigações','obligations close overview','Obrigação|Jurisdição|Vencimento|Situação',(data.obligations??[]).map(o=>({cells:[o.obligationCode,title(o.jurisdictionType),date(o.dueDate),title(o.status)],open:!['transmitted','cancelled'].includes(o.status)?{key:'fiscalObligationTransition',target:o.id}:undefined})));
   }
+  add('checks','Conferência da competência','close','Indicador|Origem dos valores|Valor 1|Valor 2|Diferença|Verificação',
+    checks(dept,data,taxes,id),'Conferência interna da empresa e competência selecionadas. “Sem base” indica valores indisponíveis para comparar. A conferência externa exige os arquivos de referência.');
   add('rules','Pacotes de regras','rules','Código|Nome|Versão|Situação',(data.rules??[]).map(r=>({cells:[r.code,r.name,r.activeVersion??'—',title(r.versionStatus??r.status)],open:{key:'rulesVersion',target:r.id,label:'Nova versão'}})),'Pacotes do departamento no escritório.');
   const portfolio=portfolioRows(dept,data);
   add('portfolio','Carteira de empresas','portfolio',portfolio.columns,portfolio.rows,{
-    payroll:'Empresas ativas. O líquido mensal inclui folhas em revisão. Férias, 13º e rescisões têm relatórios próprios.',
+    payroll:'O líquido mensal inclui apenas folhas mensais. INSS, IRRF e FGTS abrangem todos os processamentos da competência, inclusive em revisão. Um traço indica valor indisponível.',
     fiscal:'Empresas ativas. Os saldos incluem apurações em revisão. As prévias ficam fora dos valores registrados.',
     accounting:'Empresas ativas. Os débitos e créditos consideram os lançamentos postados. Os demais constam nas pendências.'
   }[dept]);
@@ -106,11 +158,15 @@ export function reports(dept:Department,data:Records,taxes:Tax[]):Report[]{
 export function portfolioRows(dept:Department,data:Records){
   const lookup=new Map(data.portfolio?.map(row=>[row.id,row]));
   const records=data.companies.map(c=>({c,r:lookup.get(c.id)}));
-  const columns={payroll:'Empresa|CNPJ|Vínculos no fim do mês|Folhas|Líquido mensal|Em revisão',accounting:'Empresa|CNPJ|Postados|Débitos|Créditos|Pendentes',fiscal:'Empresa|CNPJ|Docs. validados|Valor validado|Saldo devedor|Saldo credor|Em revisão'}[dept];
-  const rows=records.map(({c,r})=>({companyId:c.id,cells:[c.name,c.cnpj,...(dept==='payroll'?[r?.staff??0,r?.runs??0,brl(r?.net)]:dept==='accounting'?[r?.posted??0,brl(r?.debit),brl(r?.credit)]:[r?.documents??0,brl(r?.gross),brl(r?.payable),brl(r?.credits)]),r?.pending??0]}));
+  const columns={payroll:'Empresa|CNPJ|Vínculos no fim do mês|Folhas|Líquido mensal|INSS retido|IRRF|FGTS|Em revisão',accounting:'Empresa|CNPJ|Postados|Débitos|Créditos|Pendentes',fiscal:'Empresa|CNPJ|Docs. em lotes válidos|Valor validado|Saldo devedor|Saldo credor|Em revisão'}[dept];
+  const rows=records.map(({c,r})=>({companyId:c.id,cells:[c.name,c.cnpj,...(dept==='payroll'?[r?.staff??0,r?.runs??0,brl(r?.net),brl(r?.inss),brl(r?.irrf),brl(r?.fgts)]:dept==='accounting'?[r?.posted??0,brl(r?.debit),brl(r?.credit)]:[r?.documents??0,brl(r?.gross),brl(r?.payable),brl(r?.credits)]),r?.pending??0]}));
   const count=(key:'staff'|'runs'|'posted'|'pending'|'documents')=>records.reduce((n,{r})=>n+(r?.[key]??0),0);
   const amount=(key:'net'|'debit'|'credit'|'gross'|'payable'|'credits')=>brl(records.some(({r})=>r?.[key]!=null)?sum(records,x=>x.r?.[key]):null);
-  const total=['Total',records.length,...(dept==='payroll'?[count('staff'),count('runs'),amount('net')]:dept==='accounting'?[count('posted'),amount('debit'),amount('credit')]:[count('documents'),amount('gross'),amount('payable'),amount('credits')]),count('pending')];
+  const taxes=(key:'inss'|'irrf'|'fgts')=>{
+    const calculated=records.filter(({r})=>r?.runs);
+    return brl(!calculated.length||calculated.some(({r})=>r?.[key]==null)?null:sum(calculated,x=>x.r?.[key]));
+  };
+  const total=['Total',records.length,...(dept==='payroll'?[count('staff'),count('runs'),amount('net'),taxes('inss'),taxes('irrf'),taxes('fgts')]:dept==='accounting'?[count('posted'),amount('debit'),amount('credit')]:[count('documents'),amount('gross'),amount('payable'),amount('credits')]),count('pending')];
   return {columns,rows:[...rows,{companyId:'',cells:total}],total};
 }
 

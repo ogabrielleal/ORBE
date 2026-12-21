@@ -50,8 +50,29 @@ export function reconcileExact(input:{bank:Array<{id:string;amountCents:Cents;da
 export interface StatementMappingLine {lineCode:string;label:string;lineType:'DETAIL'|'SUBTOTAL';accountCodes?:string[];childLineCodes?:string[];sign?:1|-1}
 export function buildFinancialStatement(input:{statementType:'BALANCE_SHEET'|'INCOME_STATEMENT'|'CASH_FLOW';competence:string;balances:Array<{accountCode:string;balanceCents:Cents}>;mapping:StatementMappingLine[]}){
   if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.competence))throw new Error('Statement competence must use YYYY-MM.');
+  if(!Array.isArray(input.mapping)||!input.mapping.length)throw new Error('Informe as linhas da demonstração.');
+  const accounts=new Set<string>();
+  const details=new Map<string,Set<string>>();
+  for(const line of input.mapping){
+    if(line.lineType==='DETAIL'){
+      for(const code of line.accountCodes??[]){
+        if(typeof code!=='string'||!code.trim()||accounts.has(code))throw new Error('Conta vazia ou repetida na demonstração: '+code);
+        accounts.add(code);
+      }
+      details.set(line.lineCode,new Set([line.lineCode]));
+    }else if(line.lineType==='SUBTOTAL'){
+      const nested=new Set<string>();
+      for(const code of line.childLineCodes??[]){
+        for(const child of details.get(code)??[]){
+          if(nested.has(child))throw new Error('Subtotal com dupla contagem: '+line.lineCode+' / '+child);
+          nested.add(child);
+        }
+      }
+      details.set(line.lineCode,nested);
+    }else throw new Error('Tipo de linha inválido na demonstração.');
+  }
   const codes=new Set<string>();for(const line of input.mapping){if(!line.lineCode||!line.label||codes.has(line.lineCode))throw new Error('Statement mapping requires unique line codes and labels.');codes.add(line.lineCode);if(line.lineType==='DETAIL'&&(!Array.isArray(line.accountCodes)||!line.accountCodes.length))throw new Error(`Detail line ${line.lineCode} requires accountCodes.`);if(line.lineType==='SUBTOTAL'&&(!Array.isArray(line.childLineCodes)||!line.childLineCodes.length))throw new Error(`Subtotal ${line.lineCode} requires childLineCodes.`);if(line.sign!==undefined&&line.sign!==1&&line.sign!==-1)throw new Error(`Invalid sign on statement line ${line.lineCode}.`);}
   const balances=new Map(input.balances.map(x=>[x.accountCode,toBigIntCents(x.balanceCents)]));const computed=new Map<string,bigint>();const rows:Array<{lineCode:string;label:string;lineType:'DETAIL'|'SUBTOTAL';amountCents:string}> = [];
-  for(const line of input.mapping){let amount:bigint;if(line.lineType==='DETAIL'){amount=sumCents((line.accountCodes??[]).map(code=>balances.get(code)??0n));if((line.sign??1)===-1)amount=-amount;}else{for(const child of line.childLineCodes??[]){if(!computed.has(child))throw new Error(`Subtotal ${line.lineCode} references an unknown or later line ${child}.`);}amount=sumCents((line.childLineCodes??[]).map(code=>computed.get(code)!));}computed.set(line.lineCode,amount);rows.push({lineCode:line.lineCode,label:line.label,lineType:line.lineType,amountCents:asCents(amount)});}
+  for(const line of input.mapping){let amount:bigint;if(line.lineType==='DETAIL'){amount=sumCents((line.accountCodes??[]).map(code=>balances.get(code)??0n));}else{for(const child of line.childLineCodes??[]){if(!computed.has(child))throw new Error(`Subtotal ${line.lineCode} references an unknown or later line ${child}.`);}amount=sumCents((line.childLineCodes??[]).map(code=>computed.get(code)!));}if(line.sign===-1)amount=-amount;computed.set(line.lineCode,amount);rows.push({lineCode:line.lineCode,label:line.label,lineType:line.lineType,amountCents:asCents(amount)});}
   return {engineCode:'ORBE-ACCOUNTING-1',statementType:input.statementType,competence:input.competence,currency:'BRL',rows,totalCents:asCents(sumCents(rows.filter(x=>x.lineType==='DETAIL').map(x=>BigInt(x.amountCents)))),status:'CALCULATED' as const,requiresTechnicalReview:true};
 }

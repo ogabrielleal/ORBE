@@ -45,6 +45,11 @@ async function as(actor) {
 async function exercise() {
   const {id:reviewer} = await one("SELECT id FROM core.users WHERE email='revisor@orbe.local'");
   assert.notEqual(user,reviewer);
+  const example=file=>JSON.parse(readFileSync(resolve(root,'docs/examples/department-engines',file),'utf8'));
+  await db.query('SAVEPOINT parameters');
+  const {verify2026}=await import('./verify-2026.mjs');
+  await verify2026({db,one,engine,tenant,user,as,reviewer,dashboard,example,rules,root,key});
+  await db.query('ROLLBACK TO SAVEPOINT parameters');
   const account = await one("INSERT INTO crm.client_accounts(tenant_id,legal_name) VALUES($1,'Teste temporário') RETURNING id",[tenant]);
   const {id:establishmentId} = await one("INSERT INTO core.establishments(tenant_id,client_account_id,cnpj,legal_name) VALUES($1,$2,'11222333000181','Teste temporário') RETURNING id",[tenant,account.id]);
   {
@@ -92,7 +97,6 @@ async function exercise() {
     await engine.activateRuleVersion(user,version.id);
     return code;
   }
-  const example=file=>JSON.parse(readFileSync(resolve(root,'docs/examples/department-engines',file),'utf8'));
   await db.query('SAVEPOINT examples');
   const simulation=await rules('FISCAL',example('fiscal-simulation.json'));
   const exampleItem={lineId:'L1',metadata:{taxClass:'000001',operation:'VENDA_TESTE'},amountCents:'100000'};
@@ -124,6 +128,13 @@ async function exercise() {
   assert.equal((await dashboard.fiscal({...period,competence:'2026-11'})).fiscal.taxes.length,0);
   assert.equal((await dashboard.fiscal({...period,establishmentId:randomUUID()})).company,null);
   assert.deepEqual(await before(),count);
+  await db.query('SAVEPOINT archived');
+  await db.query("UPDATE docs.documents SET status='archived' WHERE tenant_id=$1 AND id=$2",[tenant,fiscalDoc.id]);
+  const withoutDoc=await dashboard.fiscal(period);
+  assert.equal(withoutDoc.fiscal.documents,0);
+  assert.equal(withoutDoc.documents[0].eligible,false);
+  assert.equal(withoutDoc.portfolio.find(row=>row.id===establishmentId)?.documents??0,0);
+  await db.query('ROLLBACK TO SAVEPOINT archived');
   const auto=await linkedCalc();
   const persisted=(await dashboard.fiscal(period)).fiscal.taxes;
   assert.equal(persisted.length,1);
@@ -166,6 +177,10 @@ async function exercise() {
   const journal = await engine.validateJournal(user,{...period,entryDate:'2026-12-01',description:'Teste',
     lines:[{accountCode:debit,debitCents:'500',creditCents:'0'},{accountCode:credit,debitCents:'0',creditCents:'500'}]});
   assert.equal(journal.result.differenceCents,'0');
+  const pendingEntry=await dashboard.accounting(period);
+  assert.equal(pendingEntry.accounting.pending,1);
+  assert.equal(pendingEntry.accounting.posted,0);
+  assert.equal(pendingEntry.portfolio.find(row=>row.id===establishmentId).pending,1);
   await assert.rejects(engine.closeAccountingPeriod(user,period),{status:409});
   await as(reviewer);
   await engine.approveJournal(reviewer,journal.journalEntry.id);
@@ -385,11 +400,21 @@ async function exercise() {
   const match=await compare(external);
   assert.deepEqual(match.differences,[]);
   assert.equal(match.checked,10);
+  assert.equal(match.payrollDetail,'totals_only_or_partial');
+  const detailed={...external.payroll[0],inssCents:'10710',irrfCents:'9639',fgtsCents:'8568'};
+  const detailedResult=await compare({...external,payroll:[detailed]});
+  assert.equal(detailedResult.checked,13);
+  assert.equal(detailedResult.payrollDetail,'complete');
+  assert.ok(detailedResult.matched);
+  const offset=await compare({...external,payroll:[{...detailed,inssCents:'10711',irrfCents:'9638'}]});
+  assert.equal(offset.matched,false);
+  assert.deepEqual(offset.differences.map(d=>d.differenceCents),['-1','1']);
+  await assert.rejects(compare({...external,payroll:[{...detailed,fgtsCents:undefined}]}),{status:400});
   assert.equal((await compare({...external,payroll:[]})).matched,false);
   assert.equal((await compare({...external,taxes:[{...external.taxes[0],taxCents:'999'}]})).differences[0].differenceCents,'1');
   await assert.rejects(compare({...external,accounts:[...external.accounts,external.accounts[0]]}),{status:400});
   await assert.rejects(compare({...external,competence:'2025-01'}),{status:400});
-  console.log('Comparação OK de 10 campos dos três módulos com referência simulada, chave ausente, duplicada e divergência de 1 centavo');
+  console.log('Referências simuladas dos três módulos conferidas com 10 campos básicos e 13 detalhados. Testadas ausência, duplicidade e diferença de 1 centavo.');
   console.log('Contábil OK: partidas dobradas, aprovação, postagem, integração fiscal e folha, conciliação, balanço e fechamento');
 
   const corporatePack=await rules('CORPORATE',{requirements:[{code:'ATO',description:'Ato assinado',required:true}]});

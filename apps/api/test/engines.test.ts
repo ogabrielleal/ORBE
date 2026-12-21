@@ -82,3 +82,13 @@ test('withholding rules require explicit liability or credit treatment',()=>{
   const result=calculateFiscal({competence:'2026-12',regimeCode:'GENERAL',jurisdiction:{type:'FEDERAL',code:'BR'},items:[{lineId:'w',ruleCode:'W',amountCents:'10000'}]}, {schemaVersion:1,currency:'BRL',rules:[{code:'W',method:'WITHHOLDING',rateBps:1000,balanceTreatment:'CREDIT'}]});
   assert.equal(result.totalTaxCents,'0');assert.equal(result.totalCreditsCents,'1000');
 });
+
+test('DRE rejects duplicate accounts, overlapping subtotals and empty mappings',()=>{
+  const detail={lineCode:'A',label:'Vendas',lineType:'DETAIL' as const,accountCodes:['4.1']};
+  const subtotal={lineCode:'B',label:'Receitas',lineType:'SUBTOTAL' as const,childLineCodes:['A']};
+  const basic={statementType:'INCOME_STATEMENT' as const,competence:'2026-02',balances:[{accountCode:'4.1',balanceCents:'3700'}]};
+  assert.throws(()=>buildFinancialStatement({...basic,mapping:[]}),/linhas/);
+  assert.throws(()=>buildFinancialStatement({...basic,mapping:[detail,{...detail,lineCode:'C'}]}),/repetida/);
+  assert.throws(()=>buildFinancialStatement({...basic,mapping:[detail,subtotal,{...subtotal,lineCode:'C',childLineCodes:['A','B']}]}),/dupla/);
+  assert.equal(buildFinancialStatement({...basic,mapping:[detail,{...subtotal,sign:-1}]}).rows[1]!.amountCents,'-3700');
+});

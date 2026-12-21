@@ -9,6 +9,7 @@ Na página inicial, escolha [Pessoal](http://localhost:3000/departments/operatio
 - **Visão geral** reúne indicadores clicáveis. Cada indicador abre a rotina correspondente.
 - **Todas as empresas** também fica no seletor de empresas. Compara os estabelecimentos ativos do escritório na mesma competência. Use **Abrir** na linha para consultar uma empresa.
 - **Relatórios** permite alternar a consulta, filtrar os registros e exportar em CSV ou imprimir. Na impressão, escolha o destino PDF do navegador. O arquivo inclui todas as páginas do filtro. A carteira tem uma linha de total geral.
+- **Relatórios → Conferência da competência** compara os valores da empresa com os detalhamentos e a carteira. O CSV inclui as diferenças. Para o confronto externo, consulte a [conferência de 2026](HOMOLOGACAO_2026.md).
 - **Configurações** guarda os padrões por empresa. Em **Pacotes de regras**, confira o departamento, a vigência e a aprovação da versão. A configuração de padrões requer as permissões de folha e de gestão de regras.
 - Um traço indica que o resultado está indisponível. A ausência de uma permissão específica pode limitar uma consulta. A consulta da carteira inclui valores em revisão e não substitui o fechamento.
 
@@ -52,7 +53,7 @@ Os indicadores representam o movimento postado na competência. O saldo de abert
 | Obrigações e prazos | Acompanhe vencimento e situação, cadastre a obrigação e registre sua evolução. |
 | Revisão e fechamento | Revise, aprove ou devolva apurações e confira o fechamento do período. |
 
-Na carteira, o movimento documental soma documentos validados. A prévia exige também lote completo e origem íntegra. Os saldos registrados separam créditos por empresa e tributo. Prévias ainda não registradas ficam fora dos totais da carteira.
+Na carteira e na prévia, o movimento documental exige lote completo, documentos validados e origem íntegra. Os saldos registrados separam créditos por empresa e tributo. Prévias ainda não registradas ficam fora dos totais da carteira.
 
 ## Demonstração e validação
 

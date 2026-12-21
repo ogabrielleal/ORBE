@@ -30,6 +30,14 @@ function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<s
   const amount = toBigIntCents(item.amountCents, 'amountCents');
   assertNonNegative(amount, 'amountCents');
   let base = amount; let tax = 0n; const components: Record<string,string|number> = {};
+  // Consolidated calculations allocate only the change in the rounded group total
+  // to this line. Document taxes retain their own rounding per item.
+  const allocate=(stage:string,value:bigint,compute:(n:bigint)=>bigint)=>{
+    const key=stage+':'+rule.code;
+    const before=cumulative.get(key)??0n;
+    cumulative.set(key,before+value);
+    return compute(before+value)-compute(before);
+  };
   switch (rule.method) {
     case 'IBS':
     case 'CBS':
@@ -65,11 +73,11 @@ function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<s
       const band = progressiveTax(rbt12, bands);
       const numerator = BigInt(band.rateBps) * rbt12 - band.deduction * 10_000n;
       if (numerator < 0n) throw new Error('Effective rate cannot be negative; review the approved rule band.');
-      tax = numerator === 0n ? 0n : (base * numerator + (rbt12 * 10_000n) / 2n) / (rbt12 * 10_000n);
+      tax=allocate('simples',base,n=>roundRatio(n*numerator,rbt12*10000n));
       if(rule.excludedShareBps!==undefined){
         const share=requiredRate(rule.excludedShareBps,'excludedShareBps');
         if(share>10000)throw new Error('Participação excluída acima do total.');
-        const excluded=mulBps(tax,share);
+        const excluded=allocate('excluded',tax,n=>mulBps(n,share));
         components.excludedCents=asCents(excluded);
         tax-=excluded;
       }
@@ -115,7 +123,7 @@ function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<s
     case 'PRESUMPTIVE': {
       const presumption = requiredRate(rule.presumptionRateBps, 'presumptionRateBps');
       const rate = requiredRate(rule.rateBps, 'rateBps');
-      base = mulBps(amount, presumption);
+      let presumedBase=(value:bigint)=>mulBps(value,presumption);
       if(rule.higherPresumption){
         const limit=toBigIntCents(rule.higherPresumption.revenueLimitCents,'revenueLimitCents');
         assertNonNegative(limit,'revenueLimitCents');
@@ -123,18 +131,19 @@ function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<s
         const excess=periodRevenue>limit?periodRevenue-limit:0n;
         // Keep the proportional allocation exact until the presumed base is rounded.
         if(excess>0n){
-          base=roundRatio(amount*BigInt(presumption)*(periodRevenue*10000n+excess*BigInt(increase)),periodRevenue*100000000n);
+          presumedBase=value=>roundRatio(value*BigInt(presumption)*(periodRevenue*10000n+excess*BigInt(increase)),periodRevenue*100000000n);
         }
         components.periodRevenueCents=asCents(periodRevenue);
         components.excessShareCents=asCents(excess===0n?0n:roundRatio(amount*excess,periodRevenue));
         components.increaseBps=increase;
       }
-      tax = mulBps(base, rate);
+      base=allocate('presumed',amount,presumedBase);
+      tax=allocate('presumedTax',base,n=>mulBps(n,rate));
       const threshold = rule.additionalThresholdCents === undefined ? null : toBigIntCents(rule.additionalThresholdCents);
       if ((threshold === null) !== (rule.additionalRateBps === undefined)) throw new Error('Additional rate and threshold must be configured together.');
       if (threshold !== null && rule.additionalRateBps !== undefined) {
         assertNonNegative(threshold,'additionalThresholdCents');
-        const key=rule.taxCode??rule.code;
+        const key='additional:'+(rule.taxCode??rule.code);
         const previous=cumulative.get(key)??0n;
         cumulative.set(key,previous+base);
         const excess=(value:bigint)=>value>threshold?value-threshold:0n;
@@ -183,7 +192,7 @@ function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<s
     default: throw new Error('Unsupported fiscal rule method.');
   }
   const balanceTreatment = rule.method === 'CREDIT' || (rule.method === 'WITHHOLDING' && rule.balanceTreatment === 'CREDIT') ? 'CREDIT' : 'LIABILITY';
-  return { lineId:item.lineId,ruleCode:item.ruleCode,method:rule.method,balanceTreatment,baseCents:asCents(base),taxCents:asCents(tax),components,formula:rule.description??rule.method };
+  return { lineId:item.lineId,ruleCode:rule.code,method:rule.method,balanceTreatment,baseCents:asCents(base),taxCents:asCents(tax),components,formula:rule.description??rule.method };
 }
 
 export function calculateFiscal(input: FiscalInput, pack: FiscalRulePack) {

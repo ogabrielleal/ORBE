@@ -48,7 +48,10 @@ const fieldLabels: Record<string,string> = {
   automaticDates:'Calcular avos e dias de vínculo pelas datas',terminationDate:'Data de desligamento',countThroughDate:'Contar até (vazio usa fim da competência)',
   excludedMonths:'Meses sem direito ao 13º (AAAA-MM separados por vírgulas)',calendar:'Memória das datas',annual:'Avos do ano',through:'Data final',eligible:'Conta para o 13º',
   leavePeriodIds:'Períodos de férias utilizados',combinedSocialBaseCents:'Base de INSS acumulada (R$)',salaryExcludedCents:'Parcela salarial já paga nas férias (R$)',
-  checked:'Valores conferidos',differences:'Divergências',section:'Seção',field:'Campo',key:'Identificação',matched:'Valores conferem',reportedCents:'Referência (R$)',calculatedCents:'Calculado (R$)',differenceCents:'Diferença (R$)',transmissionAttempted:'Tentativa de transmissão',
+  periodStart:'Início do período',openingBalanceCents:'Saldo inicial (R$)',balanceCents:'Saldo final (R$)',
+  totalDebitsCents:'Total de débitos (R$)',totalCreditsCents:'Total de créditos (R$)',
+  cumulativeDebitsCents:'Débitos acumulados (R$)',cumulativeCreditsCents:'Créditos acumulados (R$)',
+  payrollDetail:'Cobertura da conferência da folha',checked:'Valores conferidos',differences:'Divergências',section:'Seção',field:'Campo',key:'Identificação',matched:'Valores conferem',reportedCents:'Referência (R$)',calculatedCents:'Calculado (R$)',differenceCents:'Diferença (R$)',transmissionAttempted:'Tentativa de transmissão',
   reflections:'Integra a remuneração das seguintes verbas',VACATION:'Férias',THIRTEENTH:'13º salário',TERMINATION:'Rescisão',
   fs12Cents:'Folha dos 12 meses (R$)',accountingLossCents:'Prejuízo contábil (R$)',additionsCents:'Adições (R$)',exclusionsCents:'Exclusões (R$)',
   lossCarryforwardCents:'Saldo anterior de prejuízos (R$)',taxClass:'cClassTrib (6 dígitos)',unit:'Unidade do IS',
@@ -112,12 +115,13 @@ function FormEditor({label,value,onChange,path,actionKey}:{label:string;value:Js
   if(Array.isArray(value))return <fieldset className="engine-nested"><legend>{label}</legend>{value.map((item,index)=><div className="engine-array-item" key={`${path}-${index}`}><FormEditor label={`${label} ${index+1}`} value={item} path={`${path}.${index}`} actionKey={actionKey} onChange={next=>onChange(value.map((old,i)=>i===index?next:old))}/><button type="button" className="secondary" onClick={()=>onChange(value.filter((_,i)=>i!==index))}>Remover item</button></div>)}<button type="button" className="secondary" onClick={()=>onChange([...value,month&&path==='documents'&&actionKey==='fiscalBatch'?{...(arrayTemplate(path,actionKey) as FormData),competence:month,issuedAt:month+'-01'}:arrayTemplate(path,actionKey)])}>Adicionar item</button></fieldset>;
   if(value!==null&&typeof value==='object')return <fieldset className="engine-nested"><legend>{label}</legend>{Object.entries(value).map(([key,child])=><FormEditor key={`${path}.${key}`} label={actionKey==='fiscalFromBatch'&&key==='documentBatchId'?'Lote fiscal validado (UUID)':humanize(key)} value={child} path={path?`${path}.${key}`:key} actionKey={actionKey} onChange={next=>onChange({...value,[key]:next})}/>)}</fieldset>;
   if(path==='useBatchItems'&&actionKey==='fiscalFromBatch')return null;
+  if(label===fieldLabels.payrollDetail)return <span>{{complete:'Totais, INSS, IRRF e FGTS',none:'Sem referência de folha',totals_only_or_partial:'Parcial. A referência não contém INSS, IRRF e FGTS de todas as folhas.'}[String(value)]}</span>;
   if(typeof value==='boolean')return <label className="engine-check"><input type="checkbox" checked={value} onChange={e=>onChange(e.target.checked)}/><span>{label}</span></label>;
   if(typeof value==='number')return <label className="engine-label">{label}<input type="number" value={value} onChange={e=>onChange(e.target.value===''?0:Number(e.target.value))}/></label>;
   const stringValue=String(value??'');
   if(isMoneyKey(path.split('.').at(-1)??''))return <MoneyField label={label} value={value} onChange={onChange}/>;
   const leaf=path.split('.').at(-1)??'';
-  const type=/(Date|At|From|To|On|^date)$/.test(leaf)?'date':leaf==='competence'?'month':'text';
+  const type=/(Date|At|From|To|On|^date)$/.test(leaf)?'date':(leaf==='competence'||leaf==='periodStart')?'month':'text';
   const captions:Record<string,string>={FEDERAL:'Federal',STATE:'Estadual',MUNICIPAL:'Municipal',ADVANCE:'Adiantamento',FINAL:'Quitação',MONTHLY:'Mensal',COMPLEMENTARY:'Complementar',
     VACATION:'Férias',THIRTEENTH:'13º salário',TERMINATION:'Rescisão',PRO_LABORE:'Pró-labore'};
   const options:Record<string,string[]>={
@@ -135,10 +139,11 @@ function FormEditor({label,value,onChange,path,actionKey}:{label:string;value:Js
 }
 
 function ReadonlyResult({value,label}:{value:unknown;label:string}){
-  if(Array.isArray(value)&&!value.length)return <p>Nenhum registro encontrado.</p>;
+  if(Array.isArray(value)&&!value.length)return <p>{label===fieldLabels.differences?'Nenhuma divergência nos valores conferidos.':'Nenhum registro encontrado.'}</p>;
   if(Array.isArray(value))return <section className="engine-result-group"><h4>{label}</h4>{value.map((item,index)=><ReadonlyResult key={`${label}-${index}`} label={`${label} ${index+1}`} value={item}/>)}</section>;
-  if(value!==null&&typeof value==='object')return <section className="engine-result-group"><h4>{label}</h4><dl>{Object.entries(value as Record<string,unknown>).map(([key,child])=><div key={key}><dt>{humanize(key)}</dt><dd><ReadonlyResult label={humanize(key)} value={child}/></dd></div>)}</dl></section>;
+  if(value!==null&&typeof value==='object')return <section className="engine-result-group"><h4>{label}</h4><dl>{Object.entries(value as Record<string,unknown>).map(([key,child])=><div key={key}><dt>{key==='grossCents'?'Valor bruto (R$)':humanize(key)}</dt><dd><ReadonlyResult label={humanize(key)} value={child}/></dd></div>)}</dl></section>;
   if(typeof value==='boolean')return <span>{value?'Sim':'Não'}</span>;
+  if(value==null)return <span>—</span>;
   return <span>{label.toLowerCase().endsWith('cents')||label.includes('(R$)')?`R$ ${formatMoney(value)}`:String(value??'—')}</span>;
 }
 
@@ -192,6 +197,7 @@ function scopedForm(key:ActionKey,office?:Office,scope?:Scope){
   if('employerId' in form&&!office?.preferences.employerId)form.employerId='';
   if('rulePackCode' in form&&!office?.preferences[scope.department==='fiscal'?'fiscalPack':'payrollPack'])form.rulePackCode='';
   if(intent.statement)form.statementType=intent.statement;
+  if(key==='accountingStatement'&&form.statementType!=='BALANCE_SHEET')form.periodStart=month;
   if(key==='rulesCreate')form.departmentCode=scope.department.toUpperCase();
   if(key==='payrollEmployee')Object.assign(form,{employeeCode:'',fullName:'',cpf:'',admissionDate:month+'-01',monthlySalaryCents:'0',categoryCode:office?.preferences.categoryCode??''});
   if(key==='payrollLeave')Object.assign(form,{startsOn:month+'-01',endsOn:month+'-15'});
@@ -314,7 +320,8 @@ function Operations({scope,view=null}:{scope?:Scope;view?:string|null}){
       {actionKey==='payrollSpecial'&&<p role="note">Confira médias, adiantamentos e incidências do pacote aprovado. Para férias aprovadas, deixe os dias em zero e execute uma vez por competência. Feche as férias antes da folha mensal. No 13º, a quitação recupera a primeira parcela fechada. Informe manualmente apenas adiantamentos externos.</p>}
       {actionKey==='terminationClose'&&<p role="note">O fechamento registra o desligamento no cadastro. Confira a folha e as datas de cada colaborador. O envio ao eSocial é uma etapa separada.</p>}
       {actionKey==='payrollReconcile'&&<p role="note">Use os valores correspondentes apenas à folha selecionada. Exclua multas, compensações e débitos de outras origens. A conferência é local.</p>}
-      {actionKey==='comparePeriod'&&<p role="note">Compare os movimentos da competência fechada. Inclua contas, tributos e folhas no arquivo de referência, com valores em centavos.</p>}
+      {actionKey==='accountingBalance'&&<p role="note">Os débitos e créditos do mês correspondem ao painel. O saldo final inclui o saldo anterior, conforme a natureza da conta.</p>}
+      {actionKey==='comparePeriod'&&<p role="note">Compare os movimentos da competência fechada. Inclua contas, tributos e folhas no arquivo de referência, em centavos. Para conferir as retenções e o FGTS, informe inssCents, irrfCents e fgtsCents em cada linha de folha.</p>}
       {actionKey==='fiscalFromBatch'&&<p role="note">Cada documento deve conter a natureza da operação e os campos de enquadramento. Use somente lotes validados. Os valores serão lidos dos documentos já cadastrados.</p>}
       {actionKey==='fiscalCalculate'&&<p role="note">Faça uma apuração por tributo. Deixe o código da regra vazio para enquadramento automático. No lucro real informe o lucro contábil no valor da linha ou o prejuízo em campo próprio.</p>}
       <div className="engine-actions">{scope?.demo?<Link href="/admin/foundation?view=Carteira" className="engine-link">Cadastrar empresa para executar →</Link>:<button data-action="execute" disabled={busy||!tenant} onClick={()=>void execute()}>{busy?'Executando…':title}</button>}<button className="secondary" disabled={busy} onClick={()=>scope?scope.cancel():resetForm(actionKey)}>{scope?.demo?'Voltar à rotina':'Cancelar edição'}</button>{!scope&&<Link href="/departments" className="engine-link">Voltar aos departamentos</Link>}</div>

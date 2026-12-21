@@ -43,7 +43,7 @@ export class DepartmentDashboardController {
     const {header,args}=await this.context(query);
     if(!header.company)return header;
     const totals=await this.db.query(`SELECT count(*) FILTER(WHERE status='posted')::int AS posted,
-        count(*) FILTER(WHERE status IN ('draft','requires_review','approved'))::int AS pending,
+        count(*) FILTER(WHERE status IN ('draft','validated','requires_review','approved'))::int AS pending,
         EXISTS(SELECT 1 FROM accounting.period_closures WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3) AS closed
       FROM accounting.journal_entries WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3`,args);
     const accounts=await this.db.query(`SELECT l.account_code AS code,c.account_name AS name,
@@ -61,7 +61,7 @@ export class DepartmentDashboardController {
       total_debits_cents::text AS debit,total_credits_cents::text AS credit,source_type AS source
       FROM accounting.journal_entries WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3 ORDER BY entry_date DESC,entry_number`,args);
     const portfolio=await this.db.query(`SELECT establishment_id AS id,count(*) FILTER(WHERE status='posted')::int AS posted,
-      count(*) FILTER(WHERE status IN ('draft','requires_review','approved'))::int AS pending,
+      count(*) FILTER(WHERE status IN ('draft','validated','requires_review','approved'))::int AS pending,
       coalesce(sum(total_debits_cents) FILTER(WHERE status='posted'),0)::text AS debit,
       coalesce(sum(total_credits_cents) FILTER(WHERE status='posted'),0)::text AS credit
       FROM accounting.journal_entries WHERE tenant_id=$1 AND competence=$2 GROUP BY establishment_id`,[args[0],args[2]]);
@@ -137,7 +137,19 @@ export class DepartmentDashboardController {
         count(*) FILTER(WHERE r.status='requires_review')::int AS pending
       FROM payroll.runs r JOIN payroll.employers p ON p.tenant_id=r.tenant_id AND p.id=r.employer_id
       WHERE r.tenant_id=$1 AND r.competence=$2 AND r.status<>'cancelled' GROUP BY 1
-    ) SELECT id,staff,runs,net,pending FROM headcount LEFT JOIN processed USING(id)`,[args[0],args[2]]);
+    ), deductions AS (
+      SELECT p.establishment_id AS id,
+        CASE WHEN count(*)=count(i.result_payload->>'socialSecurityCents')
+          THEN sum((i.result_payload->>'socialSecurityCents')::numeric)::text END AS inss,
+        CASE WHEN count(*)=count(i.result_payload->>'incomeTaxCents')
+          THEN sum((i.result_payload->>'incomeTaxCents')::numeric)::text END AS irrf,
+        CASE WHEN count(*)=count(i.result_payload->>'fgtsEmployerChargeCents')
+          THEN sum((i.result_payload->>'fgtsEmployerChargeCents')::numeric)::text END AS fgts
+      FROM payroll.runs r
+      JOIN payroll.employers p ON p.tenant_id=r.tenant_id AND p.id=r.employer_id
+      LEFT JOIN payroll.run_items i ON i.tenant_id=r.tenant_id AND i.payroll_run_id=r.id
+      WHERE r.tenant_id=$1 AND r.competence=$2 AND r.status<>'cancelled' GROUP BY 1
+    ) SELECT id,staff,runs,net,pending,inss,irrf,fgts FROM headcount LEFT JOIN processed USING(id) LEFT JOIN deductions USING(id)`,[args[0],args[2]]);
     return {...header,portfolio:portfolio.rows,staff:staff.rows,employers:employers.rows,runs:runs.rows};
   }
 
@@ -224,11 +236,21 @@ export class DepartmentDashboardController {
       WHERE a.tenant_id=$1 AND a.competence=$2 AND a.status<>'cancelled' GROUP BY 1,2
     ), amounts AS (
       SELECT id,sum(greatest(net,0))::text AS payable,sum(greatest(-net,0))::text AS credits,sum(pending)::int AS pending FROM by_code GROUP BY 1
+    ), eligible_batches AS (
+      SELECT b.establishment_id AS id,b.id AS batch,count(d.id)::int AS documents,sum(d.gross_amount_cents) AS gross
+      FROM tax.fiscal_document_batches b
+      JOIN tax.fiscal_documents d ON d.tenant_id=b.tenant_id AND d.establishment_id=b.establishment_id
+        AND d.competence=b.competence AND d.batch_id=b.id
+      LEFT JOIN docs.documents g ON g.tenant_id=d.tenant_id AND g.id=d.source_document_id
+        AND g.status='active' AND g.scan_status='clean' AND lower(g.sha256)=lower(d.content_hash)
+      WHERE b.tenant_id=$1 AND b.competence=$2 AND b.status='validated'
+      GROUP BY b.establishment_id,b.id,b.received_count
+      HAVING count(d.id)=b.received_count AND count(g.id)=b.received_count AND bool_and(d.status='validated')
     ), docs AS (
-      SELECT establishment_id AS id,count(*)::int AS documents,sum(gross_amount_cents)::text AS gross
-      FROM tax.fiscal_documents WHERE tenant_id=$1 AND competence=$2 AND status='validated' GROUP BY 1
+      SELECT id,sum(documents)::int AS documents,sum(gross)::text AS gross FROM eligible_batches GROUP BY id
     ) SELECT id,documents,gross,payable,credits,pending FROM amounts FULL JOIN docs USING(id)`,[args[0],args[2]]);
     const valid=batches.rows.filter(b=>b.status==='validated' && b.docs.length===Number(b.count) && b.docs.every(d=>d.status==='validated'));
+    const eligible=new Set(valid.map(b=>b.id));
     const notices=new Set<string>();
     const fiscal={
       closed,regime:regimeCode,pack:fiscalPack,jurisdictionType,jurisdictionCode,version:null as number|null,
@@ -236,7 +258,7 @@ export class DepartmentDashboardController {
       gross:valid.flatMap(b=>b.docs).reduce((n,d)=>n+BigInt(d.gross),0n).toString(),
       taxes:saved.rows,needsRevenue:false,needsPayroll:false
     };
-    const finish=()=>({...header,portfolio:portfolio.rows,documents:documents.rows,lots:batches.rows.map(({id,count,status})=>({id,count,status})),fiscal:{...fiscal,notices:[...notices]}});
+    const finish=()=>({...header,portfolio:portfolio.rows,documents:documents.rows.map(d=>({...d,eligible:eligible.has(d.batch)})),lots:batches.rows.map(({id,count,status})=>({id,count,status})),fiscal:{...fiscal,notices:[...notices]}});
     if(batches.rows.length!==valid.length)notices.add('Há lotes fora da prévia. Confira a validação dos documentos e a origem no GED.');
     if(closed)return finish();
     if(!fiscalPack||!regimeCode||!jurisdictionType||!jurisdictionCode){

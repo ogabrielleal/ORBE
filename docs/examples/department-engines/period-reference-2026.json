@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "establishmentId": "10000000-0000-4000-8000-000000000001",
+  "competence": "2026-01",
+  "accounts": [
+    {
+      "accountCode": "cash",
+      "debitCents": "10000000",
+      "creditCents": "0"
+    },
+    {
+      "accountCode": "sales",
+      "debitCents": "0",
+      "creditCents": "10000000"
+    },
+    {
+      "accountCode": "das",
+      "debitCents": "532000",
+      "creditCents": "0"
+    },
+    {
+      "accountCode": "tax",
+      "debitCents": "0",
+      "creditCents": "532000"
+    },
+    {
+      "accountCode": "salary",
+      "debitCents": "400000",
+      "creditCents": "0"
+    },
+    {
+      "accountCode": "fund",
+      "debitCents": "32000",
+      "creditCents": "0"
+    },
+    {
+      "accountCode": "payable",
+      "debitCents": "0",
+      "creditCents": "363142"
+    },
+    {
+      "accountCode": "retained",
+      "debitCents": "0",
+      "creditCents": "36858"
+    },
+    {
+      "accountCode": "fgts",
+      "debitCents": "0",
+      "creditCents": "32000"
+    }
+  ],
+  "taxes": [
+    {
+      "taxCode": "DAS",
+      "taxCents": "532000",
+      "creditsCents": "0"
+    }
+  ],
+  "payroll": [
+    {
+      "employerCode": "CONTROLE_A",
+      "runType": "MONTHLY",
+      "grossCents": "400000",
+      "deductionsCents": "36858",
+      "netCents": "363142",
+      "chargesCents": "32000",
+      "inssCents": "36858",
+      "irrfCents": "0",
+      "fgtsCents": "32000"
+    }
+  ]
+}

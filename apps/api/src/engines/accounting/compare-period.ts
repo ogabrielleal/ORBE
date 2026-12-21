@@ -2,11 +2,14 @@ import { z } from 'zod';
 
 const code=z.string().trim().min(1).max(160);
 const amount=z.string().regex(/^(0|[1-9]\d{0,29})$/);
+const breakdown=['inssCents','irrfCents','fgtsCents'] as const;
 const reference=z.object({
   schemaVersion:z.literal(1),competence:z.string(),establishmentId:z.string().uuid(),
   accounts:z.array(z.object({accountCode:code,debitCents:amount,creditCents:amount}).strict()),
   taxes:z.array(z.object({taxCode:code,taxCents:amount,creditsCents:amount}).strict()),
-  payroll:z.array(z.object({employerCode:code,runType:code,grossCents:amount,deductionsCents:amount,netCents:amount,chargesCents:amount}).strict())
+  payroll:z.array(z.object({employerCode:code,runType:code,grossCents:amount,deductionsCents:amount,netCents:amount,chargesCents:amount,
+    inssCents:amount.optional(),irrfCents:amount.optional(),fgtsCents:amount.optional()}).strict()
+    .refine(row=>breakdown.every(k=>row[k]===undefined)||breakdown.every(k=>row[k]!==undefined)))
 }).strict();
 export type Snapshot=z.infer<typeof reference>;
 export function comparePeriod(actual:Snapshot,data:unknown){
@@ -34,15 +37,18 @@ export function comparePeriod(actual:Snapshot,data:unknown){
         differences.push({section,key,field:!first?'Ausente no ORBE':'Ausente na referência'});
         continue;
       }
-      for(const [field,value] of Object.entries(first)){
+      // Compare only the fields supplied by the reference, including optional payroll details.
+      for(const [field,reported] of Object.entries(second)){
         if(!field.endsWith('Cents'))continue;
         checked++;
-        const reported=second[field]!;
+        const value=first[field];
+        if(value==null)throw new Error('Detalhamento indisponível no ORBE em '+key+' · '+field);
         const delta=BigInt(value)-BigInt(reported);
         if(delta)differences.push({section,key,field,reportedCents:reported,calculatedCents:value,differenceCents:String(delta)});
       }
     }
   }
   if(!checked&&!differences.length)throw new Error('Não há movimento para comparar.');
-  return {competence:actual.competence,establishmentId:actual.establishmentId,checked,matched:!differences.length,differences};
+  const payrollDetail=expected.payroll.length===0?'none':expected.payroll.every(r=>r.inssCents!==undefined)?'complete':'totals_only_or_partial';
+  return {payrollDetail,competence:actual.competence,establishmentId:actual.establishmentId,checked,matched:!differences.length,differences};
 }

@@ -102,3 +102,29 @@ test('collective progression can select only the highest service threshold',()=>
   assert.equal(salary.newSalaryCents,'315000');
   assert.deepEqual(salary.appliedProgressions,['Q']);
 });
+
+test('Simples / Anexo I: base consolidada e alíquota de 5,32% do exemplo do PGDAS-D',()=>{
+  const rules: FiscalRule[]=[{method:'SIMPLES_PROGRESSIVE',code:'COMERCIO',taxCode:'DAS',bands:[
+    {upToCents:'18000000',rateBps:400},{upToCents:'36000000',rateBps:730,deductionCents:'594000'}
+  ]}];
+  function calculate(amounts:string[],share=0){
+    return calculateFiscal({competence:'2026-01',regimeCode:'SIMPLES',jurisdiction:{type:'FEDERAL',code:'BR'},
+      items:amounts.map((amountCents,i)=>({lineId:String(i),ruleCode:'COMERCIO',amountCents,rbt12Cents:'30000000'}))},
+      {schemaVersion:1,currency:'BRL',rules:rules.map(r=>({...r,excludedShareBps:share}))});
+  }
+  assert.equal(calculate(['10000000']).netTaxCents,'532000');
+  assert.equal(calculate(['10','10']).netTaxCents,'1');
+  for(const share of [0,1000,3500]){
+    const single=calculate(['10000000'],share);
+    const split=calculate(['10','10','9999980'],share);
+    assert.equal(split.netTaxCents,single.netTaxCents);
+    assert.ok(split.lines.every(l=>BigInt(l.taxCents)>=0n));
+  }
+});
+test('Lucro presumido: base e IRPJ não variam com o fracionamento da receita na mesma regra',()=>{
+  const rule:FiscalRule={method:'PRESUMPTIVE',code:'COMERCIO',taxCode:'IRPJ',presumptionRateBps:800,rateBps:1500,
+    additionalThresholdCents:'6000000',additionalRateBps:1000};
+  assert.equal(fiscal([rule],['100000000']).netTaxCents,'1400000');
+  assert.equal(fiscal([rule],['50','50']).netTaxCents,'1');
+  assert.equal(fiscal([rule],['50','50','99999900']).netTaxCents,'1400000');
+});

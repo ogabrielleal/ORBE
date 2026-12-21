@@ -207,3 +207,33 @@ test('pacote de conferência de 2026 • pró-labore de R$ 4.000,00 com contribu
  assert.equal(r.totalEmployerChargesCents,'80000');
  assert.equal(r.netCents,'356000');
 });
+
+test('Parâmetros de 2026 · admissão em 15/02, 14 dias de 28 e desconto do adiantamento pago',()=>{
+ const result=calculatePayroll({competence:'2026-02',employees:[{employeeId:'A',monthlySalaryCents:'800000',
+   events:[],admissionDate:'2026-02-15',advancePaidCents:'100000'}]},example2026).employees[0]!;
+ assert.deepEqual([result.grossEarningsCents,result.socialSecurityCents,result.incomeTaxCents,result.fgtsEmployerChargeCents,result.netPayCents],
+   ['400000','36858','0','32000','263142']);
+});
+test('Parâmetros de 2026 · férias de 30 dias sobre 4.500 com terço e IRRF reduzido',()=>{
+ const r=vacationNet({employeeId:'A',days:30},450000,example2026,example2026.events.vacation);
+ assert.deepEqual([r.totalEarningsCents,r.socialSecurityCents,r.incomeTaxCents,r.fgtsEmployerChargeCents,r.netCents],
+   ['600000','64150','38511','48000','497339']);
+});
+test('Parâmetros de 2026 · duas parcelas do 13º, sem retenção duplicada',()=>{
+ const config=example2026.events.thirteenth;
+ const first=thirteenthNet({employeeId:'A',avos:12,installment:'ADVANCE'},600000,example2026,config);
+ const last=thirteenthNet({employeeId:'A',avos:12,installment:'FINAL',advancePaidCents:first.netCents},600000,example2026,config);
+ assert.deepEqual([first.netCents,first.socialSecurityCents,first.incomeTaxCents,first.fgtsEmployerChargeCents],['300000','0','0','24000']);
+ assert.deepEqual([last.netCents,last.socialSecurityCents,last.incomeTaxCents,last.fgtsEmployerChargeCents],['197339','64150','38511','24000']);
+ assert.equal(BigInt(first.netCents)+BigInt(last.netCents),497339n);
+});
+test('Parâmetros de 2026 · rescisão com saldo de 15 dias, 6 avos e férias indenizadas',()=>{
+ const result=terminationNet({...leave,fgtsFineBaseCents:0},400000,example2026,example2026.events.terminationProfiles[0]);
+ assert.deepEqual([result.totalEarningsCents,result.socialSecurityCents,result.incomeTaxCents,result.fgtsEmployerChargeCents,result.netCents],
+   ['666667','31136','0','32000','635531']);
+});
+test('Parâmetros de 2026 · pró-labore 6.000, retenção de 11%, CPP de 20% e FGTS zero',()=>{
+ const r=partnerNet({employeeId:'A',grossCents:600000},example2026,example2026.events.proLabore);
+ assert.deepEqual([r.socialSecurityCents,r.incomeTaxCents,r.fgtsEmployerChargeCents,r.totalEmployerChargesCents,r.netCents],
+   ['66000','38002','0','120000','495998']);
+});

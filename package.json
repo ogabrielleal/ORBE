@@ -17,6 +17,7 @@
     "test": "pnpm --filter @orbe/api test && node --test scripts/test/*.test.mjs apps/web/test/*.test.mjs",
     "test:p0p3": "pnpm --filter @orbe/api exec tsx --test test/engines.test.ts test/department-operations.test.ts test/saas-billing.test.ts",
     "test:backup-crypto": "node --test scripts/test/backup-crypto.test.mjs",
+    "test:2026": "node scripts/check-2026-ui.mjs",
     "test:integration-worker-rules": "node --test scripts/test/integration-worker-rules.test.mjs",
     "test:official": "pnpm --filter @orbe/api test:official",
     "homologate:p0-p3": "node scripts/homologate-p0-p3.mjs",

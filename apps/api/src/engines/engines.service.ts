@@ -238,23 +238,53 @@ export class EnginesService {
       sum(coalesce((x.result_payload->>'totalCreditsCents')::numeric,0))::text AS "creditsCents"
       FROM tax.assessments a JOIN engine.executions x ON x.tenant_id=a.tenant_id AND x.id=a.execution_id
       WHERE a.tenant_id=$1 AND a.establishment_id=$2 AND a.competence=$3 AND a.status='approved' GROUP BY 1 ORDER BY 1`,args);
-    const payroll=await this.db.query<Snapshot['payroll'][number] & {missing:number}>(`SELECT p.payroll_code AS "employerCode",r.run_type AS "runType",
+    const payroll=await this.db.query<Snapshot['payroll'][number] & {missing:number;incomplete:boolean}>(`SELECT p.payroll_code AS "employerCode",r.run_type AS "runType",
       sum(r.total_gross_cents)::text AS "grossCents",sum(r.total_deductions_cents)::text AS "deductionsCents",sum(r.total_net_cents)::text AS "netCents",
       sum((x.result_payload->>'totalEmployerChargesCents')::numeric)::text AS "chargesCents",
+      sum(detail.inss)::text AS "inssCents",sum(detail.irrf)::text AS "irrfCents",sum(detail.fgts)::text AS "fgtsCents",
+      bool_or(detail.missing) AS incomplete,
       count(*) FILTER (WHERE x.result_payload->>'totalEmployerChargesCents' IS NULL)::int AS missing
       FROM payroll.runs r JOIN payroll.employers p ON p.tenant_id=r.tenant_id AND p.id=r.employer_id
       JOIN engine.executions x ON x.tenant_id=r.tenant_id AND x.id=r.execution_id
+      CROSS JOIN LATERAL (
+        SELECT sum((i.result_payload->>'socialSecurityCents')::numeric) AS inss,
+          sum((i.result_payload->>'incomeTaxCents')::numeric) AS irrf,
+          sum((i.result_payload->>'fgtsEmployerChargeCents')::numeric) AS fgts,
+          count(*)=0 OR bool_or(i.result_payload->>'socialSecurityCents' IS NULL OR
+            i.result_payload->>'incomeTaxCents' IS NULL OR i.result_payload->>'fgtsEmployerChargeCents' IS NULL) AS missing
+        FROM payroll.run_items i WHERE i.tenant_id=r.tenant_id AND i.payroll_run_id=r.id
+      ) detail
       WHERE p.tenant_id=$1 AND p.establishment_id=$2 AND r.competence=$3 AND r.status='closed' GROUP BY 1,2 ORDER BY 1,2`,args);
     if(payroll.rows.some(r=>r.missing))throw new ConflictException('Há folhas antigas sem apuração de encargos.');
     let result;
-    try { result=comparePeriod({schemaVersion:1,establishmentId,competence,accounts:accounts.rows,taxes:taxes.rows,payroll:payroll.rows},input.reference); }
+    const payRows=payroll.rows.map(({incomplete,missing,inssCents,irrfCents,fgtsCents,...row})=>
+      incomplete?row:{...row,inssCents,irrfCents,fgtsCents});
+    try { result=comparePeriod({schemaVersion:1,establishmentId,competence,accounts:accounts.rows,taxes:taxes.rows,payroll:payRows},input.reference); }
     catch(error){throw new BadRequestException((error as Error).message);}
     await this.audit('accounting.period.compared','establishment',establishmentId,{competence,checked:result.checked,differences:result.differences.length});
     return result;
   }
   async buildTrialBalance(input:{establishmentId:string;competence:string}){
-    assertValidCompetence(input.competence);const rows=await this.db.query<TrialBalanceLine>(`SELECT l.account_code AS "accountCode",c.normal_side AS "normalSide",l.debit_cents AS "debitCents",l.credit_cents AS "creditCents" FROM accounting.journal_lines l JOIN accounting.journal_entries e ON e.tenant_id=l.tenant_id AND e.id=l.journal_entry_id JOIN accounting.chart_of_accounts c ON c.tenant_id=l.tenant_id AND c.account_code=l.account_code WHERE l.tenant_id=$1 AND e.establishment_id=$2 AND e.competence<=$3 AND e.status='posted' ORDER BY l.account_code`,[this.tenant(),input.establishmentId,input.competence]);
-    return calculateTrialBalance(rows.rows);
+    assertValidCompetence(input.competence);
+    const rows=await this.db.query<TrialBalanceLine & {currentPeriod:boolean}>(`SELECT l.account_code AS "accountCode",
+        c.normal_side AS "normalSide",e.competence=$3 AS "currentPeriod",
+        sum(l.debit_cents)::text AS "debitCents",sum(l.credit_cents)::text AS "creditCents"
+      FROM accounting.journal_lines l
+      JOIN accounting.journal_entries e ON e.tenant_id=l.tenant_id AND e.id=l.journal_entry_id
+      JOIN accounting.chart_of_accounts c ON c.tenant_id=l.tenant_id AND c.account_code=l.account_code
+      WHERE l.tenant_id=$1 AND e.establishment_id=$2 AND e.competence<=$3 AND e.status='posted'
+      GROUP BY 1,2,3 ORDER BY 1`,[this.tenant(),input.establishmentId,input.competence]);
+    const closing=calculateTrialBalance(rows.rows);
+    const monthly=calculateTrialBalance(rows.rows.filter(r=>r.currentPeriod));
+    const byAccount=new Map(monthly.accounts.map(a=>[a.accountCode,a]));
+    const accounts=closing.accounts.map(a=>{
+      const movement=byAccount.get(a.accountCode);
+      return {...a,openingBalanceCents:String(BigInt(a.balanceCents)-BigInt(movement?.balanceCents??0)),
+        debitCents:movement?.debitCents??'0',creditCents:movement?.creditCents??'0'};
+    });
+    if(!monthly.balanced||!closing.balanced)throw new ConflictException('Há diferença entre débitos e créditos no movimento ou no saldo acumulado.');
+    return {...monthly,accounts,competence:input.competence,cumulativeDebitsCents:closing.totalDebitsCents,
+      cumulativeCreditsCents:closing.totalCreditsCents};
   }
   async approveJournal(userId:string,id:string){
     const r=await this.db.query(`SELECT id,execution_id AS "executionId",created_by AS "createdBy",status,total_debits_cents AS "debits",total_credits_cents AS "credits" FROM accounting.journal_entries WHERE tenant_id=$1 AND id=$2 FOR UPDATE`,[this.tenant(),id]);
@@ -344,7 +374,17 @@ export class EnginesService {
   async calculateTrialBalance(input:{lines:Array<{accountCode:string;normalSide:'DEBIT'|'CREDIT';debitCents:string|number;creditCents:string|number}>}){return calculateTrialBalance(input.lines);}
   async calculateStatement(userId:string,input:{establishmentId:string;competence:string;statementType:'BALANCE_SHEET'|'INCOME_STATEMENT'|'CASH_FLOW';periodStart?:string;mapping:Array<{lineCode:string;label:string;lineType:'DETAIL'|'SUBTOTAL';accountCodes?:string[];childLineCodes?:string[];sign?:1|-1}>;workItemId?:string}){
     assertValidCompetence(input.competence);const year=input.competence.slice(0,4);const periodStart=input.periodStart??(input.statementType==='BALANCE_SHEET'?undefined:`${year}-01`);if(periodStart)assertValidCompetence(periodStart);if(periodStart&&periodStart>input.competence)throw new BadRequestException('periodStart cannot be after competence.');
-    const rows=await this.db.query<TrialBalanceLine>(`SELECT l.account_code AS "accountCode",c.normal_side AS "normalSide",l.debit_cents AS "debitCents",l.credit_cents AS "creditCents" FROM accounting.journal_lines l JOIN accounting.journal_entries e ON e.tenant_id=l.tenant_id AND e.id=l.journal_entry_id JOIN accounting.chart_of_accounts c ON c.tenant_id=l.tenant_id AND c.account_code=l.account_code WHERE l.tenant_id=$1 AND e.establishment_id=$2 AND e.competence<=$3 AND ($4::char(7) IS NULL OR e.competence>=$4) AND e.status='posted' ORDER BY l.account_code`,[this.tenant(),input.establishmentId,input.competence,periodStart??null]);const trial=calculateTrialBalance(rows.rows);if(!trial.balanced)throw new ConflictException('Posted ledger is not balanced; financial statement calculation blocked.');const result=buildFinancialStatement({statementType:input.statementType,competence:input.competence,balances:trial.accounts.map(x=>({accountCode:x.accountCode,balanceCents:x.balanceCents})),mapping:input.mapping});return this.persistExecution(userId,{departmentCode:'ACCOUNTING',engineCode:'ORBE-ACCOUNTING-1',workItemId:input.workItemId,competence:input.competence,payload:{...input,periodStart:periodStart??'INCEPTION'},result:{...result,periodStart:periodStart??'INCEPTION'},status:'requires_review'});
+    const rows=await this.db.query<TrialBalanceLine>(`SELECT l.account_code AS "accountCode",c.normal_side AS "normalSide",l.debit_cents AS "debitCents",l.credit_cents AS "creditCents" FROM accounting.journal_lines l JOIN accounting.journal_entries e ON e.tenant_id=l.tenant_id AND e.id=l.journal_entry_id JOIN accounting.chart_of_accounts c ON c.tenant_id=l.tenant_id AND c.account_code=l.account_code WHERE l.tenant_id=$1 AND e.establishment_id=$2 AND e.competence<=$3 AND ($4::char(7) IS NULL OR e.competence>=$4) AND e.status='posted' ORDER BY l.account_code`,[this.tenant(),input.establishmentId,input.competence,periodStart??null]);const trial=calculateTrialBalance(rows.rows);if(!trial.balanced)throw new ConflictException('Posted ledger is not balanced; financial statement calculation blocked.');let result;
+    try {
+      result=buildFinancialStatement({statementType:input.statementType,competence:input.competence,
+        balances:trial.accounts.map(x=>({accountCode:x.accountCode,balanceCents:x.balanceCents})),mapping:input.mapping});
+    } catch(error){throw new BadRequestException((error as Error).message);}
+    const requested=input.mapping.flatMap(line=>line.lineType==='DETAIL'?line.accountCodes??[]:[]);
+    const known=await this.db.query<{code:string}>('SELECT account_code AS code FROM accounting.chart_of_accounts WHERE tenant_id=$1 AND account_code=ANY($2::text[])',[this.tenant(),requested]);
+    const codes=new Set(known.rows.map(r=>r.code));
+    const missing=requested.filter(code=>!codes.has(code));
+    if(missing.length)throw new BadRequestException('Conta fora do plano deste escritório: '+missing.join(', '));
+    return this.persistExecution(userId,{departmentCode:'ACCOUNTING',engineCode:'ORBE-ACCOUNTING-1',workItemId:input.workItemId,competence:input.competence,payload:{...input,periodStart:periodStart??'INCEPTION'},result:{...result,periodStart:periodStart??'INCEPTION'},status:'requires_review'});
   }
   async calculateDepreciation(userId:string,input:{establishmentId:string;assetCode:string;costCents:string|number;residualCents:string|number;usefulLifeMonths:number;monthsInService:number;priorAccumulatedCents:string|number;competence:string;workItemId?:string}){
     assertValidCompetence(input.competence);const result=calculateStraightLineDepreciation(input);return this.persistExecution(userId,{departmentCode:'ACCOUNTING',engineCode:'ORBE-ACCOUNTING-1',workItemId:input.workItemId,competence:input.competence,payload:input,result,status:'requires_review'});

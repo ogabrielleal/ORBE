@@ -89,3 +89,36 @@ test('lote separa itens e base tributável, confere o bruto e conserva identific
  assert.throws(()=>batchItems([{...doc,status:'received'}],{}),/validado/);
  assert.throws(()=>batchItems([{...doc,payload:{}}],{}),/natureza/);
 });
+
+test('ICMS de SP · operação interna a 18% com crédito integral admitido em separado',()=>{
+ const result=calculateFiscal({...template,competence:'2026-01',jurisdiction:{type:'STATE',code:'SP'},items:[
+  {lineId:'1',amountCents:'1000000',metadata:{cfop:'5102',origin:'SP',destination:'SP'}},
+  {lineId:'2',amountCents:'400000',metadata:{cfop:'1102',origin:'SP',destination:'SP'}}
+ ]},{schemaVersion:1,currency:'BRL',rules:[
+  {code:'VENDA',method:'PERCENTAGE',taxCode:'ICMS',rateBps:1800,match:{cfop:'5102',origin:'SP',destination:'SP'}},
+  {code:'COMPRA',method:'CREDIT',taxCode:'ICMS',rateBps:1800,match:{cfop:'1102',origin:'SP',destination:'SP'}}
+ ]});
+ assert.deepEqual([result.totalTaxCents,result.totalCreditsCents,result.netTaxCents],['180000','72000','108000']);
+});
+
+test('PIS e Cofins cumulativos · bases tributáveis de 10 mil já ajustadas, apurações independentes',()=>{
+ for(const [code,rateBps,expected] of [['PIS',65,'6500'],['COFINS',300,'30000']] as const){
+  const result=run([{code,taxCode:code,method:'PERCENTAGE',rateBps}],[{lineId:'1',ruleCode:code,amountCents:'1000000'}]);
+  assert.equal(result.taxCode,code);
+  assert.equal(result.netTaxCents,expected);
+ }
+});
+
+test('CSLL · comércio com presunção de 12% e contribuição de 9%, sem excesso de receita',()=>{
+ const result=run([{code:'C',method:'PRESUMPTIVE',taxCode:'CSLL',presumptionRateBps:1200,rateBps:900}],
+   [{lineId:'1',ruleCode:'C',amountCents:'1000000'}]);
+ assert.deepEqual([result.lines[0]!.baseCents,result.netTaxCents],['120000','10800']);
+});
+
+test('Transição de 2026 · destaque teórico de IBS estadual e CBS em base comum de 10 mil',()=>{
+ const sample={...operation,amountCents:'1000000'};
+ const ibs=run([{code:'I',method:'IBS',taxCode:'IBS',stateRateBps:10,municipalRateBps:0,match:operation.metadata}],[sample]);
+ const cbs=run([{code:'C',method:'CBS',taxCode:'CBS',rateBps:90,match:operation.metadata}],[sample]);
+ assert.deepEqual([ibs.lines[0]!.components.stateCents,ibs.lines[0]!.components.municipalCents,ibs.netTaxCents,cbs.netTaxCents],
+   ['1000','0','1000','9000']);
+});
