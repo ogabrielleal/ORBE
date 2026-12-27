@@ -42,7 +42,7 @@ export function DocumentDownload({ tenant, id, fileName, archived }: DocumentDow
 
   return <div className="document-download">
     <strong>{fileName}</strong>
-    <small>GED · {id}</small>
+    <details><summary>ID do documento</summary><small>{id}</small></details>
     {archived ? <span>Arquivado</span> : (
       <button type="button" onClick={download} disabled={busy} aria-label={`Baixar ${fileName}`}>
         {busy ? 'Baixando…' : 'Baixar'}

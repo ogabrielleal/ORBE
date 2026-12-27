@@ -25,7 +25,7 @@ import { validateCorporateCase, type CorporateCaseInput } from './corporate/corp
 import { assertValidCompetence } from './money.js';
 import { buildDepreciationJournalLines, buildFiscalJournalLines, buildPayrollJournalLines, calculateCollectiveSalary, validateCollectiveAgreement, validateCorporateTransition, validateFiscalDocumentBatch, validateTimeEntry, type CollectiveAgreementInput, type FiscalDocumentInput } from './department-operations.js';
 
-interface RuleVersionRow { id:string; rulePackId:string; code:string; departmentCode:string; versionNumber:number; rulesJson:unknown; validFrom:string; validTo:string|null; status:string; regimeCode:string; jurisdictionType:string; jurisdictionCode:string }
+interface RuleVersionRow { sources?:unknown; id:string; rulePackId:string; code:string; departmentCode:string; versionNumber:number; rulesJson:unknown; validFrom:string; validTo:string|null; status:string; regimeCode:string; jurisdictionType:string; jurisdictionCode:string }
 
 @Injectable()
 export class EnginesService {
@@ -77,7 +77,7 @@ export class EnginesService {
   }
   private async activeRule(input:{rulePackCode:string;departmentCode:string;competence:string;regimeCode?:string;jurisdictionType?:string;jurisdictionCode?:string}):Promise<RuleVersionRow>{
     assertValidCompetence(input.competence);const start=`${input.competence}-01`;const year=Number(input.competence.slice(0,4)),month=Number(input.competence.slice(5));const end=new Date(Date.UTC(year,month,0)).toISOString().slice(0,10);
-    const r=await this.db.query(`SELECT rv.id,rv.rule_pack_id AS "rulePackId",p.code,p.department_code AS "departmentCode",rv.version_number AS "versionNumber",rv.rules_json AS "rulesJson",rv.valid_from AS "validFrom",rv.valid_to AS "validTo",rv.status,p.regime_code AS "regimeCode",p.jurisdiction_type AS "jurisdictionType",p.jurisdiction_code AS "jurisdictionCode" FROM engine.rule_versions rv JOIN engine.rule_packs p ON p.tenant_id=rv.tenant_id AND p.id=rv.rule_pack_id WHERE rv.tenant_id=$1 AND p.code=$2 AND p.department_code=$3 AND p.status='active' AND rv.status IN ('active','retired') AND rv.valid_from<=$4::date AND (rv.valid_to IS NULL OR rv.valid_to>=$5::date) AND (p.regime_code=$6 OR p.regime_code='GENERAL') AND (p.jurisdiction_type=$7 OR p.jurisdiction_type='NATIONAL') AND (p.jurisdiction_code=$8 OR p.jurisdiction_code IN ('BR','*')) ORDER BY (p.regime_code=$6) DESC,(p.jurisdiction_type=$7) DESC,(p.jurisdiction_code=$8) DESC,rv.version_number DESC LIMIT 1`,[this.tenant(),input.rulePackCode,input.departmentCode,start,end,input.regimeCode??'GENERAL',input.jurisdictionType??'NATIONAL',input.jurisdictionCode??'BR']);
+    const r=await this.db.query(`SELECT rv.id,rv.source_references AS sources,rv.rule_pack_id AS "rulePackId",p.code,p.department_code AS "departmentCode",rv.version_number AS "versionNumber",rv.rules_json AS "rulesJson",rv.valid_from AS "validFrom",rv.valid_to AS "validTo",rv.status,p.regime_code AS "regimeCode",p.jurisdiction_type AS "jurisdictionType",p.jurisdiction_code AS "jurisdictionCode" FROM engine.rule_versions rv JOIN engine.rule_packs p ON p.tenant_id=rv.tenant_id AND p.id=rv.rule_pack_id WHERE rv.tenant_id=$1 AND p.code=$2 AND p.department_code=$3 AND p.status='active' AND rv.status IN ('active','retired') AND rv.valid_from<=$4::date AND (rv.valid_to IS NULL OR rv.valid_to>=$5::date) AND (p.regime_code=$6 OR p.regime_code='GENERAL') AND (p.jurisdiction_type=$7 OR p.jurisdiction_type='NATIONAL') AND (p.jurisdiction_code=$8 OR p.jurisdiction_code IN ('BR','*')) ORDER BY (p.regime_code=$6) DESC,(p.jurisdiction_type=$7) DESC,(p.jurisdiction_code=$8) DESC,rv.version_number DESC LIMIT 1`,[this.tenant(),input.rulePackCode,input.departmentCode,start,end,input.regimeCode??'GENERAL',input.jurisdictionType??'NATIONAL',input.jurisdictionCode??'BR']);
     if(!r.rowCount)throw new ConflictException(`No approved and active ${input.departmentCode} rule version covers competence ${input.competence}, regime and jurisdiction. Calculation blocked.`);return r.rows[0] as RuleVersionRow;
   }
   private async persistExecution(userId:string,input:{departmentCode:string;engineCode:string;ruleVersionId?:string|null;workItemId?:string|null;competence?:string;payload:unknown;result:unknown;status:'calculated'|'requires_review'}){
@@ -90,7 +90,7 @@ export class EnginesService {
   }
   async fiscalPack(input:{rulePackCode:string;competence:string;regimeCode:string;jurisdictionType:string;jurisdictionCode:string}){
     const version=await this.activeRule({...input,departmentCode:'FISCAL'});
-    return {pack:version.rulesJson as FiscalRulePack,version:version.versionNumber};
+    return {pack:version.rulesJson as FiscalRulePack,version:version.versionNumber,sources:version.sources};
   }
   batchRules(pack:FiscalRulePack,taxCode:string){
       const rules=pack.rules.filter(r=>r.taxCode===taxCode);

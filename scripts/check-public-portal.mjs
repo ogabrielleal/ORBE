@@ -50,6 +50,16 @@ try{
   await button('Pausar vídeo').click();
   await button('Reproduzir vídeo').waitFor();
   assert.ok(await clips.nth(2).evaluate(v=>v.paused));
+  for(const [width,height] of [[1280,640],[675,768],[375,667]]){
+    await page.setViewportSize({width,height});
+    await seek(.5);
+    await page.getByRole('button',{name:'Pessoal',exact:true,pressed:true}).waitFor();
+    assert.ok(await pin.evaluate(node=>{
+      const style=getComputedStyle(node);
+      return style.position==='sticky'&&node.offsetHeight+parseFloat(style.top)<=window.innerHeight+1;
+    }),width+' × '+height);
+  }
+  await page.setViewportSize({width:1280,height:830});
   await page.emulateMedia({reducedMotion:'reduce'});
   await button('Pessoal').click();
   assert.equal(await pin.evaluate(el=>getComputedStyle(el).position),'static');
@@ -184,6 +194,7 @@ try{
   await processSearch.fill('rescisao ferias');
   await page.locator('.process-options').getByRole('button',{name:/13º/}).click();
   await page.waitForURL('**view=payrollSpecial**');
+  await page.waitForFunction(()=>document.getElementById('current-process')?.value==='payrollSpecial');
   assert.equal(await processSearch.inputValue(),'');
   assert.equal(await page.getByRole('combobox',{name:'Processo',exact:true}).inputValue(),'payrollSpecial');
   const companyApi=api+'/tenants/current/establishments';

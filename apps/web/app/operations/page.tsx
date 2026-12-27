@@ -12,6 +12,8 @@ import { DocumentDownload } from '../../components/document-download';
 import { ProductionWorkspace } from '../../components/production-workspace';
 
 type Row=Record<string,any>;
+const classifications:Record<string,string>={internal:'Interno',public:'Público',confidential:'Confidencial',restricted:'Restrito'};
+const mediaTypes:Record<string,string>={'application/json':'JSON','application/pdf':'PDF','application/xml':'XML','text/xml':'XML','text/plain':'Texto','text/csv':'CSV','application/zip':'ZIP','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'Excel','image/jpeg':'JPEG','image/png':'PNG'};
 
 export default function OperationsPage() {
  const auth=useAuth();
@@ -64,11 +66,11 @@ function OfficeContent({tenant}:{tenant:string}) {
  <button disabled={busy} onClick={()=>setPanel('queue')}>Selecionar tarefa</button></>}</div>
  <p>Limite atual de 10 MB por arquivo. Formatos aceitos: PDF, XML, CSV, XLS/XLSX, ZIP, JSON, TXT, PNG e JPEG.</p><div className="inline-form"><label className="work-field"><span>Arquivo para envio</span><input type="file" key={uploadRevision} disabled={busy} onChange={e=>setFile(e.target.files?.[0]??null)}/></label><button disabled={!file||busy} onClick={()=>void upload()}>{busy?'Aguarde…':selected?'Enviar e vincular':'Enviar documento'}</button>
  <button type="button" className="cancel-draft" disabled={busy||!file} onClick={()=>{setFile(null);setUploadRevision(n=>n+1);}}>Cancelar envio</button>
- </div><RecordTable name="documentos" rows={docs} columns={[
+ </div><RecordTable name="documentos" rows={docs} extraSearch={d=>[d.id,d.mediaType,d.classification].join(' ')} columns={[
     {label:'Arquivo',text:d=>String(d.fileName??'—'),render:d=><DocumentDownload tenant={tenant} id={d.id} fileName={d.fileName} archived={d.status==='archived'}/>},
-    {label:'Tipo',text:d=>String(d.mediaType??'—')},
+    {label:'Tipo',text:d=>String(mediaTypes[d.mediaType]??d.mediaType??'—')},
     {label:'Tamanho',text:d=>Math.ceil(d.byteSize/1024)+' KB',sort:d=>d.byteSize??''},
-    {label:'Classificação',text:d=>String(d.classification??'—')},
+    {label:'Classificação',text:d=>String(classifications[d.classification]??d.classification??'—')},
     {label:'Recebido',text:d=>new Date(d.uploadedAt).toLocaleDateString('pt-BR'),sort:d=>d.uploadedAt??''},
   ]}/></section>
  </Sections>

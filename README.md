@@ -29,7 +29,7 @@ docker compose --env-file .env -f infra/docker/docker-compose.yml up -d --wait
 pnpm storage:init
 ```
 
-Acesse [ORBE](http://localhost:3000). A entrada abre o formulário do Keycloak em português. Depois de sair, clique em **Entrar** para iniciar outra sessão. Use localhost para preservar a origem cadastrada no Keycloak. As senhas estão no arquivo privado `.env` na raiz. Cada instalação gera valores diferentes.
+Acesse a [página pública do ORBE](http://localhost:3000). Clique em **Entrar** para abrir o [início do ERP](http://localhost:3000/inicio) com autenticação pelo Keycloak. A opção **Sair** do escritório retorna à página pública. Veja o [guia de interface e demonstração](docs/INTERFACE_E_PAGINA_INICIAL.md). Use localhost para preservar a origem cadastrada no Keycloak. As senhas estão no arquivo privado `.env` na raiz. Cada instalação gera valores diferentes.
 
 | Conta de teste | Variável da senha | Uso |
 |---|---|---|

@@ -119,6 +119,9 @@ export function OfficeDefaults({tenant,busy,onSelect,selectedId,onSaving,departm
         {field('fiscalPack','Código do pacote fiscal')}{field('regimeCode','Regime tributário')}{field('ruleCode','Regra fiscal')}
         <label className="engine-label">Jurisdição<select value={draft.jurisdictionType??''} onChange={e=>setDraft({...draft,jurisdictionType:e.target.value})}>
           <option value="">Escolher</option><option value="FEDERAL">Federal</option><option value="STATE">Estadual</option><option value="MUNICIPAL">Municipal</option></select></label>
+        {field('issCity','Município do ISS (código IBGE)')}
+        {field('electronicBookState','UF do livro eletrônico (ex. SP)')}
+        {field('electronicBookCode','Obrigação estadual do livro (código)')}
         {field('jurisdictionCode','Código da jurisdição')}{field('taxCode','Tributo para lote validado')}
       </div></>}
       {(!department||department==='accounting')&&<>

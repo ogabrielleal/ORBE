@@ -83,6 +83,8 @@
 #main-area main :is(.work-actions,.engine-actions,.inline-form,.operation-picker,.list-pages,.list-scroll td,.production-row) button:disabled{
   opacity:1;background:#edf2f5;border-color:#dbe5eb;color:#607487;cursor:not-allowed
 }
+#main-area .document-download summary{cursor:pointer;color:#006461;font-size:13px;min-height:32px;line-height:32px}
+#main-area .document-download summary:hover{text-decoration:underline}
 #main-area .records{min-width:0;max-width:100%;margin-top:12px}
 #main-area :is(.list-tools,.list-pages){
   display:flex;align-items:center;flex-wrap:wrap;gap:10px;
@@ -127,6 +129,7 @@
   #main-area .list-pages{justify-content:space-between}
   #main-area .list-pages>span:first-child{width:100%}
   #main-area .list-scroll td button{min-height:44px}
+  #main-area .document-download summary{min-height:44px;line-height:44px}
   #main-area .list-scroll td{min-width:112px}
 }
 @media print{

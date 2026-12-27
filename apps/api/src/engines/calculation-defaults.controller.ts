@@ -15,6 +15,8 @@ const schema=z.object({
     advanceAccount:field,debitAccount:field,creditAccount:field,terminationCode:field,
     taxCode:field,debitAccountCode:field,creditAccountCode:field,creditDebitAccountCode:field,creditCreditAccountCode:field,
     salaryExpenseAccount:field,employerChargeExpenseAccount:field,netPayableAccount:field,deductionsPayableAccount:field,employerChargesPayableAccount:field,
+    electronicBookState:z.string().regex(/^[A-Z]{2}$/).optional(),electronicBookCode:field,
+    issCity:z.string().regex(/^\d{7}$/).optional(),
     jurisdictionType:z.enum(['FEDERAL','STATE','MUNICIPAL']).optional(),jurisdictionCode:field
   }).strict()
 }).strict();

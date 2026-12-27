@@ -1,4 +1,5 @@
 'use client';
+import { displayDate as date } from '@/lib/display-labels';
 import { Records, RecordTable } from '@/components/record-list';
 import { modules } from '@/lib/navigation';
 import { PageHeading, Sections } from '@/components/workspace';
@@ -11,7 +12,6 @@ import { saasCellText, saasColumns, saasHeading } from '../../lib/saas-table';
 
 type Row=Record<string,any>;
 const money=(c:number,currency='BRL')=>new Intl.NumberFormat('pt-BR',{style:'currency',currency}).format((Number(c)||0)/100);
-const date=(v:unknown)=>v?new Date(String(v)).toLocaleDateString('pt-BR'):'—';
 function Table({rows,currency='BRL'}:{rows:Row[];currency?:string}){
   return <Records name="itens da fatura" rows={rows} keys={saasColumns(rows)} heading={saasHeading} empty="Sem itens."
     format={(k,row)=>k.endsWith('_cents')?formatSaasMetric(row[k],'money',typeof row.currency==='string'?row.currency:currency):saasDisplayValue(k,row)??saasCellText(row[k])}/>;

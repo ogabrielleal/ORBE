@@ -257,10 +257,36 @@
   .pitch p{font-size:15px}
   .description{min-height:112px}
 }
-@media(prefers-reduced-motion:reduce),(max-height:740px) and (max-width:780px),(max-height:710px) and (min-width:781px){
+@media(min-width:781px) and (max-height:880px){
+  .pinned{padding-block:18px}
+  .tour h2{font-size:clamp(36px,6.25svh,55px);margin:12px 0}
+  .chapters{margin:16px 0}
+  .chapters button{padding-block:12px;font-size:16px}
+  .description{min-height:134px}
+  .description p,.scrubHint{font-size:15px}
+  .theater{width:min(100%,calc((100svh - var(--bar) - 154px) * 1.44));justify-self:center;padding:14px}
+  .controls{margin-top:8px}
+}
+@media(max-width:780px) and (max-height:890px){
+  .pinned{gap:10px;padding-block:14px}
+  .tour .kicker{display:none}
+  .tour h2{font-size:clamp(30px,7.6vw,40px);margin:4px 0 10px}
+  .chapters{margin:10px 0}
+  .theater{max-width:min(530px,calc((100svh - 423px) * 1.44))}
+}
+@media(max-width:780px) and (max-height:730px){
+  .tour .scrubHint{display:none}
+  .description{min-height:88px}
+  .theater{max-width:min(500px,calc((100svh - 395px) * 1.44))}
+}
+@media(prefers-reduced-motion:reduce),(max-height:619px){
   .tour{height:auto}
   .pinned{min-height:auto;position:static;padding-block:50px}
+  .theater{width:100%}
   .scrubHint{display:none}
+}
+@media(max-width:780px) and (max-height:619px){
+  .theater{max-width:510px}
 }
 @media(prefers-reduced-motion:reduce){
   .art :is(.person,.halo,svg,.floatingChart,.floatingCheck){transform:none}

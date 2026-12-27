@@ -10,6 +10,21 @@ export function matchesSearch(value:string,query:string){
   return searchTerm(query).split(/\s+/).every(word=>text.includes(word));
 }
 
+// Nas tabelas de cobrança, alguns valores já chegam formatados para leitura.
+export function sortValueOf(key:string,raw:unknown,text:string){
+  if(typeof raw==='number')return raw;
+  if(typeof raw==='string'){
+    if(/(?:_at|At)$/.test(key)&&Number.isFinite(Date.parse(raw)))return Date.parse(raw);
+    if(/^\d{4}-\d\d-\d\d$/.test(raw))return raw;
+    if(/(?:_cents|Cents)$/.test(key)&&/^-?\d+$/.test(raw)&&Number.isSafeInteger(Number(raw)))return Number(raw);
+  }
+  const date=/^(\d{2})\/(\d{2})\/(\d{4})(?:$| – )/.exec(text);
+  if(date)return [date[3],date[2],date[1]].join('-');
+  const price=/^(-?)(R\$|US\$|€|[A-Z]{3})\s*([\d.]+),(\d{2})$/.exec(text);
+  if(price)return Number(price[1]+price[3]!.replaceAll('.','')+price[4]);
+  return text;
+}
+
 export type ListState={query:string;choice:string;page:number;sort:number|null;descending:boolean};
 export const initialList:ListState={query:'',choice:'',page:0,sort:null,descending:false};
 

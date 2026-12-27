@@ -392,7 +392,7 @@ export function Dashboard({department,render}:{department:Department;render:(sco
     if(!shown||busy)return;
     const {key}=intent;
     const consult:Partial<Record<ActionKey,string>>={payrollRuns:'runs',payrollTimeEntries:'time',payrollLeaves:'leaves',
-      payrollAgreements:'agreements',fiscalDocuments:'documents',fiscalAssessments:'assess',fiscalObligations:'obligations',
+      payrollAgreements:'agreements',fiscalDocuments:'review-items',fiscalAssessments:'assess',fiscalObligations:'obligations',
       fiscalBatches:'lots',accountingJournals:'journal',accountingSourcePostings:'integrations',accountingDepreciations:'assets',
       accountingAccounts:'chart',rulesList:'rules',payrollEmployees:'staff'};
     const report=consult[key];

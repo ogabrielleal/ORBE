@@ -278,7 +278,7 @@ export class ProductionService {
       this.db.query(`SELECT d.id,d.file_name AS "fileName",d.media_type AS "mediaType",d.byte_size AS "byteSize",l.relation_type AS "relationType" FROM docs.work_item_documents l JOIN docs.documents d ON d.tenant_id=l.tenant_id AND d.id=l.document_id WHERE l.tenant_id=$1 AND l.work_item_id=$2 AND d.status='active' AND (d.classification<>'sensitive' OR EXISTS(SELECT 1 FROM core.membership_roles sm JOIN core.roles sr ON sr.id=sm.role_id WHERE sm.tenant_id=d.tenant_id AND sm.user_id=core.current_user_id() AND (sr.code IN ('partner-admin','orbe-manager','orbe-coordinator') OR (sm.department_code='PAYROLL' AND sr.code IN ('orbe-analyst','orbe-reviewer')))))`,[this.tenant(),id]),
       this.db.query(`SELECT depends_on_work_item_id AS "dependsOnWorkItemId" FROM ops.work_item_dependencies WHERE tenant_id=$1 AND work_item_id=$2`,[this.tenant(),id])
     ]);
-    return {...r.rows[0],checklist:checklist.rows,comments:comments.rows,history:history.rows,documents:documents.rows,dependencies:dependencies.rows};
+    return {...r.rows[0],nextStatuses:WORKFLOW_TRANSITIONS[String(r.rows[0]?.status)]??[],checklist:checklist.rows,comments:comments.rows,history:history.rows,documents:documents.rows,dependencies:dependencies.rows};
   }
   async transitionTask(userId:string,id:string,toStatus:string,reason?:string) {
     await this.ensureTaskDepartmentAccess(id);

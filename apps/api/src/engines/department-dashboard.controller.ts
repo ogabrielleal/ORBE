@@ -1,3 +1,4 @@
+import {documentItems,publicSources} from './fiscal/document-review.js';
 import { pendingSources, statementReviews, reconciliationReviews } from './accounting/period-review.js';
 import { journalExample, taxExample } from './finance-demo.js';
 import { simulatePayroll } from './payroll-demo.js';
@@ -15,10 +16,10 @@ const selection=z.object({
   competence:z.string().regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/),
   establishmentId:z.string().uuid().optional(), rbt12Cents:money, fs12Cents:money
 }).strict();
-type Company={id:string;name:string;cnpj:string};
-type TaxRow={id?:string;batch:string|null;code:string|null;status:string;tax:string;credits:string;base:string|null};
+type Company={id:string;name:string;cnpj:string;state:string;city:string};
+type TaxRow={lines?:unknown[];sources?:unknown;regime?:string;version?:number;id?:string;batch:string|null;code:string|null;status:string;tax:string;credits:string;base:string|null};
 type Batch={id:string;status:string;count:number;docs:BatchDocument[]};
-type Settings={fiscalPack?:string;regimeCode?:string;jurisdictionType?:FiscalInput['jurisdiction']['type'];jurisdictionCode?:string};
+type Settings={electronicBookState?:string;electronicBookCode?:string;issCity?:string;fiscalPack?:string;regimeCode?:string;jurisdictionType?:FiscalInput['jurisdiction']['type'];jurisdictionCode?:string};
 
 // Dashboard requests never call the engine's persistence or approval paths.
 @Controller('tenants/current/department-dashboard')
@@ -31,7 +32,7 @@ export class DepartmentDashboardController {
     const input=parsed.data;
     const tenant=this.db.currentTenantId();
     const {rows:companies}=await this.db.query<Company>(
-      `SELECT id,legal_name AS name,cnpj FROM core.establishments
+      `SELECT id,legal_name AS name,cnpj,state,municipality_code AS city FROM core.establishments
        WHERE tenant_id=$1 AND status='active' ORDER BY legal_name,id`,[tenant]);
     const company=input.establishmentId?companies.find(c=>c.id===input.establishmentId):companies[0];
     return {input,header:{companies,company:company??null,competence:input.competence},args:[tenant,company?.id,input.competence]};
@@ -163,7 +164,14 @@ export class DepartmentDashboardController {
           'lines',i.result_payload->'lines','absencePeriods',i.result_payload->'absencePeriods',
           'deductions',i.deductions_cents::text,'net',i.net_cents::text,'installment',i.result_payload->>'installment',
           'inss',i.result_payload->>'socialSecurityCents','irrf',i.result_payload->>'incomeTaxCents',
-          'fgts',i.result_payload->>'fgtsEmployerChargeCents','advance',i.result_payload->>'advancePaidCents') ORDER BY e.employee_code)
+          'fgts',i.result_payload->>'fgtsEmployerChargeCents','advance',i.result_payload->>'advancePaidCents',
+          'socialBase',i.result_payload->>'socialSecurityBaseCents','incomeBase',i.result_payload->>'incomeTaxBaseCents',
+          'incomeDeduction',i.result_payload->>'incomeDeductionCents','incomeMethod',i.result_payload->>'incomeDeductionMethod',
+          'fgtsBase',i.result_payload->>'fgtsBaseCents','salaryBase',i.result_payload->>'salaryBaseCents',
+          'cpp',i.result_payload#>>'{employerBreakdown,cppCents}','rat',i.result_payload#>>'{employerBreakdown,ratAdjustedCents}',
+          'third',i.result_payload#>>'{employerBreakdown,thirdPartyCents}','employerCost',i.result_payload->>'otherEmployerChargesCents',
+          'dependents',(SELECT employee->>'dependentCount' FROM jsonb_array_elements(x.input_payload->'employees') employee
+                        WHERE employee->>'employeeId'=i.employee_id::text LIMIT 1)) ORDER BY e.employee_code)
           FROM payroll.run_items i JOIN payroll.employees e ON e.tenant_id=i.tenant_id AND e.id=i.employee_id
           WHERE i.tenant_id=r.tenant_id AND i.payroll_run_id=r.id) AS items
       FROM payroll.runs r JOIN payroll.employers p ON p.tenant_id=r.tenant_id AND p.id=r.employer_id
@@ -258,12 +266,14 @@ export class DepartmentDashboardController {
       EXISTS(SELECT 1 FROM tax.period_closures WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3) AS closed`,args);
     const {settings,closed}=config.rows[0]!;
     const {fiscalPack,regimeCode,jurisdictionType,jurisdictionCode}=settings??{};
-    const saved=await this.db.query<TaxRow>(`SELECT a.id,a.document_batch_id AS batch,x.result_payload->>'taxCode' AS code,
+    const saved=await this.db.query<TaxRow>(`SELECT a.id,a.regime_code AS regime,rv.source_references AS sources,rv.version_number AS version,
+        x.result_payload->'lines' AS lines,a.document_batch_id AS batch,x.result_payload->>'taxCode' AS code,
         CASE WHEN x.result_payload#>>'{lines,0,method}'='SIMPLES_PROGRESSIVE' THEN
           x.result_payload#>>'{lines,0,components,rbt12Cents}' END AS rbt12,
         a.status,a.total_tax_cents::text AS tax,coalesce(x.result_payload->>'totalCreditsCents','0') AS credits,
         (SELECT sum((item->>'baseCents')::numeric)::text FROM jsonb_array_elements(x.result_payload->'lines') item) AS base
       FROM tax.assessments a JOIN engine.executions x ON x.tenant_id=a.tenant_id AND x.id=a.execution_id
+      LEFT JOIN engine.rule_versions rv ON rv.tenant_id=x.tenant_id AND rv.id=x.rule_version_id
       WHERE a.tenant_id=$1 AND a.establishment_id=$2 AND a.competence=$3 AND a.status<>'cancelled'
       ORDER BY a.id`,args);
     const batches=await this.db.query<Batch>(`SELECT b.id,b.status,b.received_count-b.rejected_count AS count,
@@ -276,7 +286,9 @@ export class DepartmentDashboardController {
         AND g.status='active' AND g.scan_status='clean' AND lower(g.sha256)=lower(d.content_hash)
       WHERE b.tenant_id=$1 AND b.establishment_id=$2 AND b.competence=$3 GROUP BY b.id,b.status,b.received_count,b.rejected_count ORDER BY b.id`,[...args,closed]);
     const documents=await this.db.query(`SELECT d.id,d.batch_id AS batch,d.document_key AS key,d.document_type AS type,
-      d.issued_at::date::text AS date,d.gross_amount_cents::text AS gross,d.status
+      d.issued_at::date::text AS date,d.gross_amount_cents::text AS gross,d.status,d.document_number AS number,
+      d.series,d.issuer_cnpj AS issuer,d.recipient_cnpj AS recipient,d.normalized_payload AS payload,
+      d.validation_message AS message,d.tax_amount_cents::text AS declared,d.source_document_id AS source
       FROM tax.fiscal_documents d WHERE d.tenant_id=$1 AND d.establishment_id=$2 AND d.competence=$3
       ORDER BY d.issued_at DESC,d.id`,args);
     const portfolio=await this.db.query(`WITH by_code AS (
@@ -313,7 +325,12 @@ export class DepartmentDashboardController {
         WHERE tenant_id=$1 AND establishment_id=$2 AND status<>'cancelled'
       UNION SELECT competence FROM tax.fiscal_documents WHERE tenant_id=$1 AND establishment_id=$2
       ORDER BY competence DESC LIMIT 24`,args.slice(0,2));
-    const finish=()=>({...header,months:months.rows.map(r=>r.competence),portfolio:portfolio.rows,documents:documents.rows.map(d=>({...d,eligible:d.status==='validated'&&eligible.has(d.batch)})),lots:batches.rows.map(({id,count,status})=>({id,count,status})),fiscal:{...fiscal,notices:[...notices]}});
+    const finish=()=>({...header,
+      bookSettings:{state:settings?.electronicBookState,code:settings?.electronicBookCode,city:settings?.issCity},
+      months:months.rows.map(r=>r.competence),portfolio:portfolio.rows,documents:documents.rows.map(({payload,...d})=>{
+        const detail=documentItems(payload,d.gross);
+        return {...d,...detail,eligible:d.status==='validated'&&eligible.has(d.batch)};
+      }),lots:batches.rows.map(({id,count,status})=>({id,count,status})),fiscal:{...fiscal,taxes:fiscal.taxes.map(t=>({...t,sources:publicSources(t.sources)})),notices:[...notices]}});
     if(valid.some(b=>b.status==='partially_rejected'))notices.add('Lote com rejeições justificadas. Apenas os documentos validados compõem a base.');
     if(batches.rows.length!==valid.length)notices.add('Há lotes fora da prévia. Confira a validação dos documentos e a origem no GED.');
     if(closed)return finish();
@@ -359,7 +376,7 @@ export class DepartmentDashboardController {
         try{
           const items=batchItems(batch.docs,input);
           const result=calculateFiscal({competence:input.competence,regimeCode,jurisdiction:{type:jurisdictionType,code:jurisdictionCode},items},{...pack,rules},prior);
-          fiscal.taxes.push({batch:batch.id,code,status:'preview',tax:result.totalTaxCents,credits:result.totalCreditsCents,
+          fiscal.taxes.push({lines:result.lines,regime:regimeCode,sources:approved.sources,version,batch:batch.id,code,status:'preview',tax:result.totalTaxCents,credits:result.totalCreditsCents,
             base:result.lines.reduce((n,l)=>n+BigInt(l.baseCents),0n).toString()});
         }catch(e){
           const message=e instanceof Error?e.message:'';

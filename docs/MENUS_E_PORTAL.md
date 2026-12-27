@@ -2,7 +2,9 @@
 
 ## Como chegar a cada função
 
-No [Início](http://localhost:3000/), use **Todos os módulos** para ver o catálogo. Clique no nome para abrir o módulo ou na seta ao lado para ir direto a uma aba. O título da página confirma onde você está. Em telas estreitas e nos painéis departamentais, **Módulos** abre o menu. Use **Esc** para voltar ao controle anterior.
+A [página pública](http://localhost:3000/) reúne apresentação, demonstração e propostas. Use **Entrar** para abrir o escritório ou **Portal do cliente** para acompanhar solicitações. A [referência de interface](INTERFACE_E_PAGINA_INICIAL.md) explica os formulários, as listas e os vídeos.
+
+No [Início](http://localhost:3000/inicio), use **Todos os módulos** para ver o catálogo. Clique no nome para abrir o módulo ou na seta ao lado para ir direto a uma aba. O título da página confirma onde você está. Em telas estreitas e nos painéis departamentais, **Módulos** abre o menu. Use **Esc** para voltar ao controle anterior.
 
 **Ctrl + K**, **⌘ + K** ou **/** fora dos campos abrem a busca. Digite uma ação, um nome ou uma sigla. As setas para cima e para baixo percorrem os resultados e **Enter** abre o selecionado. A busca ignora acentos. No portal e nas faturas, a lista e a busca mostram só destinos da área do cliente.
 
@@ -17,7 +19,7 @@ No [Início](http://localhost:3000/), use **Todos os módulos** para ver o catá
 
 | Área | Caminhos e ações principais |
 |---|---|
-| [Início](http://localhost:3000/) | Departamentos, acessos rápidos, fechamento do mês e [Todos os módulos](http://localhost:3000/?modules=all). |
+| [Início](http://localhost:3000/inicio) | Departamentos, acessos rápidos, fechamento do mês e [Todos os módulos](http://localhost:3000/inicio?modules=all). |
 | [Departamentos](http://localhost:3000/departments) | Visão dos quatro departamentos, revisão mensal e links para as demais áreas. |
 | [Todos os processos](http://localhost:3000/departments/operations) | Use o filtro da área e escolha um processo. Confira a empresa, a competência e os valores antes de confirmar. |
 | [Pessoal](http://localhost:3000/departments/operations?module=payroll) | Funcionários e admissão, folha mensal, adiantamento salarial, férias, afastamentos, 13º, rescisão, pró-labore, impostos e encargos, jornada, sindicatos e convenções. |
@@ -39,7 +41,7 @@ As [39 seções departamentais](PAINEIS_DEPARTAMENTAIS.md) detalham os relatóri
 
 ## Análise dos fluxos e padrão adotado
 
-A revisão abrange as 13 páginas do sistema. A prioridade foi corrigir destinos, agrupar módulos por finalidade e usar uma mesma navegação em todas as páginas autenticadas. Os painéis mantêm a lateral para as rotinas. A página pública usa os nomes comuns nas áreas disponíveis para proposta e mantém a entrada no portal separada da contratação.
+A revisão abrange as 14 rotas do sistema. A prioridade foi corrigir destinos, agrupar módulos por finalidade e usar uma mesma navegação em todas as páginas autenticadas. Os painéis mantêm a lateral para as rotinas. A página pública usa os nomes comuns nas áreas disponíveis para proposta e mantém a entrada no portal separada da contratação.
 
 | Atrito encontrado | Caminho adotado | Como conferir |
 |---|---|---|

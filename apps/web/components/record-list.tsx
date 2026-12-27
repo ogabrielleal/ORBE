@@ -2,7 +2,7 @@
 
 import { Fragment, useId, useState, type ReactNode } from 'react';
 import { displayLabel, displayValue } from '../lib/display-labels';
-import { initialList, listPage } from '../lib/record-list';
+import { initialList, listPage, sortValueOf } from '../lib/record-list';
 import { Icon } from './icon';
 
 export function SearchField({label,query,change}:{label:string;query:string;change:(query:string)=>void}){
@@ -101,15 +101,6 @@ export function Records<T extends Record<string,unknown>>({name,rows,keys,headin
   return <RecordTable<T> name={name} rows={rows} actions={actions} empty={empty}
     columns={keys.map(key=>({
       label:heading(key),text:row=>format?.(key,row)??displayValue(key,row[key]),
-      sort:row=>{
-        const value=row[key];
-        if(typeof value==='number')return value;
-        if(typeof value==='string'){
-          if(/(?:_at|At)$/.test(key)&&Number.isFinite(Date.parse(value)))return Date.parse(value);
-          if(/^\d{4}-\d\d-\d\d$/.test(value))return value;
-          if(/(?:_cents|Cents)$/.test(key)&&/^-?\d+$/.test(value)&&Number.isSafeInteger(Number(value)))return Number(value);
-        }
-        return format?.(key,row)??displayValue(key,value);
-      }
+      sort:row=>sortValueOf(key,row[key],format?.(key,row)??displayValue(key,row[key]))
     }))}/>;
 }

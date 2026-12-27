@@ -1,3 +1,6 @@
+import type { FiscalDocument,Memory,Source } from '@/lib/item-analysis';
+import { fiscalBooks } from './fiscal-books';
+import { personnelBooks } from './personnel-books';
 import { matchesSearch } from '@/lib/record-list';
 import { SearchField } from '@/components/record-list';
 import {useState} from 'react';
@@ -6,12 +9,14 @@ import s from './dashboard.module.css';
 
 type Cents=string|null;
 export type Staff={id:string;employerId:string;code:string;employer:string;category:string;admission:string;termination:string|null;salary:string;status:string};
-export type Slip={lines?:{description:string;amountCents:string}[];absencePeriods?:{id:string;treatment:string}[];employeeId:string;code:string;gross:string;net:string;deductions:string;inss:Cents;irrf:Cents;fgts:Cents;advance?:Cents;installment?:string};
+export type Slip={socialBase?:Cents;incomeBase?:Cents;incomeMethod?:string;incomeDeduction?:Cents;fgtsBase?:Cents;
+  salaryBase?:Cents;dependents?:string|null;cpp?:Cents;rat?:Cents;third?:Cents;employerCost?:Cents;
+  lines?:{description:string;amountCents:string;rubricCode?:string;code?:string;nature?:string}[];absencePeriods?:{id:string;treatment:string}[];employeeId:string;code:string;gross:string;net:string;deductions:string;inss:Cents;irrf:Cents;fgts:Cents;advance?:Cents;installment?:string};
 export type Run={id:string;type:string;employer:string;net:string;gross:string;deductions:string;charges:Cents;items:Slip[];status:string};
-export type Tax={id?:string;rbt12?:Cents;code:string|null;status:string;tax:string;credits:string;batch:string|null;base:Cents};
+export type Tax={lines?:Memory[];sources?:Source[];regime?:string;version?:number;id?:string;rbt12?:Cents;code:string|null;status:string;tax:string;credits:string;batch:string|null;base:Cents};
 type Entry={id:string;number:string;date:string;description:string;source:string;debit:string;credit:string;status:string};
 export type Accounting={sources?:{payroll:boolean;fiscal:boolean};posted:number;pending:number;closed:boolean;accounts:{code:string;name:string;debit:string;credit:string}[];entries:Entry[]};
-export type Company={id:string;name:string;cnpj:string};
+export type Company={state?:string;city?:string;id:string;name:string;cnpj:string};
 type Summary={id:string;inss?:Cents;irrf?:Cents;fgts?:Cents;net?:Cents;staff?:number;runs?:number;posted?:number;pending?:number;debit?:Cents;credit?:Cents;payable?:Cents;credits?:Cents;documents?:number;gross?:Cents};
 type Allowance={code:string;minimumServiceMonths?:number;repeatEveryMonths?:number;adjustmentBps?:number;rateBps?:number};
 export type Records={
@@ -23,9 +28,11 @@ export type Records={
   accounting?:Accounting;chart?:{accountCode:string;accountName:string;accountType:string;normalSide:string;active:boolean}[];
   assets?:{id:string;code:string;description:string;date:string;cost:string;depreciation:Cents;status:string;runStatus?:string;runId?:string}[];
   ledger?:{reference?:string|null;number:string;code:string;date:string;debit:string;credit:string;description:string}[];
-  documents?:{id:string;eligible?:boolean;type:string;key:string;batch:string;date:string;gross:string;status:string}[];
+  documents?:FiscalDocument[];
+  bookSettings?:{state?:string;city?:string;code?:string};
+  fiscal?:{regime?:string;closed:boolean;pack?:string};
   lots?:{id:string;count:number;status:string}[];
-  obligations?:{id:string;obligationCode:string;dueDate:string;status:string;jurisdictionType:string}[];
+  obligations?:{id:string;obligationCode:string;externalProtocol?:string;dueDate:string;status:string;jurisdictionType:string}[];
   rules?:{id:string;code:string;name:string;activeVersion:number;activeVersionId:string;versionStatus:string;status:string}[];
   unavailable?:string[];months?:string[];
   postingSources?:{id:string;kind:string;label:string;amount:string}[];
@@ -51,8 +58,9 @@ export function runName(r:Run){
   return title(r.type)+(parts.length?' · '+parts.map(title).join(' / '):'');
 }
 type Cell=string|number;
-type Row={cells:Cell[];open?:Intent;companyId?:string};
-export type Report={id:string;label:string;sections:string[];columns:string[];rows:Row[];note?:string};
+export type Row={cells:Cell[];open?:Intent;companyId?:string;filters?:Record<string,string>;
+  links?:Source[];receipt?:{heading:string;lines:[string,string][];id:string};};
+export type Report={id:string;label:string;sections:string[];columns:string[];rows:Row[];note?:string;group?:(rows:Row[])=>Row[]};
 const entryRow=(e:Entry):Row=>({cells:[date(e.date),e.number,e.description,title(e.source),brl(e.debit),brl(e.credit),title(e.status)],
   open:e.status==='approved'?{key:'accountingPost',target:e.id}:e.status==='posted'?{key:'accountingReverse',target:e.id}:{key:'accountingApprove',target:e.id}});
 export function totals(rows:Tax[]){
@@ -132,6 +140,7 @@ export function reports(dept:Department,data:Records,taxes:Tax[],id=data.company
     add('agreements','Convenções do período','unions','Sindicato|Acordo|Empregador|Categoria|Início|Fim|Situação',(data.agreements??[]).map(a=>({cells:[a.union,a.code,a.employer,a.category,date(a.start),date(a.finish),title(a.status)],open:a.status==='approved'?{key:'collectiveAgreementActivate',target:a.id}:a.status==='draft'?{key:'collectiveAgreementApprove',target:a.id}:undefined})));
     add('extras','Adicionais e progressões','unions','Acordo|Categoria|Rubrica|Carência|Periodicidade|Percentual',(data.agreements??[]).flatMap(a=>[...(a.progressions??[]),...(a.extras??[])].map(x=>({cells:[a.code,a.category,x.code,(x.minimumServiceMonths??0)+' meses',x.repeatEveryMonths?x.repeatEveryMonths+' meses':'Única',(x.adjustmentBps??x.rateBps)!=null?((x.adjustmentBps??x.rateBps)!/100).toLocaleString('pt-BR')+'%':'—']}))));
   }
+  if(dept==='payroll')out.push(...personnelBooks(data));
   if(dept==='accounting'){
     const a=data.accounting,entries=a?.entries??[];
     const cols='Data|Número|Histórico|Origem|Débito|Crédito|Situação';
@@ -153,6 +162,7 @@ export function reports(dept:Department,data:Records,taxes:Tax[],id=data.company
     add('assets','Bens e depreciação','assets','Código|Descrição|Aquisição|Custo|Depreciação no mês|Situação',(data.assets??[]).map(a=>({cells:[a.code,a.description,date(a.date),brl(a.cost),brl(a.depreciation),title(a.runStatus??a.status)],open:a.runId?{key:a.runStatus==='approved'?'accountingDepreciationPost':'accountingDepreciationApprove',target:a.runId}:{key:'accountingDepreciate',target:a.id}})));
   }
   if(dept==='fiscal'){
+    out.push(...fiscalBooks(data,taxes));
     add('documents','Escrituração de documentos','docs','Data|Tipo|Chave|Lote|Valor|Situação|No total validado',(data.documents??[]).map(d=>({cells:[date(d.date),d.type,d.key,d.batch.slice(0,8),brl(d.gross),title(d.status),d.eligible==null?'—':d.eligible?'Sim':'Não'],open:d.status!=='validated'?{key:'fiscalReview',target:d.id}:undefined})));
     add('lots','Lotes','docs','Identificador|Documentos|Situação',(data.lots??[]).map(l=>({cells:[l.id,l.count,title(l.status)]})));
     const history=taxes.some(t=>t.rbt12!=null);
