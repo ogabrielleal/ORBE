@@ -3,7 +3,7 @@
 .entry a{color:var(--accent);font-weight:700;text-underline-offset:4px}
 .entry a:hover{text-decoration:underline}
 .entry h1{font:800 clamp(32px,3.5vw,48px)/1.1 Manrope,sans-serif;letter-spacing:-.045em;margin:22px 0}
-.entry p,.quote p{font-size:18px;color:#496176;margin:0 0 28px}
+.entry p{font-size:18px;color:#496176;margin:0 0 28px}
 .entry .primary{display:inline-flex;justify-content:center;align-items:center;gap:24px;padding:14px 24px;border:none;background:var(--accent);border-radius:10px;color:white;cursor:pointer;text-decoration:none;font:700 16px/1.4 'DM Sans',sans-serif}
 .entry .primary:hover{background:#00565c}
 .entry>section{padding:30px;border-radius:22px;background:white;border:1px solid #d7e6ed;box-shadow:0 22px 65px -24px #15395240;min-width:0}
@@ -124,7 +124,7 @@
 .page .textLink{color:var(--green);border-bottom:1px solid;padding:8px 0;margin-top:10px;font-size:17px}
 .quote{background:radial-gradient(ellipse at 15% 110%,#145b61,transparent 55%),#092944;color:white}
 .quote :is(h2 em,.kicker){color:#79e3ce}
-.quote p{color:#d5e9eb;font-size:19px;max-width:470px}
+.quote p{margin:0 0 28px;color:#d5e9eb;font-size:19px;max-width:470px}
 .quote .fine{font-size:15px;margin-top:22px}
 .form{border-radius:22px;padding:clamp(20px,2.7vw,42px);background:white;min-width:0;color:var(--ink)}
 .form fieldset{border:0;min-width:0;display:grid;gap:16px;padding:0}

@@ -103,6 +103,7 @@ export function ProductTour(){
   }
 
   return <section ref={zone} id="demonstracao" className={s.tour} aria-label="Demonstração do ORBE">
+    <a href="#fluxo" className={s.skip}>Pular demonstração</a>
     <div className={s.pinned} ref={sticky}>
       <div className={s.tourIntro}>
         <span className={s.kicker}>Por dentro do ORBE</span>
@@ -143,6 +144,5 @@ export function ProductTour(){
         <div className={s.caption}>Exemplo fictício <span>·</span> {sample.value}<span className={s.sr}>. {sample.detail}</span></div>
       </div>
     </div>
-    <a href="#fluxo" className={s.skip}>Pular demonstração</a>
   </section>;
 }

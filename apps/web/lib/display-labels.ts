@@ -33,11 +33,21 @@ export function displayLabel(key:string){
 }
 
 const reais=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
+const localDateTime=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short'});
+const priorities:Record<string,string>={low:'Baixa',normal:'Normal',medium:'Média',high:'Alta',critical:'Crítica',observation:'Observação'};
 export function displayValue(key:string,value:unknown){
   if(value===null||value===undefined)return '—';
   if(typeof value==='object')return JSON.stringify(value);
   if(typeof value==='boolean')return value?'Sim':'Não';
-  if(keyOf(key).endsWith('_cents')&&/^-?\d+$/.test(String(value))&&Number.isSafeInteger(Number(value))){
+  const name=keyOf(key);
+  if(typeof value==='string'){
+    if((name==='priority'||name==='severity')&&Object.hasOwn(priorities,value))return priorities[value]!;
+    if(name.endsWith('_at')&&/^\d{4}-\d\d-\d\dT/.test(value)&&Number.isFinite(Date.parse(value))){
+      return localDateTime.format(new Date(value));
+    }
+    if(/_(date|on)$/.test(name)&&/^\d{4}-\d\d-\d\d$/.test(value))return value.split('-').reverse().join('/');
+  }
+  if(name.endsWith('_cents')&&/^-?\d+$/.test(String(value))&&Number.isSafeInteger(Number(value))){
     return reais.format(Number(value)/100);
   }
   return String(value);

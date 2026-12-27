@@ -1,5 +1,5 @@
 'use client';
-import { displayLabel } from '@/lib/display-labels';
+import { displayLabel, displayValue } from '@/lib/display-labels';
 import { Records } from '@/components/record-list';
 import { PageHeading, ModuleTabs, useView } from '@/components/workspace';
 import { modules, views } from '@/lib/navigation';
@@ -203,7 +203,7 @@ function Rows({rows,onEdit,name}:{rows:Row[];onEdit?:(row:Row)=>void;name:string
   return <Records name={name} rows={rows} keys={keys} heading={key=>names[key]??displayLabel(key)}
     format={(key,row)=>{
       const value=row[key];
-      return value==null?'—':typeof value==='object'?JSON.stringify(value):labels[String(value)]??String(value);
+      return typeof value==='string'&&Object.hasOwn(labels,value)?labels[value]!:displayValue(key,value);
     }}
     actions={onEdit?row=><button type="button" className="edit-record" onClick={()=>onEdit(row)}>Alterar</button>:undefined}/>;
 }

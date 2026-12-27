@@ -101,6 +101,15 @@ export function Records<T extends Record<string,unknown>>({name,rows,keys,headin
   return <RecordTable<T> name={name} rows={rows} actions={actions} empty={empty}
     columns={keys.map(key=>({
       label:heading(key),text:row=>format?.(key,row)??displayValue(key,row[key]),
-      sort:row=>typeof row[key]==='number'?row[key] as number:format?.(key,row)??displayValue(key,row[key])
+      sort:row=>{
+        const value=row[key];
+        if(typeof value==='number')return value;
+        if(typeof value==='string'){
+          if(/(?:_at|At)$/.test(key)&&Number.isFinite(Date.parse(value)))return Date.parse(value);
+          if(/^\d{4}-\d\d-\d\d$/.test(value))return value;
+          if(/(?:_cents|Cents)$/.test(key)&&/^-?\d+$/.test(value)&&Number.isSafeInteger(Number(value)))return Number(value);
+        }
+        return format?.(key,row)??displayValue(key,value);
+      }
     }))}/>;
 }

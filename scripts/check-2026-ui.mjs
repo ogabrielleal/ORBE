@@ -42,7 +42,10 @@ const amounts={
 };
 const view=page.locator('#moduleContent');
 const nav=page.getByRole('navigation',{name:/Rotinas de/});
-const section=name=>nav.getByRole('button',{name,exact:true}).click();
+async function section(name){
+  await nav.getByRole('button',{name,exact:true}).click();
+  await view.getByRole('heading',{level:2,name,exact:true}).waitFor();
+}
 const chooseReport=name=>view.getByRole('navigation',{name:'Relatórios disponíveis'}).getByRole('button',{name,exact:true}).click();
 const company=page.getByRole('combobox',{name:'Empresa',exact:true});
 const month=page.getByLabel('Competência',{exact:true});

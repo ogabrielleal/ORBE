@@ -22,7 +22,7 @@
 }
 #main-area .official-fields{align-items:start}
 #main-area .reference-field{min-width:0}
-#main-area .reference-field .engine-label{margin:0}
+#main-area .official-fields .engine-label{margin:0}
 #main-area .reference-field button{
   display:block;background:none;border:0;color:var(--control-focus);padding:7px 0;
   font:600 13px 'DM Sans',sans-serif;text-decoration:underline;text-underline-offset:3px;cursor:pointer
@@ -62,7 +62,7 @@
 #main-area .inline-form>label{flex:1 1 200px}
 #main-area .work-actions{grid-column:1/-1;margin:0;padding-top:14px;border-top:1px solid #e1e9ee}
 #main-area :is(.work-actions,.inline-form,.engine-actions,.operation-picker,.status-actions,.list-pages,.list-tools,.list-scroll td,.production-row) button,
-#main-area :is(.management-card,.production-card)>button,#main-area .engine-link{
+#main-area :is(.management-card,.production-card)>button,#main-area .ged-target button,#main-area .engine-link{
   display:inline-flex;align-items:center;justify-content:center;gap:6px;
   min-height:var(--field-height);max-width:100%;width:auto;height:auto;
   padding:10px 15px;border:1px solid var(--control-line);border-radius:var(--field-radius);
@@ -74,7 +74,8 @@
   background:var(--control-focus);color:white;border-color:var(--control-focus)
 }
 #main-area :is(.work-actions,.engine-actions,.inline-form,.status-actions,.operation-picker,.list-tools,.list-pages,.list-scroll td,.production-row) button:enabled:hover,
-#main-area .engine-link:hover{background:#e7f5f4;color:#005f5b;border-color:#6ba5a5}
+#main-area :is(.management-card,.production-card)>button:enabled:hover,
+#main-area .ged-target button:enabled:hover,#main-area .engine-link:hover{background:#e7f5f4;color:#005f5b;border-color:#6ba5a5}
 #main-area :is(.work-actions,.inline-form,.engine-actions)>button:first-of-type:not(.secondary,.cancel-draft,.saas-danger):enabled:hover{
   background:#005f5d;color:white
 }
@@ -117,8 +118,10 @@
 @media(max-width:680px){
   #main-area :is(.management-form,.production-form,.foundation-form,.official-fields){grid-template-columns:minmax(0,1fr)}
   #main-area main :is(.management-form,.production-form,.official-fields,.work-field,.engine-label,.list-tools) :is(input,select,textarea){font-size:16px}
+  #main-area :is(.inline-form,.engine-actions,.work-actions){flex-direction:row;align-items:stretch}
+  #main-area .engine-card>.engine-actions,#main-area .foundation-form>.work-actions{position:static}
   #main-area .work-actions button,#main-area .inline-form button,#main-area .engine-actions>*{flex:1 1 128px}
-  #main-area .inline-form>label{flex:auto;width:100%}
+  #main-area .inline-form>label{flex:1 1 100%;min-width:0;width:100%}
   #main-area .list-tools .list-search,#main-area .list-tools .list-facet{width:100%;flex-basis:100%;max-width:100%}
   #main-area .list-facet select{max-width:none}
   #main-area .list-pages{justify-content:space-between}

@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { changeQuery } from '@/components/workspace';
 import { Icon } from '@/components/icon';
 import { areas, modules } from '@/lib/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '../../../components/auth-provider';
 import { OfficeDefaults, type Office } from '../../../components/office-defaults';
 import { apiRequest } from '../../../lib/api';
@@ -255,10 +255,10 @@ export function Dashboard({department,render}:{department:Department;render:(sco
   const [reportId,setReportId]=useState('');
   const sections=navigation(department);
   const requested=useSearchParams().get('routine');
-  const routeSection=sections.find(item=>item.id===requested)?.id??'overview';
-  const [section,selectSection]=useState(routeSection);
+  const section=sections.find(item=>item.id===requested)?.id??'overview';
+  const expectedSection=useRef(section);
   function setSection(id:string){
-    selectSection(id);
+    expectedSection.current=id;
     changeQuery({routine:id==='overview'?null:id});
   }
   const [example,setExample]=useState<Intent>();
@@ -362,11 +362,11 @@ export function Dashboard({department,render}:{department:Department;render:(sco
   const selectedReport=tables.find(t=>t.id===reportId);
   // Voltar e Avançar não devem manter o formulário de outra rotina.
   useEffect(()=>{
-    if(routeSection!==section){
-      selectSection(routeSection);setReportId('');setScope(undefined);setExample(undefined);
-      if(routeSection!=='settings'&&view!=='overview')overview();
+    if(expectedSection.current!==section){
+      expectedSection.current=section;setReportId('');setScope(undefined);setExample(undefined);
+      if(section!=='settings'&&view!=='overview')overview();
     }
-  },[routeSection]);
+  },[section]);
   useEffect(()=>{
     if(section==='settings'&&data&&view==='overview')setView('settings');
   },[section,data,view]);

@@ -202,6 +202,33 @@ try {
   await page.getByRole('button',{name:'Salvar alterações'}).click();
   await page.getByRole('cell',{name:'Cadastro alterado'}).waitFor();
   assert.deepEqual(submitted,['POST','PATCH']);
+  current='Busca, ordenação, filtros e paginação da Carteira';
+  testAccounts.splice(0,testAccounts.length,...Array.from({length:12},(_,i)=>({
+    id:'20000000-0000-4000-8000-'+String(i+1).padStart(12,'0'),
+    legalName:'Agência '+(i+1),status:i%2?'inactive':'active'
+  })));
+  await page.reload();
+  const accounts=page.getByRole('table',{name:'Contas de clientes'});
+  const pagination=page.getByRole('navigation',{name:'Páginas de Contas de clientes'});
+  await pagination.waitFor();
+  assert.equal(await accounts.locator('tbody tr').count(),10);
+  await pagination.getByRole('button',{name:'Próxima'}).click();
+  assert.equal(await accounts.locator('tbody tr').count(),2);
+  const sortName=accounts.getByRole('button',{name:'Razão social'});
+  await sortName.click();
+  await sortName.click();
+  assert.equal(await accounts.locator('tbody tr').first().getByRole('cell').first().innerText(),'Agência 12');
+  const search=page.getByRole('searchbox',{name:'Buscar em Contas de clientes'});
+  await search.fill('1 agencia');
+  const tools=page.locator('.list-tools').filter({has:search});
+  await tools.getByRole('combobox',{name:'Situação'}).selectOption({label:'Ativo'});
+  assert.equal(await accounts.locator('tbody tr').count(),2);
+  await accounts.locator('tbody tr').first().getByRole('button',{name:'Alterar'}).click();
+  assert.equal(await account.inputValue(),'Agência 11');
+  await tools.getByRole('button',{name:'Limpar filtros'}).click();
+  assert.equal(await search.inputValue(),'');
+  assert.equal(await accounts.locator('tbody tr').count(),10);
+  assert.deepEqual(submitted,['POST','PATCH']);
   await page.unroute(accountApi+'**');
   await page.goto(origin+'/inicio');
   await mainNav.waitFor();

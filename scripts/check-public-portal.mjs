@@ -23,6 +23,38 @@ try{
     sent.push(route.request().postDataJSON());
     return route.fulfill({status:201,json:{protocol:fakeId}});
   });
+  await page.goto(home);
+  await check('inicio-publico');
+  assert.equal(new URL(page.url()).pathname,'/');
+  assert.equal(await page.getByRole('link',{name:'Entrar',exact:true}).getAttribute('href'),'/inicio');
+  await page.getByRole('link',{name:'Ver demonstração'}).click();
+  const tour=page.locator('#demonstracao');
+  const pin=tour.locator(':scope > div');
+  const clips=tour.locator('video');
+  assert.equal(await clips.count(),3);
+  const seek=async fraction=>pin.evaluate((node,fraction)=>{
+    const area=node.parentElement;
+    const distance=area.offsetHeight-node.offsetHeight;
+    const start=area.getBoundingClientRect().top+window.scrollY-parseFloat(getComputedStyle(node).top);
+    window.scrollTo({top:start+distance*fraction,behavior:'instant'});
+  },fraction);
+  for(const [index,name] of ['Fiscal','Pessoal','Contábil'].entries()){
+    await seek((index+.5)/3);
+    await page.getByRole('button',{name,exact:true,pressed:true}).waitFor();
+    await page.waitForFunction(i=>{
+      const video=document.querySelectorAll('#demonstracao video')[i];
+      return !video.hidden&&video.readyState>=2&&video.paused&&video.currentTime>1&&video.currentTime<4;
+    },index);
+  }
+  await button('Reproduzir vídeo').click();
+  await button('Pausar vídeo').click();
+  await button('Reproduzir vídeo').waitFor();
+  assert.ok(await clips.nth(2).evaluate(v=>v.paused));
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await button('Pessoal').click();
+  assert.equal(await pin.evaluate(el=>getComputedStyle(el).position),'static');
+  assert.equal(await clips.nth(1).evaluate(v=>!v.hidden&&v.paused),true);
+  await page.emulateMedia({reducedMotion:'no-preference'});
   await page.goto(home+'/servicos');
   await check('services');
   assert.equal(new URL(page.url()).pathname,'/servicos');
@@ -34,6 +66,11 @@ try{
   }
   await page.setViewportSize({width:375,height:812});
   await check('services-mobile');
+  await button('Abrir menu').click();
+  await page.getByRole('navigation',{name:'Serviços'}).waitFor();
+  await page.keyboard.press('Escape');
+  await button('Abrir menu').waitFor();
+  assert.equal(await button('Abrir menu').evaluate(el=>el===document.activeElement),true);
   await page.getByRole('link',{name:'Solicitar proposta'}).click();
   await page.getByLabel('Nome do escritório').fill('Escritório de teste');
   await page.getByLabel('E-mail para contato').fill('orbe@example.org');
@@ -143,9 +180,36 @@ try{
   await filters.getByRole('button',{name:'Todos'}).click();
   await filters.getByRole('button',{name:'Todos',pressed:true}).waitFor();
   assert.equal(await options.count(),78);
+  const processSearch=page.getByRole('searchbox',{name:'Buscar processo'});
+  await processSearch.fill('rescisao ferias');
+  await page.locator('.process-options').getByRole('button',{name:/13º/}).click();
+  await page.waitForURL('**view=payrollSpecial**');
+  assert.equal(await processSearch.inputValue(),'');
+  assert.equal(await page.getByRole('combobox',{name:'Processo',exact:true}).inputValue(),'payrollSpecial');
+  const companyApi=api+'/tenants/current/establishments';
+  const documentsApi=api+'/tenants/current/documents';
+  await page.route(companyApi,route=>route.fulfill({json:[
+    {id:'test-a',legalName:'Empresa A',cnpj:'Teste A'},{id:'test-b',legalName:'Empresa B',cnpj:'Teste B'}
+  ]}));
+  await page.route(documentsApi,route=>route.fulfill({json:[
+    {id:fakeId,fileName:'Teste.xml',uploadedAt:new Date().toISOString(),status:'active'},
+    {id:'old',fileName:'Antigo.xml',uploadedAt:new Date().toISOString(),status:'archived'}
+  ]}));
   await page.goto(home+'/departments/official?view=esocial');
   await page.getByRole('heading',{name:/eSocial · Preparar/}).waitFor();
   await check('esocial');
+  const file=page.getByRole('combobox',{name:'Documento de origem'});
+  await company.selectOption('test-a');
+  assert.equal(await file.locator('option').count(),2);
+  await file.selectOption(fakeId);
+  await company.selectOption('test-b');
+  assert.equal(await file.inputValue(),'');
+  await button('Informar ID').last().click();
+  await page.getByRole('textbox',{name:'Documento de origem'}).fill('rascunho');
+  await button('Escolher na lista').click();
+  assert.equal(await file.inputValue(),'');
+  await page.unroute(companyApi);
+  await page.unroute(documentsApi);
   assert.doesNotMatch(await page.locator('main').innerText(),/ICMS/);
   await page.goto(home+'/departments/official?view=ecd');
   await button('Validar ECD').waitFor();
