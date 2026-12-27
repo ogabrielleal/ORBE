@@ -14,7 +14,9 @@ import { useAuth } from '../../../components/auth-provider';
 import { apiRequest } from '../../../lib/api';
 
 type Membership = { tenantId: string; legalName: string };
-import { actions, fiscalMetadata, payrollFields, departmentRequest, movement, specialEmployee, statementLine, type FormData, type ActionKey, type JsonValue } from '../../../lib/department-actions';
+import { GedPicker } from './ged-picker';
+import { suggestOperation } from '@/lib/item-analysis';
+import { actions, newFiscalDocument, newTaxItem, payrollFields, departmentRequest, movement, specialEmployee, statementLine, type FormData, type ActionKey, type JsonValue } from '../../../lib/department-actions';
 
 const fieldLabels: Record<string,string> = {
   jurisdiction:'Jurisdição',type:'Tipo',lineId:'Identificação da operação de origem',ruleCode:'Código da regra (vazio para automático)',rbt12Cents:'Receita bruta dos 12 meses (R$)',metadata:'Enquadramento automático',operation:'Natureza da operação',origin:'Origem',destination:'Destino',customerType:'Tipo de destinatário',serviceCode:'Código de serviço',
@@ -34,6 +36,9 @@ const fieldLabels: Record<string,string> = {
   workedDays:'Dias trabalhados', thirteenthAvos:'Avos do 13º na rescisão', vacationDays:'Dias de férias na rescisão',
   noticeDays:'Dias de aviso', averageVariableCents:'Média variável (R$)', terminationCode:'Código da rescisão',
   establishmentId:'Estabelecimento / CNPJ', competence:'Competência', sourceCode:'Origem do lote', documents:'Documentos',
+  documentNumber:'Número da nota',series:'Série',issuerCnpj:'CNPJ do emitente',recipientCnpj:'CNPJ do destinatário',
+  direction:'Sentido',sku:'Código do produto',accumulator:'Acumulador',purpose:'Finalidade',openingStockMilli:'Estoque inicial (milésimos)',
+  taxableBaseCents:'Base de cálculo',icmsCents:'ICMS',ipiCents:'IPI',pisCents:'PIS',cofinsCents:'COFINS',issCents:'ISS',issWithheldCents:'ISS retido',
   sourceDocumentId:'ID do documento', documentType:'Tipo documental', documentKey:'Chave do documento', issuedAt:'Data de emissão',
   grossAmountCents:'Valor bruto (R$)', taxAmountCents:'Tributos (R$)', contentHash:'Hash SHA-256', normalizedPayload:'Dados fiscais normalizados',
   decision:'Decisão', message:'Justificativa / observação', obligationCode:'Código da obrigação', jurisdictionType:'Jurisdição', dueDate:'Vencimento',
@@ -83,7 +88,8 @@ function arrayTemplate(path:string, actionKey:ActionKey):JsonValue {
   if(path==='employees'&&(actionKey==='payrollCalculate'||actionKey==='payrollSpecial'))return actionKey==='payrollSpecial'?specialEmployee:{employeeId:'UUID-COLABORADOR',dependentCount:0,advancePaidCents:'0',correctedSalaryCents:'0',events:[]};
   if(path.endsWith('.events')||path==='events')return {rubricCode:'HORA_EXTRA',quantityMilli:1000};
   if(path==='documents'&&actionKey==='corporateValidate')return {requirementCode:'DOCUMENTO-OBRIGATORIO',documentId:'UUID-DOCUMENTO-GED'};
-  if(path==='documents')return {sourceDocumentId:'UUID-DOCUMENTO-GED',documentType:'NFE',documentKey:'CHAVE-UNICA-DO-DOCUMENTO',issuedAt:'2026-12-01',competence:'2026-12',grossAmountCents:'0',taxAmountCents:'0',contentHash:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',normalizedPayload:{metadata:fiscalMetadata,quantityMilli:'0',unit:''}};
+  if(path==='documents')return newFiscalDocument();
+  if(actionKey==='fiscalBatch'&&path.endsWith('.items'))return newTaxItem();
   if(path==='rules.progressions')return {code:'BIENIO',minimumServiceMonths:24,adjustmentBps:200};
   if(path==='rules.additionalRubrics')return {code:'ADICIONAL_CCT',description:'Adicional previsto no instrumento',rateBps:1000,minimumServiceMonths:0,repeatEveryMonths:0,maximumOccurrences:0,reflections:{VACATION:false,THIRTEENTH:false,TERMINATION:false},nature:'EARNING',incidences:{socialSecurity:true,incomeTax:true,fgts:true}};
   if(path.endsWith('.lines')||path==='lines')return {accountCode:'1.1.01',description:'Lançamento',debitCents:'0',creditCents:'0'};
@@ -91,15 +97,17 @@ function arrayTemplate(path:string, actionKey:ActionKey):JsonValue {
 }
 
 function MoneyField({label,value,onChange}:{label:string;value:unknown;onChange:(value:JsonValue)=>void}){
-  const [display,setDisplay]=useState(formatMoney(value));
+  const [optional]=useState(value==='');
+  const [display,setDisplay]=useState(value===''?'':formatMoney(value));
   const [invalid,setInvalid]=useState(false);
-  useEffect(()=>{setDisplay(formatMoney(value));setInvalid(false);},[value]);
+  useEffect(()=>{setDisplay(value===''?'':formatMoney(value));setInvalid(false);},[value]);
   return <label className="engine-label">{label}
     <div className="engine-input-prefix"><span>R$</span>
       <input inputMode="decimal" value={display} aria-invalid={invalid} onChange={e=>{
         setDisplay(e.target.value);
         try{parseMoney(e.target.value);setInvalid(false);}catch{setInvalid(true);}
       }} onBlur={()=>{
+        if(optional&&!display.trim()){onChange('');setDisplay('');setInvalid(false);return;}
         try{const cents=parseMoney(display);onChange(cents);setDisplay(formatMoney(cents));}
         catch{setInvalid(true);}
       }}/>
@@ -119,7 +127,20 @@ function FormEditor({label,value,onChange,path,actionKey}:{label:string;value:Js
     if(ctx.scope.intent.statement&&field==='statementType')return null;
   }
   if(month&&(path==='establishmentId'||path==='competence'||path.endsWith('.competence')))return null;
-  if(Array.isArray(value))return <fieldset className="engine-nested"><legend>{label}</legend>{value.map((item,index)=><div className="engine-array-item" key={`${path}-${index}`}><FormEditor label={`${label} ${index+1}`} value={item} path={`${path}.${index}`} actionKey={actionKey} onChange={next=>onChange(value.map((old,i)=>i===index?next:old))}/><button type="button" className="secondary" onClick={()=>onChange(value.filter((_,i)=>i!==index))}>Remover item</button></div>)}<button type="button" className="secondary" onClick={()=>onChange([...value,month&&path==='documents'&&actionKey==='fiscalBatch'?{...(arrayTemplate(path,actionKey) as FormData),competence:month,issuedAt:month+'-01'}:arrayTemplate(path,actionKey)])}>Adicionar item</button></fieldset>;
+  if(actionKey==='fiscalBatch'&&/\.items\.\d+$/.test(path)&&value&&typeof value==='object'&&!Array.isArray(value)){
+    const extra=['openingStockMilli','taxableBaseCents','icmsCents','ipiCents','pisCents','cofinsCents','issCents','issWithheldCents'];
+    const labels:Record<string,string>={unit:'Unidade',grossCents:'Valor do item',quantityMilli:'Quantidade em milésimos (1 un. = 1000)',municipalityCode:'Município do ISS (IBGE)'};
+    const fields=(secondary:boolean)=>Object.entries(value).filter(([k])=>extra.includes(k)===secondary).map(([k,v])=>
+      <FormEditor key={k} label={labels[k]??humanize(k)} value={v} path={path+'.'+k} actionKey={actionKey} onChange={next=>onChange({...value,[k]:next})}/>);
+    const hint=suggestOperation(String(value.description)+' '+String((value.metadata as FormData)?.operation??''));
+    return <fieldset className="engine-nested"><legend>{label}</legend>{fields(false)}
+      <p className="review-hint">Sugestão da IA local · {hint.label} {hint.terms.length?' · '+hint.terms.join(', '):''}</p>
+      <details className="tax-extra"><summary>Tributos e estoque do item</summary>
+        <p>Deixe em branco o que não consta no documento. Informe zero apenas se confirmado.</p>
+        <div className="engine-department-grid">{fields(true)}</div></details>
+    </fieldset>;
+  }
+  if(Array.isArray(value))return <fieldset className="engine-nested"><legend>{label}</legend>{value.map((item,index)=><div className="engine-array-item" key={`${path}-${index}`}><FormEditor label={`${label} ${index+1}`} value={item} path={`${path}.${index}`} actionKey={actionKey} onChange={next=>onChange(value.map((old,i)=>i===index?next:old))}/><button type="button" className="secondary" onClick={()=>{if(window.confirm('Remover o item '+(index+1)+' deste rascunho?'))onChange(value.filter((_,i)=>i!==index));}}>Remover item</button></div>)}<button type="button" className="secondary" onClick={()=>onChange([...value,month&&path==='documents'&&actionKey==='fiscalBatch'?{...(arrayTemplate(path,actionKey) as FormData),competence:month,issuedAt:month+'-01'}:arrayTemplate(path,actionKey)])}>Adicionar item</button></fieldset>;
   if(value!==null&&typeof value==='object')return <fieldset className="engine-nested"><legend>{label}</legend>{Object.entries(value).map(([key,child])=><FormEditor key={`${path}.${key}`} label={actionKey==='fiscalFromBatch'&&key==='documentBatchId'?'Lote fiscal validado (UUID)':humanize(key)} value={child} path={path?`${path}.${key}`:key} actionKey={actionKey} onChange={next=>onChange({...value,[key]:next})}/>)}</fieldset>;
   if(path==='useBatchItems'&&actionKey==='fiscalFromBatch')return null;
   if(label===fieldLabels.payrollDetail)return <span>{{complete:'Totais, INSS, IRRF e FGTS',none:'Sem referência de folha',totals_only_or_partial:'Parcial. A referência não contém INSS, IRRF e FGTS de todas as folhas.'}[String(value)]}</span>;
@@ -131,6 +152,11 @@ function FormEditor({label,value,onChange,path,actionKey}:{label:string;value:Js
   const type=/(Date|At|From|To|On|^date)$/.test(leaf)?'date':(leaf==='competence'||leaf==='periodStart')?'month':'text';
   const captions:Record<string,string>={FEDERAL:'Federal',STATE:'Estadual',MUNICIPAL:'Municipal',ADVANCE:'Adiantamento',FINAL:'Quitação',MONTHLY:'Mensal',COMPLEMENTARY:'Complementar',
     VACATION:'Férias',THIRTEENTH:'13º salário',TERMINATION:'Rescisão',PRO_LABORE:'Pró-labore'};
+  if(actionKey==='fiscalBatch'&&leaf==='direction')return <label className="engine-label">{label}
+    <select value={stringValue} onChange={e=>onChange(e.target.value)}>
+      <option value="">Conferir pelas partes</option><option value="ENTRADA">Entrada ou serviço tomado</option>
+      <option value="SAIDA">Saída ou serviço prestado</option>
+    </select></label>;
   const options:Record<string,string[]>={
     ...(path==='jurisdiction.type'?{type:['FEDERAL','STATE','MUNICIPAL']}:{}),
     installment:['FINAL','ADVANCE'],
@@ -305,7 +331,7 @@ function Operations({scope,view=null,all=false}:{scope?:Scope;view?:string|null;
   const [attachment,setAttachment]=useState<File>();
   const [formRevision,setFormRevision]=useState(0);
   if(!scope&&routeKey!==actionKey)resetForm(routeKey);
-  const refresh=useCallback(async()=>{if(scope||!auth.authenticated)return;const token=await auth.getAccessToken();const me=await apiRequest<{memberships:Membership[]}>('/me',token);setMembers(me.memberships);if(me.memberships[0])setTenant(me.memberships[0].tenantId);},[auth]);
+  const refresh=useCallback(async()=>{if(scope||!auth.authenticated)return;const token=await auth.getAccessToken();const me=await apiRequest<{memberships:Membership[]}>('/me',token);setMembers(me.memberships);const saved=localStorage.getItem('orbe.activeTenant');setTenant(me.memberships.find(m=>m.tenantId===saved)?.tenantId??me.memberships[0]?.tenantId??'');},[auth]);
   useEffect(()=>{void refresh().catch(e=>setError(e instanceof Error?e.message:'Falha ao carregar escritórios.'));},[refresh]);
   function resetForm(next: ActionKey, selected:Office|null=office??null) {
     setActionKey(next);
@@ -352,6 +378,14 @@ function Operations({scope,view=null,all=false}:{scope?:Scope;view?:string|null;
   const editor=<ScopeContext.Provider value={scope?{scope,employer:String(current.employerId??'')}:null}><section className="engine-card"><h2>{title}</h2>
       {scope?.demo?<p>Modelo para consulta. A demonstração permite explorar os campos sem enviar dados.</p>:scope&&<p>{scope.line&&actionKey==='fiscalFromBatch'?'Lote e tributo preenchidos pela prévia. Confira os dados antes de registrar a apuração.':'Empresa e competência definidas no painel. Confira os valores de exemplo antes de confirmar.'}</p>}
       {scope&&action.method==='GET'&&!['fiscalDocuments','fiscalBatches','fiscalObligations'].includes(actionKey)&&<p>Esta consulta pode incluir outras competências ou empresas do escritório.</p>}{!scope&&<label className="engine-label">Processo<select id="current-process" value={actionKey} disabled={busy} onChange={e=>chooseProcess(e.target.value as ActionKey,group)}>{filtered.map(key=><option key={key} value={key}>{processLabel(actions[key].label)}</option>)}</select></label>}
+      {scope&&!scope.demo&&actionKey==='fiscalBatch'&&<GedPicker key={scope.office.id+scope.month+formRevision}
+        tenant={tenant} cnpj={scope.office.cnpj} period={scope.month} busy={busy} add={doc=>{
+          const rows=current.documents as FormData[];
+          if(rows.some(r=>r.sourceDocumentId===doc.sourceDocumentId))throw new Error('Este arquivo já está no lote.');
+          const first=rows[0];
+          const empty=rows.length===1&&first&&JSON.stringify(first)===JSON.stringify({...newFiscalDocument(),competence:scope.month,issuedAt:scope.month+'-01'});
+          editForm({...current,documents:empty?[doc]:[...rows,doc]});
+        }}/>}
       <fieldset key={formRevision} disabled={busy} className="engine-fields">
       {action.target&&records!==undefined?<ChooseRecord label={actionKey==='payrollEmployee'?'Empregador':'Registro'} value={targetId} options={records} change={setTargetId}/>:action.target&&<label className="engine-label">Identificador do registro<input value={targetId} onChange={e=>setTargetId(e.target.value)} placeholder="Informe o UUID do registro"/></label>}
       {actionKey==='corporateReview'&&<label className="engine-label">ID do documento<input value={documentId} onChange={e=>setDocumentId(e.target.value)} placeholder="UUID do documento vinculado ao processo"/></label>}
@@ -382,7 +416,7 @@ function Operations({scope,view=null,all=false}:{scope?:Scope;view?:string|null;
     </section></ScopeContext.Provider>;
   if(scope)return editor;
   return <main className="engine-shell"><PageHeading id={group==='Societário'?'corporate':'processes'}/>
-    <section className="engine-toolbar"><label>Escritório<select value={tenant} disabled={busy} onChange={e=>{setTenant(e.target.value);setOffice(undefined);resetForm(actionKey,null);}}>{members.map(m=><option key={m.tenantId} value={m.tenantId}>{m.legalName}</option>)}</select></label><span>Escritórios disponíveis · {members.length}</span></section>
+    <section className="engine-toolbar"><label>Escritório<select value={tenant} disabled={busy} onChange={e=>{localStorage.setItem('orbe.activeTenant',e.target.value);setTenant(e.target.value);setOffice(undefined);resetForm(actionKey,null);}}>{members.map(m=><option key={m.tenantId} value={m.tenantId}>{m.legalName}</option>)}</select></label><span>Escritórios disponíveis · {members.length}</span></section>
     <Submenu name="Filtrar processos" labels={processGroups} active={group} disabled={busy}
       select={id=>chooseProcess(id&&id!==groupOf(actionKey)?processKeys.find(k=>groupOf(k)===id)!:actionKey,id)}/>
     <div className="process-lookup">

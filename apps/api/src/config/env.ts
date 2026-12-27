@@ -1,3 +1,4 @@
+import { savedEnvironment } from './integration-settings.js';
 import dotenv from 'dotenv';
 import { Buffer } from 'node:buffer';
 import { resolve } from 'node:path';
@@ -21,6 +22,19 @@ const envSchema = z.object({
   ORBE_ALLOWED_TENANT_ID: z.union([z.string().uuid(), z.literal('')]).default(''),
   ORBE_PII_ENCRYPTION_KEY: z.string().optional(),
   ORBE_BILLING_ENCRYPTION_KEY: z.string().optional(),
+  ORBE_INTER_MODE: z.enum(['off','sandbox','production']).default('off'),
+  ORBE_INTER_CLIENT_ID: z.string().optional(),
+  ORBE_INTER_CLIENT_SECRET: z.string().optional(),
+  ORBE_INTER_CERT_FILE: z.string().optional(),
+  ORBE_INTER_KEY_FILE: z.string().optional(),
+  ORBE_INTER_MERCHANT_NAME: z.string().optional(),
+  ORBE_INTER_MERCHANT_CITY: z.string().optional(),
+  ORBE_INTER_AUTOMATIC: z.enum(['true','false']).default('false'),
+  ORBE_INTER_AUTO_BRANCH: z.string().optional(),
+  ORBE_INTER_AUTO_CNPJ: z.string().optional(),
+  ORBE_INTER_ACCOUNT: z.string().optional(),
+  ORBE_INTER_SANDBOX_KEY: z.string().optional(),
+  ORBE_INTER_PIX_KEY: z.string().optional(),
   ORBE_BILLING_PROVIDER: z.enum(['manual','mercado_pago']).default('manual'),
   ORBE_BILLING_RETURN_URL: z.string().url().default('http://localhost:3000/billing'),
   ORBE_BILLING_WEBHOOK_URL: z.union([z.string().url(), z.literal('')]).default(''),
@@ -67,7 +81,11 @@ const envSchema = z.object({
   ORBE_GOVERNMENT_ALLOWED_HOSTS: z.string().default('')
 });
 
-export const env = envSchema.parse(process.env);
+const mode = process.env.ORBE_INTER_MODE;
+const snapshot = process.env.ORBE_INTER_SETTINGS_FILE;
+const selected = snapshot && (mode==='sandbox'||mode==='production')
+  ? savedEnvironment(mode, snapshot) : {};
+export const env = envSchema.parse({...process.env,...selected});
 
 if (env.NODE_ENV === 'production' && env.ORBE_ANTIVIRUS_MODE !== 'clamav') {
   throw new Error('ORBE_ANTIVIRUS_MODE=clamav is required in production; document uploads must be scanned.');

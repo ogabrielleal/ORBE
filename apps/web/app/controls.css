@@ -136,3 +136,18 @@
   #main-area :is(.list-tools,.list-pages,.work-actions,.process-lookup){display:none}
   #main-area .list-scroll{overflow:visible;border:0}
 }
+
+#main-area .task-lens{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+#main-area .task-lens button{display:inline-flex;align-items:center;gap:12px;min-height:44px;border:1px solid #bfced9;background:white;font:600 14px 'DM Sans',sans-serif;border-radius:9px;padding:8px 14px;color:#123551;cursor:pointer}
+#main-area .task-lens button[aria-pressed=true]{background:#006d67;color:white;border-color:#006d67}
+#main-area .task-row small[data-late=true]{color:#a52739;background:#fff4f4;padding:3px 6px}
+#main-area .task-progress{display:grid;gap:10px;background:#edf7f6;padding:15px;margin:12px 0;border-radius:10px}
+#main-area .task-progress progress{width:100%;accent-color:#00736f}
+#main-area .task-progress summary{cursor:pointer;color:#005c5b}
+#main-area .task-progress li{overflow-wrap:anywhere}
+
+#main-area :is(.review-hint,.ged-picker,.tax-extra,.fiscal-link){grid-column:1/-1;min-width:0;padding:14px;background:#edf7f6;color:#123551;border-radius:10px;margin:12px 0}
+#main-area :is(.ged-picker,.fiscal-link) a,#main-area .tax-extra summary{color:#00645e;font-size:14px;cursor:pointer;font-weight:700}
+#main-area .ged-picker select{width:100%;min-width:0}
+#main-area .ged-picker label{min-width:0}
+#main-area .tax-extra summary{min-height:28px}

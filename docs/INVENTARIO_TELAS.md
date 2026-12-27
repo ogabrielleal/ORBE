@@ -4,6 +4,10 @@ O frontend tem **14 rotas de aplicação**. A [página pública](INTERFACE_E_PAG
 
 O [mapa de menus e do portal](MENUS_E_PORTAL.md) indica como acessar cada área e quais valores conferir. O [projeto das telas departamentais](PAINEIS_DEPARTAMENTAIS.md) detalha as 39 seções de Pessoal, Contábil e Fiscal, os indicadores e os relatórios.
 
+Consulte o [guia de conferência fiscal, folha e tarefas](FISCAL_PESSOAL_AUTOMACOES.md) para importar XML, revisar os livros, imprimir recibos e verificar as automações.
+
+O [guia de assinatura via Pix e homologação](PIX_E_HOMOLOGACAO.md) descreve planos, acesso, configuração do Inter e testes.
+
 ## Mapa das telas
 
 Os caminhos entre crases são relativos ao endereço do frontend. Cada página está em `apps/web/app/<rota>/page.tsx`.

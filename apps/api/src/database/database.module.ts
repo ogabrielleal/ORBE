@@ -1,4 +1,4 @@
-import { Global, Module } from '@nestjs/common';
+import { Global, Logger, Module } from '@nestjs/common';
 import pg, { Pool } from 'pg';
 import { env } from '../config/env.js';
 import { DATABASE_POOL } from './database.constants.js';
@@ -14,14 +14,19 @@ poolTypes.setTypeParser(pg.types.builtins.DATE, 'text', value => value);
   providers: [
     {
       provide: DATABASE_POOL,
-      useFactory: () => new Pool({
-        connectionString: env.DATABASE_URL,
-        types: poolTypes,
-        max: 12,
-        idleTimeoutMillis: 30_000,
-        connectionTimeoutMillis: 5_000,
-        application_name: 'orbe-erp-api'
-      })
+      useFactory: () => {
+        const pool = new Pool({
+          connectionString: env.DATABASE_URL,
+          types: poolTypes,
+          max: 12,
+          idleTimeoutMillis: 30_000,
+          connectionTimeoutMillis: 5_000,
+          application_name: env.ORBE_PROCESS_ROLE === 'worker' ? 'orbe-erp-worker' : 'orbe-erp-api'
+        });
+        // pg removes a failed idle client. A new connection is acquired on the next cycle.
+        pool.on('error', () => Logger.warn('Conexão ociosa encerrada pelo banco.', 'DatabasePool'));
+        return pool;
+      }
     },
     TenantDatabaseService
   ],

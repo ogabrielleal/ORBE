@@ -188,7 +188,7 @@ export class ProductionService {
 
   // The GED list may include archived records. Downloads and delivery items
   // use the same active-document, subscription, role and sensitivity checks.
-  private async accessibleDocuments(ids: string[] | null, limit: number | null = null) {
+  private async accessibleDocuments(ids: string[] | null, limit: number | null = null, editing=false) {
     const result = await this.db.query<{
       id: string; fileName: string; mediaType: string; storageKey: string;
       byteSize: string; sha256: string; classification: string; status: string;
@@ -199,7 +199,7 @@ export class ProductionService {
              d.retention_until AS "retentionUntil"
       FROM docs.documents d
       WHERE d.tenant_id=$1
-        AND (($2::uuid[] IS NULL AND d.status IN ('active','archived'))
+        AND ((($2::uuid[] IS NULL OR ($4 AND d.id=ANY($2))) AND d.status IN ('active','archived'))
           OR (d.id=ANY($2::uuid[]) AND d.status='active' AND saas.has_feature('documents.storage')))
         AND EXISTS (
           SELECT 1 FROM core.membership_roles mr
@@ -207,7 +207,7 @@ export class ProductionService {
           JOIN core.role_permissions rp ON rp.role_id=r.id
           JOIN core.permissions p ON p.id=rp.permission_id
           WHERE mr.tenant_id=d.tenant_id AND mr.user_id=core.current_user_id()
-            AND p.code=CASE WHEN $2::uuid[] IS NULL THEN 'documents.read' ELSE 'documents.download' END
+            AND p.code=CASE WHEN $4 THEN 'documents.write' WHEN $2::uuid[] IS NULL THEN 'documents.read' ELSE 'documents.download' END
             AND (mr.department_code IN ('ALL','ADMIN') OR d.department_code='GENERAL' OR mr.department_code=d.department_code)
             AND (r.code<>'partner-operator' OR d.uploaded_by=core.current_user_id() OR EXISTS (
               SELECT 1 FROM ops.delivery_items di
@@ -224,8 +224,36 @@ export class ProductionService {
             AND (sr.code IN ('partner-admin','orbe-manager','orbe-coordinator')
               OR (sm.department_code='PAYROLL' AND sr.code IN ('orbe-analyst','orbe-reviewer')))
         ))
-      ORDER BY d.uploaded_at DESC LIMIT $3`, [this.tenant(), ids, limit]);
+      ORDER BY d.uploaded_at DESC LIMIT $3`, [this.tenant(), ids, limit, editing]);
     return result.rows;
+  }
+  async changeDocument(id:string,body:Record<string,unknown>){
+    const params=[this.tenant(),id];
+    const locked=await this.db.query(`SELECT id FROM docs.documents WHERE tenant_id=$1 AND id=$2
+      AND status IN ('active','archived') AND (uploaded_by=core.current_user_id() OR EXISTS(
+        SELECT 1 FROM core.membership_roles mr JOIN core.roles r ON r.id=mr.role_id
+        WHERE mr.tenant_id=$1 AND mr.user_id=core.current_user_id() AND r.code IN ('partner-admin','orbe-manager','orbe-coordinator')
+      )) FOR UPDATE`,params);
+    if(!locked.rowCount)throw new NotFoundException('Documento indisponível para edição.');
+    const [doc]=await this.accessibleDocuments([id],1,true);
+    if(!doc)throw new NotFoundException('Documento indisponível para edição.');
+    const name=typeof body?.fileName==='string'?body.fileName.trim():doc.fileName;
+    const status=body?.status??doc.status;
+    if(!name||name.length>180||/[\\/\x00-\x1f]/.test(name)||name.split('.').pop()?.toLowerCase()!==doc.fileName.split('.').pop()?.toLowerCase())
+      throw new BadRequestException('Informe um nome válido e mantenha a extensão do arquivo.');
+    if(status!=='active'&&status!=='archived')throw new BadRequestException('Situação inválida.');
+    if(status==='archived'&&doc.status==='active'){
+      const links=await this.db.query(`SELECT 1 FROM docs.work_item_documents WHERE tenant_id=$1 AND document_id=$2
+        UNION ALL SELECT 1 FROM tax.fiscal_documents WHERE tenant_id=$1 AND source_document_id=$2
+        UNION ALL SELECT 1 FROM ops.delivery_items WHERE tenant_id=$1 AND document_id=$2
+        UNION ALL SELECT 1 FROM government.submission_packages WHERE tenant_id=$1 AND source_document_id=$2
+        UNION ALL SELECT 1 FROM payroll.employment_events WHERE tenant_id=$1 AND source_document_id=$2
+        UNION ALL SELECT 1 FROM corporate.case_documents WHERE tenant_id=$1 AND document_id=$2`,params);
+      if(links.rowCount)throw new ConflictException('Documento vinculado. Preserve o arquivo ativo.');
+    }
+    await this.db.query('UPDATE docs.documents SET file_name=$3,status=$4 WHERE tenant_id=$1 AND id=$2',[...params,name,status]);
+    await this.audit('documents.updated','document',id,{previous:doc.status,status,renamed:name!==doc.fileName});
+    return {id,status,fileName:name};
   }
   async listDocuments(limit=50) {
     const rows = await this.accessibleDocuments(null, Math.min(Math.max(limit || 50,1),100));
@@ -256,12 +284,16 @@ export class ProductionService {
     return r.rows[0]??{workItemId,documentId,relationType};
   }
 
-  async listTasks(filters:{status?:string;establishmentId?:string;competence?:string;limit?:number}) {
+  async listTasks(filters:{status?:string;establishmentId?:string;competence?:string;limit?:number;offset?:number}) {
+    const {limit=50,offset=0}=filters;
+    if(!Number.isSafeInteger(limit)||!Number.isSafeInteger(offset)||offset<0){
+      throw new BadRequestException('Paginação de tarefas inválida.');
+    }
     const r=await this.db.query(`SELECT w.id,w.work_code AS "workCode",w.title,w.competence,w.status,w.priority,w.due_at AS "dueAt",w.created_at AS "createdAt",e.cnpj,e.legal_name AS "establishmentName",p.department_code AS "departmentCode",p.name AS "processName"
       FROM ops.work_items w JOIN core.establishments e ON e.tenant_id=w.tenant_id AND e.id=w.establishment_id
       JOIN ops.process_versions v ON v.id=w.process_version_id JOIN ops.process_definitions p ON p.id=v.process_definition_id
       WHERE w.tenant_id=$1 AND (w.visibility='partner' OR EXISTS(SELECT 1 FROM core.membership_roles mr JOIN core.roles r ON r.id=mr.role_id WHERE mr.tenant_id=$1 AND mr.user_id=core.current_user_id() AND r.code IN ('orbe-manager','orbe-coordinator','orbe-analyst','orbe-reviewer'))) AND EXISTS(SELECT 1 FROM core.membership_roles mr WHERE mr.tenant_id=$1 AND mr.user_id=core.current_user_id() AND (mr.department_code IN ('ALL','ADMIN') OR mr.department_code=p.department_code)) AND ($2::text IS NULL OR w.status=$2) AND ($3::uuid IS NULL OR w.establishment_id=$3) AND ($4::text IS NULL OR w.competence=$4)
-      ORDER BY w.due_at NULLS LAST,w.created_at DESC LIMIT $5`,[this.tenant(),filters.status??null,filters.establishmentId??null,filters.competence??null,Math.min(Math.max(filters.limit??50,1),100)]);
+      ORDER BY w.due_at NULLS LAST,w.created_at DESC,w.id LIMIT $5 OFFSET $6`,[this.tenant(),filters.status??null,filters.establishmentId??null,filters.competence??null,Math.min(Math.max(limit,1),100),offset]);
     return r.rows;
   }
   async getTask(id:string) {

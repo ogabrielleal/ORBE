@@ -19,7 +19,8 @@ export function ProductionWorkspace({children, switchDisabled=false, confirmSwit
         const me = await apiRequest<{memberships:Membership[]}>('/me', await auth.getAccessToken());
         if (active) {
           setMembers(me.memberships);
-          setTenant(me.memberships[0]?.tenantId ?? '');
+          const saved = localStorage.getItem('orbe.activeTenant');
+          setTenant(me.memberships.find(m => m.tenantId === saved)?.tenantId ?? me.memberships[0]?.tenantId ?? '');
         }
       } catch (reason) {
         if (active) setError(reason instanceof Error ? reason.message : 'Falha ao consultar escritórios.');
@@ -36,7 +37,11 @@ export function ProductionWorkspace({children, switchDisabled=false, confirmSwit
   return <>
     <section className="production-toolbar">
       <label>Escritório
-        <select value={tenant} disabled={switchDisabled} onChange={event => {if(!switchDisabled&&(!confirmSwitch||confirmSwitch()))setTenant(event.target.value);}}>
+        <select value={tenant} disabled={switchDisabled} onChange={event => {
+          if (switchDisabled || (confirmSwitch && !confirmSwitch())) return;
+          localStorage.setItem('orbe.activeTenant', event.target.value);
+          setTenant(event.target.value);
+        }}>
           {members.map(member => <option key={member.tenantId} value={member.tenantId}>{member.legalName}</option>)}
         </select>
       </label>

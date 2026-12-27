@@ -4,6 +4,7 @@ import { Records } from '@/components/record-list';
 import { PageHeading, ModuleTabs, useView } from '@/components/workspace';
 import { modules, views } from '@/lib/navigation';
 
+import { IntegrationSettings } from '../../../components/integration-settings';
 import {ServiceInbox} from '../../../components/service-inbox';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useAuth } from '../../providers';
@@ -138,6 +139,27 @@ export default function FoundationAdminPage(){
    }
    setError('');setMessage('');setForm(next);
  }
+ function lifecycle(resource:string,row:Row){
+   const platform=resource==='tenants';
+   const inactive=row.status===(platform?'suspended':'inactive');
+   const label=inactive?'Reativar':platform?'Suspender':'Desativar';
+   async function change(remove=false){
+     const verb=remove?'Excluir definitivamente':label;
+     if(busy||!window.confirm(verb+' '+String(row.legalName)+'?'+(remove?' Apenas cadastros sem vínculos podem ser excluídos.':'')))return;
+     setBusy(true);setError('');setMessage('');
+     try{
+       const path=platform?'/admin/platform/tenants/'+row.id+'/status':'/tenants/current/'+resource+'/'+row.id;
+       await call(path,remove?'DELETE':'PATCH',remove?undefined:{status:inactive?'active':platform?'suspended':'inactive'},platform);
+       if(platform)setPlatformTenants(partnerRows(await call<Row[]>('/admin/platform/tenants','GET',undefined,true)));
+       else await refresh();
+       start(operations[tab][0].value);
+       setMessage(remove?'Cadastro excluído.':'Situação atualizada.');
+     }catch(e){setError(e instanceof Error?e.message:'Falha ao atualizar cadastro.');}finally{setBusy(false);}
+   }
+   if(!inactive&&row.status!=='active')return null;
+   return <><button type="button" className="edit-record" disabled={busy} onClick={()=>void change()}>{label}</button>
+     {!platform&&inactive&&<button className="edit-record" type="button" disabled={busy} onClick={()=>void change(true)}>Excluir</button>}</>;
+ }
  function edit(operation:string,row:Row){
    if(busy)return;
    start(operation,row);
@@ -159,6 +181,7 @@ export default function FoundationAdminPage(){
  <div className="foundation-toolbar"><label>Escritório<select value={tenantId} disabled={busy} onChange={e=>{setTenantId(e.target.value);setRows([]);setEstablishments([]);start(op);}}><option value="">Selecione</option>{memberships.map(m=><option key={m.tenantId} value={m.tenantId}>{m.legalName} · {m.slug}</option>)}</select></label><span>Escritórios disponíveis · {memberships.length}</span></div>
  <ModuleTabs id="admin" active={tab} select={setTab} disabled={busy}/>
  {error&&<div role="alert" className="foundation-alert error">{error}</div>}{message&&<div role="status" className="foundation-alert success">{message}</div>}
+ {isAdmin&&tab==='Configurações'&&<IntegrationSettings/>}
  {isAdmin&&tab==='CRM'&&<ServiceInbox/>}
  <section className="foundation-panel"><h2>{views.admin[tab]}</h2>
  <div className="operation-picker" role="group" aria-label="Ações disponíveis">{operations[tab].map(x=>
@@ -193,17 +216,17 @@ export default function FoundationAdminPage(){
    </div>
  </form>
  <h3>{tab==='Carteira'?'Contas de clientes':'Registros'}</h3>
- <Rows key={tab+tenantId} name={tab==='Carteira'?'Contas de clientes':views.admin[tab]} rows={tab==='Parceiros'?platformTenants:rows} onEdit={tab==='Carteira'||tab==='Parceiros'?row=>edit(tab==='Carteira'?'updateAccount':'update',row):undefined}/>
- {tab==='Carteira'&&<><h3>Estabelecimentos</h3><Rows name="Estabelecimentos" key={tenantId} rows={establishments} onEdit={row=>edit('updateEstablishment',row)}/></>}
+ <Rows key={tab+tenantId} name={tab==='Carteira'?'Contas de clientes':views.admin[tab]} rows={tab==='Parceiros'?platformTenants:rows} extra={row=>lifecycle(tab==='Parceiros'?'tenants':'client-accounts',row)} onEdit={tab==='Carteira'||tab==='Parceiros'?row=>edit(tab==='Carteira'?'updateAccount':'update',row):undefined}/>
+ {tab==='Carteira'&&<><h3>Estabelecimentos</h3><Rows name="Estabelecimentos" key={tenantId} rows={establishments} extra={row=>lifecycle('establishments',row)} onEdit={row=>edit('updateEstablishment',row)}/></>}
  </section>
  </main>;
 }
-function Rows({rows,onEdit,name}:{rows:Row[];onEdit?:(row:Row)=>void;name:string}){
+function Rows({rows,onEdit,name,extra}:{rows:Row[];extra?:(row:Row)=>ReactNode;onEdit?:(row:Row)=>void;name:string}){
   const keys=Object.keys(rows[0]??{}).filter(k=>!onEdit||!['id','clientAccountId'].includes(k)).slice(0,8);
   return <Records name={name} rows={rows} keys={keys} heading={key=>names[key]??displayLabel(key)}
     format={(key,row)=>{
       const value=row[key];
       return typeof value==='string'&&Object.hasOwn(labels,value)?labels[value]!:displayValue(key,value);
     }}
-    actions={onEdit?row=><button type="button" className="edit-record" onClick={()=>onEdit(row)}>Alterar</button>:undefined}/>;
+    actions={onEdit?row=><><button type="button" className="edit-record" onClick={()=>onEdit(row)}>Alterar</button>{extra?.(row)}</>:undefined}/>;
 }

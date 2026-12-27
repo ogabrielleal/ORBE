@@ -1,3 +1,4 @@
+import { documentItems } from './fiscal/document-review.js';
 import { assertValidCompetence, isRealIsoDate, toBigIntCents, asCents } from './money.js';
 
 export type FiscalDocumentInput = {
@@ -40,6 +41,18 @@ export function validateFiscalDocumentBatch(competence: string, documents: Fisca
     keys.add(doc.documentKey); hashes.add(doc.contentHash.toLowerCase());
     if (doc.normalizedPayload !== undefined && (!doc.normalizedPayload || typeof doc.normalizedPayload !== 'object' || Array.isArray(doc.normalizedPayload))) {
       throw new Error(`Document ${index + 1} normalizedPayload must be an object.`);
+    }
+    if(doc.normalizedPayload?.items!==undefined){
+      const raw=doc.normalizedPayload.items;
+      if(!Array.isArray(raw)||raw.length>10000||!raw.length)throw new Error('Informe de 1 a 10000 itens por documento.');
+      const rows=documentItems(doc.normalizedPayload,asCents(gross));
+      if(!rows.balanced)throw new Error('A soma dos itens diverge do valor bruto do documento.');
+      for(const row of raw){
+        for(const field of ['taxableBaseCents','icmsCents','ipiCents','pisCents','cofinsCents','issCents','issWithheldCents','openingStockMilli','quantityMilli']){
+          if(row[field]!=null&&(!/^\d{1,20}$/.test(String(row[field]))||(typeof row[field]==='number'&&!Number.isSafeInteger(row[field]))))
+            throw new Error('Confira valores e quantidades do item fiscal.');
+        }
+      }
     }
     return { ...doc, grossAmountCents: asCents(gross), taxAmountCents: asCents(tax), contentHash: doc.contentHash.toLowerCase() };
   });

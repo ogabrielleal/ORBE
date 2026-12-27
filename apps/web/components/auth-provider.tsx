@@ -20,6 +20,7 @@ interface AuthContextValue {
   authenticated: boolean;
   error: string | null;
   login: () => Promise<void>;
+  register: () => Promise<void>;
   logout: () => Promise<void>;
   getAccessToken: () => Promise<string>;
 }
@@ -84,6 +85,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const register = useCallback(async () => {
+    try {
+      await client.current?.register({redirectUri:window.location.href});
+    } catch {
+      setError('Não foi possível iniciar o cadastro.');
+      setStatus('error');
+    }
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await client.current?.logout({ redirectUri: window.location.origin + (['/portal','/billing'].includes(window.location.pathname)?'/portal':'/') });
@@ -105,10 +115,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     status,
     authenticated: status === 'authenticated',
     error,
-    login,
+    login, register,
     logout,
     getAccessToken
-  }), [status, error, login, logout, getAccessToken]);
+  }), [status, error, login, register, logout, getAccessToken]);
 
   if (status === 'initializing') {
     return <main className="production-shell" role="status">Conectando ao ORBE…</main>;

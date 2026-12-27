@@ -35,6 +35,7 @@ export class IdentityService {
 
   async listMemberships(userId: string) {
     return this.tenantDatabase.withUserContext(userId, async () => {
+      // A new office should not displace an existing membership on first login.
       const result = await this.tenantDatabase.query<{
         tenant_id: string;
         slug: string;
@@ -46,7 +47,7 @@ export class IdentityService {
            JOIN core.tenants t ON t.id = m.tenant_id
           WHERE m.user_id = $1
             AND m.status = 'active'
-          ORDER BY t.legal_name`,
+          ORDER BY m.joined_at ASC NULLS LAST, t.legal_name, m.tenant_id`,
         [userId]
       );
       return result.rows.map((row) => ({

@@ -1,0 +1,12 @@
+.panel { background:white; border:1px solid #d4e2ec; border-radius:16px; padding:clamp(14px,2vw,26px); color:#102f4e; margin:16px 0; min-width:0 }
+.panel h2 { margin:0; font-size:1.14rem }
+.panel p { color:#465e73; font-size:.88rem; line-height:1.55; margin:12px 0 }
+.panel p[role=status],.panel strong { color:#076865 }
+.panel p[role=alert] { color:#a02820 }
+.actions { display:flex; flex-wrap:wrap; gap:6px; padding:6px 0 }
+.panel button { border:1px solid #cbdbe5; padding:10px 14px; border-radius:9px; background:#f5f9fc; color:#183d59; cursor:pointer; font-weight:600 }
+.panel button[aria-pressed=true],.panel button[type=submit] { background:#075966; color:white; border-color:#075966 }
+.panel button:disabled { opacity:.6; cursor:default }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,265px),1fr)); gap:14px }
+.grid label { display:block; font-size:.84rem; font-weight:600; margin:6px 0 }
+.grid input:not([type=checkbox]),.grid select { width:100%; border:1px solid #b8cbd7; border-radius:8px; padding:10px; box-sizing:border-box; color:#12334a; background:white; min-height:42px }

@@ -1,5 +1,6 @@
 'use client';
-import { RecordTable, RecordList } from '@/components/record-list';
+import { TaskProgress, TaskQueue } from './task-queue';
+import { RecordTable } from '@/components/record-list';
 import { modules } from '@/lib/navigation';
 import { PageHeading, Sections, useView } from '@/components/workspace';
 
@@ -26,9 +27,26 @@ export default function OperationsPage() {
 function OfficeContent({tenant}:{tenant:string}) {
  const [,setPanel]=useView('tasks');
  const auth=useAuth();const [tasks,setTasks]=useState<Row[]>([]);const [selected,setSelected]=useState<Row|null>(null);const [docs,setDocs]=useState<Row[]>([]);const [message,setMessage]=useState('');const [error,setError]=useState('');const [comment,setComment]=useState('');const [file,setFile]=useState<File|null>(null);const [uploadRevision,setUploadRevision]=useState(0);const [busy,setBusy]=useState(false);
- const refresh=useCallback(async(t:string)=>{if(!t)return;const token=await auth.getAccessToken();const [ts,ds]=await Promise.all([apiRequest<Row[]>('/tenants/current/workflow/tasks',token,{tenantId:t}),apiRequest<Row[]>('/tenants/current/documents',token,{tenantId:t})]);setTasks(ts);setDocs(ds);},[auth]);
+ const [nextOffset,setNextOffset]=useState<number|null>(null);
+ async function moreTasks(){
+   if(busy||nextOffset===null)return;
+   setBusy(true);setError('');
+   try{
+     const token=await auth.getAccessToken();
+     const more=await apiRequest<Row[]>('/tenants/current/workflow/tasks?offset='+nextOffset,token,{tenantId:tenant});
+     setTasks(previous=>[...new Map([...previous,...more].map(t=>[t.id,t])).values()]);
+     setNextOffset(more.length===50?nextOffset+50:null);
+   }catch{setError('Falha ao carregar mais tarefas.');}finally{setBusy(false);}
+ }
+ const refresh=useCallback(async(t:string)=>{if(!t)return;const token=await auth.getAccessToken();const [ts,ds]=await Promise.all([apiRequest<Row[]>('/tenants/current/workflow/tasks',token,{tenantId:t}),apiRequest<Row[]>('/tenants/current/documents',token,{tenantId:t})]);setTasks(ts);setNextOffset(ts.length===50?50:null);setDocs(ds);},[auth]);
 
  async function act(fn:()=>Promise<unknown>){setBusy(true);setError('');setMessage('');try{await fn();setMessage('Operação concluída.');await refresh(tenant);if(selected){const token=await auth.getAccessToken();setSelected(await apiRequest<Row>(`/tenants/current/workflow/tasks/${selected.id}`,token,{tenantId:tenant}));}}catch(e){setError(e instanceof Error?e.message:'Falha na operação.');}finally{setBusy(false);}}
+ function documentAction(d:Row,rename=false){
+   const status=d.status==='archived'?'active':'archived';
+   const fileName=rename?window.prompt('Novo nome com a extensão original',d.fileName)?.trim():null;
+   if(rename?(!fileName||fileName===d.fileName):!window.confirm((status==='active'?'Restaurar ':'Arquivar ')+d.fileName+'?'))return;
+   void act(async()=>apiRequest('/tenants/current/documents/'+d.id,await auth.getAccessToken(),{tenantId:tenant,method:'PATCH',body:rename?{fileName}:{status}}));
+ }
  async function upload(){if(!file)return;await act(async()=>{const token=await auth.getAccessToken();const uploaded=await uploadDocument(file,token,tenant,selected?.departmentCode??'GENERAL');if(selected)await apiRequest(`/tenants/current/documents/${uploaded.id}/link/${selected.id}`,token,{tenantId:tenant,method:'POST',body:{relationType:selected.status==='approved'?'output':'supporting'}});setFile(null);setUploadRevision(n=>n+1);});}
  async function openTask(id:string) {
    setBusy(true);
@@ -56,11 +74,18 @@ function OfficeContent({tenant}:{tenant:string}) {
  return <>
  <p className="muted">Tarefas ({tasks.length}) · Documentos ({docs.length})</p>
  {error&&<div className="production-error">{error}</div>}{message&&<div className="production-success">{message}</div>}
- <Sections id="tasks"><section className="production-card"><h2>Fila de tarefas</h2><RecordList name="tarefas" rows={tasks}
-   describe={t=>[t.workCode,t.title,t.cnpj,deptNames[t.departmentCode],statusName[t.status]].join(' ')}
-   facet={t=>statusName[t.status]??t.status} facetLabel="Situação">{t=><button className={`task-row ${selected?.id===t.id?'active':''}`} key={t.id} disabled={busy} onClick={()=>void openTask(t.id)}><strong>{t.workCode} · {t.title}</strong><span>{t.cnpj} · {deptNames[t.departmentCode]??t.departmentCode} · {statusName[t.status]??t.status}</span><small>Prazo: {t.dueAt?new Date(t.dueAt).toLocaleString('pt-BR'):'Não definido'}</small></button>}</RecordList></section>
- <section className="production-card"><h2>Detalhes da tarefa</h2>{selected?<><h3>{selected.workCode} · {selected.title}</h3><p>{selected.establishmentName} · {selected.cnpj} · {selected.competence}</p><button type="button" disabled={busy} onClick={()=>setPanel('documents')}>Enviar documento para esta tarefa</button><h3>Alterar situação da tarefa</h3><div className="status-actions">{['triage','waiting_partner','in_progress','in_review','correction','approved','delivered','completed'].map(s=><button key={s} aria-pressed={selected.status===s} disabled={busy||selected.status===s} onClick={()=>void changeStatus(s)}>{statusName[s]??s}</button>)}</div><h3>Checklist</h3>{(selected.checklist??[]).map((c:Row)=><label className="check-row" key={c.id}><input type="checkbox" checked={c.status!=='pending'} onChange={()=>void act(async()=>{const token=await auth.getAccessToken();await apiRequest(`/tenants/current/workflow/tasks/${selected.id}/checklist/${c.id}`,token,{tenantId:tenant,method:'PATCH',body:{status:c.status==='pending'?'completed':'pending'}});})}/>{c.title}{c.required?' *':''}</label>)}<h3>Documentos vinculados</h3>{(selected.documents??[]).map((d:Row)=><div key={d.id}><small>{d.relationType}</small><DocumentDownload tenant={tenant} id={d.id} fileName={d.fileName}/></div>)}{selected.status==='approved'&&<button disabled={busy} onClick={()=>void createDelivery()}>Publicar pacote de entrega</button>}<h3>Comentários</h3>{(selected.comments??[]).map((c:Row)=><p key={c.id}>{c.message}</p>)}<div className="inline-form"><label className="work-field"><span>Comentário</span><input value={comment} onChange={e=>setComment(e.target.value)} placeholder="Adicionar comentário ao parceiro"/></label><button disabled={busy} onClick={()=>void postComment()}>Enviar</button></div></>:<p className="muted">Selecione uma tarefa para visualizar detalhes e executar.</p>}</section>
+ <Sections id="tasks"><section className="production-card"><h2>Fila de tarefas</h2><TaskQueue more={nextOffset===null?undefined:moreTasks} tasks={tasks} selected={selected?.id} busy={busy} open={openTask}
+    refresh={async()=>{setBusy(true);try{await refresh(tenant);setError('');}catch{setError('Falha ao atualizar tarefas.');}finally{setBusy(false);}}}/></section>
+ <section className="production-card"><h2>Detalhes da tarefa</h2>{selected?<><h3>{selected.workCode} · {selected.title}</h3><p>{selected.establishmentName} · {selected.cnpj} · {selected.competence}</p><button type="button" disabled={busy} onClick={()=>setPanel('documents')}>Enviar documento para esta tarefa</button><TaskProgress task={selected}/>
+  {!!selected.nextStatuses?.length&&<>
+    <h3>Próxima etapa</h3>
+    <div className="status-actions">{selected.nextStatuses.map((s:string)=><button key={s}
+      disabled={busy||(s==='approved'&&selected.checklist?.some((c:Row)=>c.required&&c.status==='pending'))}
+      onClick={()=>{if(s!=='cancelled'||window.confirm('Cancelar esta tarefa? Esta ação encerra o fluxo.'))void changeStatus(s);}}>
+      {s==='cancelled'?'Cancelar tarefa':statusName[s]??s}</button>)}</div></>}
+  <h3>Checklist</h3>{(selected.checklist??[]).map((c:Row)=><label className="check-row" key={c.id}><input type="checkbox" disabled={busy} checked={c.status!=='pending'} onChange={()=>void act(async()=>{const token=await auth.getAccessToken();await apiRequest(`/tenants/current/workflow/tasks/${selected.id}/checklist/${c.id}`,token,{tenantId:tenant,method:'PATCH',body:{status:c.status==='pending'?'completed':'pending'}});})}/>{c.title}{c.required?' *':''}</label>)}<h3>Documentos vinculados</h3>{(selected.documents??[]).map((d:Row)=><div key={d.id}><small>{d.relationType}</small><DocumentDownload tenant={tenant} id={d.id} fileName={d.fileName}/></div>)}{selected.status==='approved'&&<button disabled={busy} onClick={()=>void createDelivery()}>Publicar pacote de entrega</button>}<h3>Comentários</h3>{(selected.comments??[]).map((c:Row)=><p key={c.id}>{c.message}</p>)}<div className="inline-form"><label className="work-field"><span>Comentário</span><input value={comment} onChange={e=>setComment(e.target.value)} placeholder="Adicionar comentário ao parceiro"/></label><button disabled={busy||!comment.trim()} onClick={()=>void postComment()}>Enviar</button></div></>:<p className="muted">Selecione uma tarefa para visualizar detalhes e executar.</p>}</section>
  <section className="production-card"><h2>Enviar documento</h2>
+ <p className="fiscal-link"><a href="/departments/operations?module=fiscal&routine=docs">Conferir itens e lotes no Fiscal →</a></p>
  <div className="ged-target">{selected?<><span>Vincular à tarefa <strong>{selected.workCode} · {selected.title}</strong> · {selected.cnpj} · {selected.status==='approved'?'Documento de entrega':'Documento de apoio'}</span>
  <button disabled={busy} onClick={()=>{setSelected(null);setFile(null);setUploadRevision(n=>n+1);setMessage('Próximo envio sem vínculo com tarefa.');}}>Desmarcar tarefa</button></>:<><span>O arquivo ficará em Documentos sem vínculo com uma tarefa.</span>
  <button disabled={busy} onClick={()=>setPanel('queue')}>Selecionar tarefa</button></>}</div>
@@ -71,6 +96,9 @@ function OfficeContent({tenant}:{tenant:string}) {
     {label:'Tipo',text:d=>String(mediaTypes[d.mediaType]??d.mediaType??'—')},
     {label:'Tamanho',text:d=>Math.ceil(d.byteSize/1024)+' KB',sort:d=>d.byteSize??''},
     {label:'Classificação',text:d=>String(classifications[d.classification]??d.classification??'—')},
+    {label:'Situação',text:d=>d.status==='archived'?'Arquivado':'Ativo'},
+    {label:'Ações',text:()=>'',render:d=><><button type="button" disabled={busy} onClick={()=>documentAction(d,true)}>Renomear</button>
+      <button type="button" disabled={busy} onClick={()=>documentAction(d)}>{d.status==='archived'?'Restaurar':'Arquivar'}</button></>},
     {label:'Recebido',text:d=>new Date(d.uploadedAt).toLocaleDateString('pt-BR'),sort:d=>d.uploadedAt??''},
   ]}/></section>
  </Sections>

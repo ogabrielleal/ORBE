@@ -1,3 +1,6 @@
+import { AutomaticSandbox, AutomaticTrial } from '../saas/pix-automatic.js';
+import { DraftError, listDrafts, saveDraft, type Section } from '../config/integration-settings.js';
+import { ServiceUnavailableException } from '@nestjs/common';
 import { isUUID } from 'class-validator';
 import { requiredRow } from '../database/required-row.js';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
@@ -19,6 +22,36 @@ export class PlatformAdminService {
       if (isPgPermission(error)) throw new ForbiddenException('A operação não está autorizada para este perfil.');
       throw error;
     }
+  }
+
+  private readonly sandbox=new AutomaticSandbox();
+  private readonly trials=new Map<string,AutomaticTrial>();
+
+  async automaticTrial(userId:string,input:unknown){
+    await this.withAdmin(userId,async()=>true);
+    const {step,id}=(input??{}) as {step?:unknown;id?:unknown};
+    const trial=this.trials.get(userId);
+    if(step==='create'){
+      if(trial&&Date.now()-trial.order.created_at.getTime()<60000)
+        throw new BadRequestException('Aguarde um minuto antes de iniciar outro teste.');
+      const next=new AutomaticTrial(this.sandbox);
+      if(this.sandbox.receiver)this.trials.set(userId,next);
+      return next.run(step);
+    }
+    if(!trial||trial.order.txid!==id)throw new BadRequestException('Teste não encontrado.');
+    return trial.run(step);
+  }
+
+  settings(userId:string, change?:{section:string;body:unknown}) {
+    return this.withAdmin(userId,async()=>{
+      try {
+        if(change) saveDraft(change.section as Section,change.body);
+        return listDrafts();
+      } catch(e) {
+        if(e instanceof DraftError) throw new BadRequestException(e.message);
+        throw new ServiceUnavailableException('Confira a chave de criptografia e o armazenamento da plataforma.');
+      }
+    });
   }
 
   listInquiries(userId:string){

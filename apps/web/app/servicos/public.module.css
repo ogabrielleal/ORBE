@@ -292,3 +292,38 @@
   .art :is(.person,.halo,svg,.floatingChart,.floatingCheck){transform:none}
 }
 @media print{.header,.controls,.ribbon,.skip{display:none}.tour{height:auto}.pinned{position:static}}
+
+.page .startPrice{margin-top:16px;color:var(--green);min-height:32px}
+.startPrice+.ctas{margin-top:21px}
+.prices{padding:clamp(48px,6vw,95px) var(--edge);scroll-margin-top:var(--bar);background:linear-gradient(#f4faf9,#fff)}
+.priceIntro,.plans,.prices .paymentNote{max-width:var(--measure);margin-inline:auto}
+.priceIntro h2{margin:16px 0}
+.priceIntro p{font-size:17px;max-width:620px}
+.plans{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;margin-top:42px}
+.plans article{padding:clamp(22px,2.8vw,45px);border:1px solid #c7e3df;border-radius:24px;background:#fff;box-shadow:0 18px 40px -28px #16345735}
+.plans article[data-featured=true]{background:#092e46;color:white;border-color:#092e46}
+.plans article[data-featured=true] p{color:#dbf6ed}
+.plans article[data-featured=true] :is(strong,li svg){color:#d5fd9e}
+.plans p{margin:18px 0 24px}
+.plans strong{font:800 clamp(28px,2.75vw,46px)/1.2 Manrope,sans-serif;letter-spacing:-.05em;color:var(--ink);white-space:nowrap}
+.plans ul{border-top:1px solid #83aca84a;list-style:none;padding:24px 0 0;margin:0 0 28px}
+.plans li{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.plans li svg{color:var(--green)}
+.page .plans button{width:100%;justify-content:space-between;padding:15px 18px;background:var(--soft);color:var(--green);border-radius:12px}
+.page .plans [data-featured=true] button{color:var(--ink);background:#d5fd9e}
+.page .plans button:hover{background:var(--green);color:white}
+.prices .paymentNote{text-align:center;font-size:14px;margin-top:24px}
+.pixDialog{margin:auto;color:var(--ink);background:white;border:0;width:min(460px,94vw);max-height:92dvh;padding:clamp(18px,3vw,34px);border-radius:22px;box-shadow:0 16px 90px #04284442;overflow-wrap:anywhere}
+.pixDialog::backdrop{background:#041e33aa;backdrop-filter:blur(4px)}
+.pixDialog[open],.pixDialog form,.qr{display:grid;gap:16px}
+.pixDialog>div:first-child{display:flex;justify-content:space-between;align-items:center;color:var(--green)}
+.pixDialog>div:first-child button{height:36px;width:36px;justify-content:center;border-radius:50%;background:var(--soft)}
+.pixDialog label{display:grid;gap:5px;font-weight:650;min-width:0}
+.pixDialog input{box-sizing:border-box;min-width:0;width:100%;min-height:46px;border-radius:10px;border:1px solid #a6c5c3;font:inherit;padding:9px 12px;color:var(--ink);background:white}
+.pixDialog :is(p,label,a,b){font-size:14px}
+.pixDialog :is(a,p button){color:var(--green);text-decoration:underline}
+.pixDialog button:disabled{opacity:.62;cursor:wait}
+.pixDialog img{margin:auto;max-width:100%;height:auto}
+.pixDialog .production-shell{min-height:0}
+@media(max-width:1100px){.header>div,.header nav{gap:16px}.plans{gap:12px}.plans article{padding:20px}}
+@media(max-width:840px){.plans{grid-template-columns:1fr}.plans article{padding:26px}.prices{padding-inline:var(--edge)}.plans strong{font-size:36px}}

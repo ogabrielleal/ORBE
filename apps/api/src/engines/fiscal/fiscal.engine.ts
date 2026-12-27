@@ -3,17 +3,30 @@ import { selectRule, validateSelector, type FiscalMatch } from './select-rule.js
 import { assertNonNegative, asCents, mulBps, roundRatio, progressiveTax, toBigIntCents, type Cents, assertValidCompetence } from '../money.js';
 
 export type FiscalMethod = 'PERCENTAGE' | 'SIMPLES_PROGRESSIVE' | 'IBS' | 'CBS' | 'SELECTIVE' | 'ACTUAL_PROFIT' | 'PRESUMPTIVE' | 'MVA_ST' | 'DIFAL' | 'ANTICIPATION_PARTIAL' | 'ANTICIPATION_TOTAL' | 'WITHHOLDING' | 'CREDIT';
+type Band={upToCents:Cents|null;rateBps:number;deductionCents?:Cents;annex?:string;dasSharesBps?:Record<string,number>};
+// Allocate the net line in cents, only when the approved band explicitly supplies its composition.
+export function dasBreakdown(amount:bigint,shares:Record<string,number>){
+  const rows=Object.entries(shares);
+  const valid=new Set(['IRPJ','CSLL','COFINS','PIS','CPP','IPI','ICMS','ISS','CBS','IBS']);
+  if(amount<0n||!rows.length||rows.some(([code,rate])=>!valid.has(code)||!Number.isInteger(rate)||rate<0||rate>10000)
+    ||rows.reduce((sum,[,rate])=>sum+rate,0)!==10000)throw new Error('Revise a partilha da faixa do DAS. O total deve ser 100%.');
+  const parts=rows.map(([code,rate])=>({code,value:amount*BigInt(rate)/10000n,remainder:amount*BigInt(rate)%10000n}));
+  let difference=amount-parts.reduce((s,p)=>s+p.value,0n);
+  parts.sort((a,b)=>Number(b.remainder-a.remainder)||a.code.localeCompare(b.code));
+  for(const p of parts)if(difference>0n){p.value+=1n;difference-=1n;}
+  return Object.fromEntries(parts.map(p=>['das'+p.code+'Cents',asCents(p.value)]));
+}
 export interface FiscalRule extends FiscalMatch, ReformParameters {
   taxCode?: string;
   roundingScope?: 'PERIOD'|'BATCH';
   code: string; method: FiscalMethod; description?: string;
   rateBps?: number; presumptionRateBps?: number; additionalRateBps?: number; additionalThresholdCents?: Cents;
   mvaBps?: number; internalRateBps?: number; interstateRateBps?: number; ownOperationRateBps?: number; fcpRateBps?: number;
-  factorR?: { thresholdBps:number; belowBands:Array<{upToCents:Cents|null;rateBps:number;deductionCents?:Cents}> };
+  factorR?: { thresholdBps:number; belowBands:Band[] };
   excludedShareBps?:number;
   lossOffsetCapBps?:number;
   higherPresumption?:{revenueLimitCents:Cents;increaseBps:number};
-  bands?: Array<{ upToCents: Cents | null; rateBps: number; deductionCents?: Cents }>;
+  bands?: Band[];
   baseMode?: 'GROSS' | 'MVA_ADJUSTED';
   destinationShareBps?: number; balanceTreatment?: 'LIABILITY' | 'CREDIT';
 }
@@ -83,6 +96,9 @@ function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<s
         components.excludedCents=asCents(excluded);
         tax-=excluded;
       }
+      const selectedBand=bands[band.bandIndex]!;
+      if(selectedBand.annex)components.annex=selectedBand.annex;
+      if(selectedBand.dasSharesBps)Object.assign(components,dasBreakdown(tax,selectedBand.dasSharesBps));
       components.rbt12Cents = asCents(rbt12); components.nominalRateBps = band.rateBps;
       components.deductionCents = asCents(band.deduction); components.effectiveRateNumerator = numerator.toString();
       break;

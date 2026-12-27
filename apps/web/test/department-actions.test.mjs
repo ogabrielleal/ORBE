@@ -19,7 +19,9 @@ test('department forms match the methods and paths exposed by the controller', (
 
 test('every department form resolves its parameters and omits GET request bodies', () => {
   for (const [key, action] of Object.entries(actions)) {
-    const request = departmentRequest(key, id, document, action.body, '{"schemaVersion":1}');
+    const input=structuredClone(action.body);
+    if(key==='fiscalBatch')input.documents[0].normalizedPayload.items[0].metadata.operation='VENDA';
+    const request = departmentRequest(key, id, document, input, '{"schemaVersion":1}');
     assert.doesNotMatch(request.path, /:/);
     assert.equal(request.body === undefined, action.method === 'GET');
     if (action.target) assert.throws(() => departmentRequest(key, '../', document, action.body), /UUID/);

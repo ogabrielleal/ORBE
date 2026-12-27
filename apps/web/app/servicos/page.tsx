@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { PixPlans } from './pix-plans';
 import { Icon } from '../../components/icon';
 import { departments, ProductTour } from './product-tour';
 import s from './public.module.css';
@@ -55,6 +56,7 @@ function PublicHeader(){
       <nav id="public-nav" data-open={open} aria-label="Serviços" onClick={()=>setOpen(false)}>
         <a href="#demonstracao">Demonstração</a>
         <a href="#fluxo">Como funciona</a>
+        <a href="#planos">Planos</a>
         <a href="#duvidas">Dúvidas</a>
         <a href="/portal">Portal do cliente <Icon name="open" size={15}/></a>
       </nav>
@@ -114,8 +116,9 @@ export default function Services(){
           <span className={s.eyebrow}><i/> ERP para escritórios contábeis</span>
           <h1>Seu escritório<br/><em>em sintonia.</em></h1>
           <p>Reúna Fiscal, Pessoal e Contábil em um só lugar. Acompanhe cada empresa do primeiro documento ao fechamento do mês.</p>
+          <a className={s.startPrice} href="#planos">A partir de R$ 49,90/mês · Ver planos <Icon name="down" size={17}/></a>
           <div className={s.ctas}>
-            <a className={s.primary} href="#proposta">Solicitar proposta <Icon name="arrow" size={19}/></a>
+            <a className={s.primary} href="?assinar=pix-essencial#planos">Criar conta <Icon name="arrow" size={19}/></a>
             <a className={s.watch} href="#demonstracao">
               <i><svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2 14 8 4 14Z"/></svg></i>
               Ver demonstração
@@ -144,10 +147,11 @@ export default function Services(){
             <li><h3>A equipe acompanha cada tarefa</h3><p>Quem está no escritório consulta o prazo, confere os documentos e encaminha a tarefa para revisão.</p></li>
             <li><h3>A entrega fica registrada</h3><p>O cliente consulta o andamento, baixa os arquivos liberados e confirma o recebimento no portal.</p></li>
           </ol>
-          <a href="#proposta" className={s.textLink}>Quero conhecer o ORBE <Icon name="arrow"/></a>
+          <a href="#proposta" className={s.textLink}>Solicitar proposta <Icon name="arrow"/></a>
         </div>
       </div>
     </section>
+    <PixPlans/>
     <section className={s.quote} id="proposta">
       <div className={s.quoteInner}>
         <div data-reveal="">

@@ -18,7 +18,22 @@ export class EstablishmentsService {
     return result.rows;
   }
 
+  async remove(id:string){
+    const tenant=this.tenantDatabase.currentTenantId();
+    try{
+      const result=await this.tenantDatabase.query("DELETE FROM core.establishments WHERE tenant_id=$1 AND id=$2 AND status='inactive' RETURNING id",[tenant,id]);
+      if(!result.rowCount)throw new ConflictException('Desative o cadastro antes de excluir.');
+    }catch(error){
+      if((error as {code?:string}).code==='23503')throw new ConflictException('Há vínculos com este cadastro. Mantenha-o inativo para preservar o histórico.');
+      throw error;
+    }
+    await this.tenantDatabase.query(`INSERT INTO audit.events(tenant_id,actor_user_id,action_code,entity_type,entity_id,details)
+      VALUES($1,core.current_user_id(),'portfolio.establishment.deleted','establishment',$2,'{}')`,[tenant,id]);
+    return {id};
+  }
+
   async update(id:string,input:Record<string,unknown>) {
+    if(input.legalName!==undefined&&(typeof input.legalName!=='string'||input.legalName.trim().length<2||input.legalName.trim().length>180))throw new ConflictException('Confira a razão social.');
     if (typeof input.status==='string' && !['active','inactive','onboarding','offboarding'].includes(input.status)) throw new BadRequestException('Invalid establishment status.');
     let cnpj: string|null=null;
     if (typeof input.cnpj==='string') { if(!isValidCnpj(input.cnpj)) throw new BadRequestException('The CNPJ check digits are invalid.'); cnpj=normalizeCnpj(input.cnpj); }

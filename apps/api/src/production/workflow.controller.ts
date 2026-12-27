@@ -8,7 +8,9 @@ import { ProductionService } from './production.service.js';
 @Controller('tenants/current/workflow')
 export class WorkflowController {
   constructor(private readonly service:ProductionService){}
-  @Get('tasks') @RequirePermissions('workflow.read') list(@Query('status') status?:string,@Query('establishmentId') establishmentId?:string,@Query('competence') competence?:string,@Query('limit') limit?:string){return this.service.listTasks({status,establishmentId,competence,limit:Number(limit??50)});}
+  @Get('tasks') @RequirePermissions('workflow.read') list(@Query('status') status?:string,@Query('establishmentId') establishmentId?:string,@Query('competence') competence?:string,@Query('limit') limit?:string,@Query('offset') offset?:string){
+    return this.service.listTasks({status,establishmentId,competence,limit:Number(limit??50),offset:Number(offset??0)});
+  }
   @Get('tasks/:id') @RequirePermissions('workflow.read') get(@Param('id') id:string){return this.service.getTask(id);}
   @Post('tasks/:id/transitions') @RequirePermissions('workflow.transition') transition(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() body:{toStatus:string;reason?:string}){return this.service.transitionTask(req.user!.id,id,body.toStatus,body.reason);}
   @Post('tasks/:id/comments') @RequirePermissions('workflow.comment') comment(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() body:{message:string}){return this.service.addComment(req.user!.id,id,body.message);}

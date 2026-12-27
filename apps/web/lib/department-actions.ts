@@ -13,6 +13,16 @@ export const specialEmployee = {
 };
 
 export const fiscalMetadata={operation:'',cfop:'',ncm:'',cest:'',cst:'',csosn:'',origin:'',destination:'',serviceCode:'',customerType:'',taxClass:'',cnae:''};
+export const newTaxItem=():FormData=>({
+  description:'',sku:'',direction:'',grossCents:'0',quantityMilli:'',unit:'',metadata:{...fiscalMetadata},
+  accumulator:'',purpose:'',municipalityCode:'',openingStockMilli:'',
+  taxableBaseCents:'',icmsCents:'',ipiCents:'',pisCents:'',cofinsCents:'',issCents:'',issWithheldCents:''
+});
+export const newFiscalDocument=():FormData=>({
+  sourceDocumentId:'',documentType:'NFE',documentKey:'',documentNumber:'',series:'',issuerCnpj:'',recipientCnpj:'',
+  issuedAt:'',competence:'',grossAmountCents:'0',taxAmountCents:'0',contentHash:'',normalizedPayload:{items:[newTaxItem()]}
+});
+
 export const actions = {
   comparePeriod: operation('Contábil · Comparar competência fechada dos três módulos', 'POST', 'accounting/periods/compare', {establishmentId:'UUID-ESTABELECIMENTO',competence:'2026-12'}),
   accountingJournal: operation('Contábil · Validar lançamento', 'POST', 'accounting/journals/validate', {establishmentId:'UUID-ESTABELECIMENTO',competence:'2026-12',entryDate:'2026-12-31',description:'Lançamento contábil',lines:[{accountCode:'1.1.01',debitCents:'100000',creditCents:'0'},{accountCode:'3.1.01',debitCents:'0',creditCents:'100000'}]}),
@@ -85,7 +95,7 @@ export const actions = {
   payrollRunClose: operation('DP · Fechar folha aprovada', 'POST', 'payroll/runs/:id/close'),
   fiscalFromBatch: operation('Fiscal · Apurar tributo pelo lote validado','POST','fiscal/calculate',{establishmentId:'',rulePackCode:'',competence:'2026-12',regimeCode:'',jurisdiction:{type:'FEDERAL',code:'BR'},documentBatchId:'',taxCode:'',rbt12Cents:'0',fs12Cents:'0',useBatchItems:true}),
   fiscalCalculate: operation('Fiscal · Calcular apuração', 'POST', 'fiscal/calculate', {establishmentId:'UUID-ESTABELECIMENTO',rulePackCode:'FISCAL-2026',competence:'2026-12',regimeCode:'GENERAL',jurisdiction:{type:'FEDERAL',code:'BR'},items:[{lineId:'',ruleCode:'',amountCents:'0',rbt12Cents:'0',fs12Cents:'0',quantityMilli:'0',unit:'',accountingLossCents:'0',additionsCents:'0',exclusionsCents:'0',lossCarryforwardCents:'0',metadata:fiscalMetadata}]}),
-  fiscalBatch: operation('Fiscal · Receber lote de documentos', 'POST', 'fiscal/documents/batches', {establishmentId:'UUID-ESTABELECIMENTO',competence:'2026-12',sourceCode:'PORTAL',documents:[{sourceDocumentId:'UUID-DOCUMENTO-GED',documentType:'NFE',documentKey:'CHAVE-OU-ID-FISCAL-UNICO',issuedAt:'2026-12-01',competence:'2026-12',grossAmountCents:'100000',taxAmountCents:'18000',contentHash:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',normalizedPayload:{metadata:fiscalMetadata,quantityMilli:'0',unit:''}}]}),
+  fiscalBatch: operation('Fiscal · Receber lote de documentos', 'POST', 'fiscal/documents/batches', {establishmentId:'UUID-ESTABELECIMENTO',competence:'2026-12',sourceCode:'PORTAL',documents:[newFiscalDocument()]}),
   fiscalReview: operation('Fiscal · Validar/rejeitar documento', 'POST', 'fiscal/documents/:id/review', {decision:'validated',message:''}),
   fiscalObligation: operation('Fiscal · Criar obrigação', 'POST', 'fiscal/obligations', {establishmentId:'UUID-ESTABELECIMENTO',competence:'2026-12',obligationCode:'OBRIGACAO-CODIGO',jurisdictionType:'FEDERAL',dueDate:'2027-01-20'}),
   fiscalObligationTransition: operation('Fiscal · Avançar obrigação', 'POST', 'fiscal/obligations/:id/transition', {status:'in_progress',preparedDocumentId:'',receiptDocumentId:'',externalProtocol:''}),
@@ -173,6 +183,26 @@ export function departmentRequest(key: ActionKey, target: string, document: stri
   }
   for (const field of ['replacesExecutionId','documentBatchId','preparedDocumentId','receiptDocumentId','sourceDocumentId','externalProtocol','validTo']) {
     if (body[field] === '') delete body[field];
+  }
+  if(key==='fiscalBatch'){
+    body.documents=(body.documents as FormData[]).map(doc=>{
+      const payload=doc.normalizedPayload as FormData;
+      const result={...doc};
+      for(const field of ['documentNumber','series','issuerCnpj','recipientCnpj']){
+        if(!result[field])delete result[field];
+      }
+      if(Array.isArray(payload?.items)){
+        if(!payload.items.length)throw new Error('Inclua os itens do documento.');
+        const items=(payload.items as FormData[]).map(item=>{
+          if(!String((item.metadata as FormData)?.operation??'').trim())throw new Error('Informe a natureza de cada operação.');
+          return Object.fromEntries(Object.entries(item).filter(([,v])=>v!==''));
+        });
+        if(items.reduce((total,item)=>total+BigInt(String(item.grossCents)),0n)!==BigInt(String(doc.grossAmountCents)))
+          throw new Error('A soma dos itens deve ser igual ao valor bruto do documento.');
+        result.normalizedPayload={...payload,items};
+      }
+      return result;
+    });
   }
   if (key === 'fiscalObligationTransition') {
     if (body.status !== 'prepared') delete body.preparedDocumentId;

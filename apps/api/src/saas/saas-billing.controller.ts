@@ -58,6 +58,7 @@ export class SaasPartnerController {
   @Get('usage') @RequirePermissions('billing.read') usage(@Query('from') from?:string,@Query('to') to?:string){return this.s.partnerUsage(from,to);}
   @Post('usage') @RequirePermissions('billing.usage.write') usageEvent(@Req() r:AuthenticatedRequest,@Headers('idempotency-key') key:string,@Body() b:any){return this.s.recordUsage(r.user!.id,b,key);}
   @Post('change-plan') @RequirePermissions('billing.manage') changePlan(@Req() r:AuthenticatedRequest,@Body() b:any){return this.s.requestPlanChange(r.user!.id,b.planVersionId);}
+  @Post('pix/cancel') @RequirePermissions('billing.manage') stopPix(){return this.s.stopPix();}
   @Post('cancel') @RequirePermissions('billing.manage') cancel(@Req() r:AuthenticatedRequest,@Body() b:any){return this.s.partnerCancel(r.user!.id,b.atPeriodEnd!==false);}
   @Post('invoices/:id/checkout') @RequirePermissions('billing.manage') checkout(@Req() r:AuthenticatedRequest,@Param('id') id:string,@Headers('idempotency-key') key:string){return this.s.createCheckout(r.user!.id,id,key);}
   @Get('payment-methods') @RequirePermissions('billing.read') paymentMethods(){return this.s.listPaymentMethods();}

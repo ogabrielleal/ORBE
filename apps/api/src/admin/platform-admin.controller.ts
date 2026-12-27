@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Req } from '@nestjs/common';
+import { Header, Body, Controller, Get, Param, Patch, Post, Req } from '@nestjs/common';
 import { SkipTenant } from '../common/decorators/skip-tenant.decorator.js';
 import type { AuthenticatedRequest } from '../common/interfaces/authenticated-request.interface.js';
 import { PlatformAdminService } from './platform-admin.service.js';
@@ -7,6 +7,22 @@ import { PlatformAdminService } from './platform-admin.service.js';
 @SkipTenant()
 export class PlatformAdminController {
   constructor(private readonly service: PlatformAdminService) {}
+  @Header('Cache-Control','no-store')
+  @Get('integration-settings')
+  settings(@Req() req:AuthenticatedRequest){return this.service.settings(req.user!.id);}
+
+  @Header('Cache-Control','no-store')
+  @Patch('integration-settings/:section')
+  saveSettings(@Req() req:AuthenticatedRequest,@Param('section') section:string,@Body() body:unknown){
+    return this.service.settings(req.user!.id,{section,body});
+  }
+
+  @Header('Cache-Control','no-store')
+  @Post('pix-automatic-trial')
+  trial(@Req() req:AuthenticatedRequest,@Body() body:unknown){
+    return this.service.automaticTrial(req.user!.id,body);
+  }
+
   @Get('service-inquiries') inquiries(@Req() req:AuthenticatedRequest){return this.service.listInquiries(req.user!.id);}
   @Patch('service-inquiries/:id') updateInquiry(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() body:unknown){
     return this.service.updateInquiry(req.user!.id,id,body);

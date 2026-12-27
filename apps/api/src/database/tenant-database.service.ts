@@ -13,6 +13,8 @@ import { DATABASE_POOL } from './database.constants.js';
 
 interface TenantDatabaseContext {
   client: PoolClient;
+  pending: Promise<void>;
+  closing: boolean;
   userId: string;
   tenantId?: string;
 }
@@ -60,10 +62,13 @@ export class TenantDatabaseService implements OnModuleDestroy {
     values: unknown[] = []
   ): Promise<QueryResult<T>> {
     const context = this.context.getStore();
-    if (!context) {
+    if (!context || context.closing) {
       throw new InternalServerErrorException('Tenant database query attempted outside a scoped transaction.');
     }
-    return context.client.query<T>(text, values as any[]);
+    // A pg client has one protocol stream. Serialize only calls sharing this transaction.
+    const request = context.pending.then(() => context.client.query<T>(text, values));
+    context.pending = request.then(() => undefined, () => undefined);
+    return request;
   }
 
   currentTenantId(): string {
@@ -80,11 +85,19 @@ export class TenantDatabaseService implements OnModuleDestroy {
   ): Promise<T> {
     const client = await this.pool.connect();
     let transactionOpen = false;
+    let disconnected = false;
+    const lost = () => { disconnected = true; };
+    client.on('error', lost);
 
     try {
       await client.query('BEGIN');
       transactionOpen = true;
-      const issuedAt = Math.floor(Date.now() / 1000).toString();
+      // Use the same clock as core.request_context_is_valid, including after host sleep.
+      const { rows: [stamp] } = await client.query<{ issued: string }>(
+        'SELECT floor(extract(epoch FROM transaction_timestamp()))::bigint::text AS issued'
+      );
+      if (!stamp) throw new InternalServerErrorException('Horário da transação indisponível.');
+      const issuedAt = stamp.issued;
       const signedContext = signRequestContext(identity.userId, identity.tenantId, issuedAt, env.ORBE_CONTEXT_HMAC_SECRET);
       await client.query(
         `SELECT
@@ -95,10 +108,14 @@ export class TenantDatabaseService implements OnModuleDestroy {
         [signedContext.userId, signedContext.tenantId, signedContext.issuedAt, signedContext.signature]
       );
 
-      const result = await this.context.run(
-        { client, userId: identity.userId, tenantId: identity.tenantId },
-        work
-      );
+      const scope: TenantDatabaseContext = {
+        client, ...identity, pending: Promise.resolve(), closing: false
+      };
+      const result = await this.context.run(scope, work).finally(async () => {
+        // Promise.all may reject while other queries are still in flight.
+        scope.closing = true;
+        await scope.pending;
+      });
 
       await client.query('COMMIT');
       transactionOpen = false;
@@ -109,7 +126,8 @@ export class TenantDatabaseService implements OnModuleDestroy {
       }
       throw error;
     } finally {
-      client.release();
+      client.off('error', lost);
+      client.release(disconnected);
     }
   }
 }

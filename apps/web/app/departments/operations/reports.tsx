@@ -58,7 +58,7 @@ export function runName(r:Run){
   return title(r.type)+(parts.length?' · '+parts.map(title).join(' / '):'');
 }
 type Cell=string|number;
-export type Row={cells:Cell[];open?:Intent;companyId?:string;filters?:Record<string,string>;
+export type Row={cells:Cell[];issued?:string;open?:Intent;companyId?:string;filters?:Record<string,string>;
   links?:Source[];receipt?:{heading:string;lines:[string,string][];id:string};};
 export type Report={id:string;label:string;sections:string[];columns:string[];rows:Row[];note?:string;group?:(rows:Row[])=>Row[]};
 const entryRow=(e:Entry):Row=>({cells:[date(e.date),e.number,e.description,title(e.source),brl(e.debit),brl(e.credit),title(e.status)],
@@ -204,33 +204,92 @@ function download(report:Report,rows:Row[],heading:string,month:string){
 }
 export function ReportTable({tables,month,heading,open,select,unavailable=[]}:{tables:Report[];month:string;heading:string;open?:(intent:Intent)=>void;select:(id:string)=>void;unavailable?:string[]}){
   const [tab,setTab]=useState('');
+  const [filters,setFilters]=useState<Record<string,string>>({});
+  const [start,setStart]=useState(''),[end,setEnd]=useState('');
+  function clear(){setStart('');setEnd('');setFilters({});setQuery('');setPage(0);}
+  function choose(id:string){setTab(id);clear();}
   const [query,setQuery]=useState('');
   const [page,setPage]=useState(0);
   const report=tables.find(t=>t.id===tab)??tables[0];
   if(!report)return null;
-  const filtered=report.rows.filter(r=>matchesSearch(r.cells.join(' '),query));
+  const fields=Object.keys(report.rows[0]?.filters??{});
+  const dated=report.rows.some(r=>!!r.issued);
+  const filteredRows=report.rows.filter(r=>(!dated||((!start||(r.issued??'')>=start)&&(!end||(r.issued??'')<=end)))
+    &&Object.entries(filters).every(([key,v])=>!v||r.filters?.[key]===v)
+    &&matchesSearch([...r.cells,...Object.values(r.filters??{}),...(r.links??[]).map(l=>l.title)].join(' '),query));
+  const filtered=report.group?report.group(filteredRows):filteredRows;
+  const receipts=filtered.flatMap(r=>r.receipt?[r.receipt]:[]);
+  const references=report.rows.some(r=>r.links?.length);
+  const criteria=Object.entries(filters).filter(([,v])=>v).map(([key,v])=>key+' · '+v);
+  if(dated&&start)criteria.push('Emissão de '+date(start));
+  if(dated&&end)criteria.push('Até '+date(end));
+  if(query)criteria.push('Busca · '+query);
   const from=Math.min(page,Math.max(0,Math.ceil(filtered.length/12)-1))*12;
-  const missing=unavailable.includes(report.id)||(report.id==='extras'&&unavailable.includes('agreements'));
-  return <section className={s.report}>
-    {tables.length>1&&<nav className={s.subtabs} aria-label="Relatórios disponíveis">{tables.map(t=><button key={t.id} aria-pressed={report===t} onClick={()=>{setTab(t.id);setQuery('');setPage(0);}}>{t.label}</button>)}</nav>}
+  const missing=unavailable.includes(report.id)||(report.id==='accessory'&&unavailable.includes('obligations'))||(report.id==='extras'&&unavailable.includes('agreements'));
+  return <section className={s.report} data-receipts={receipts.length>0}>
+    {tables.length>6&&<label className={s.catalog}>Escolher relatório
+      <select value={report.id} onChange={e=>choose(e.target.value)}>
+        {tables.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}
+      </select></label>}
+    {tables.length>1&&<nav className={s.subtabs} aria-label="Relatórios disponíveis">{tables.map(t=><button key={t.id} aria-pressed={report===t} onClick={()=>choose(t.id)}>{t.label}</button>)}</nav>}
     <div className={s.reportHeading}><div><h3>{report.label}</h3><small>{heading} · {month.slice(5)}/{month.slice(0,4)}</small></div>
       <div><button disabled={!filtered.length} onClick={()=>download(report,filtered,heading,month)}>Exportar CSV</button>
-      <button disabled={!filtered.length} onClick={()=>window.print()}>Imprimir / PDF</button></div></div>
+      <button disabled={!filtered.length} onClick={()=>window.print()}>{receipts.length?'Imprimir lote ('+receipts.length+')':'Imprimir / PDF'}</button></div></div>
     {report.note&&<p>{report.note}</p>}
+    {!!criteria.length&&<small className={s.criteria}>{criteria.join(' • ')}</small>}
     {missing?<p role="status">Dados indisponíveis. Verifique a permissão para esta consulta e atualize o painel.</p>:<>
     {report.rows.length>0&&<div className="list-tools">
       <SearchField label="Filtrar relatório" query={query} change={value=>{setQuery(value);setPage(0);}}/>
-      {query&&<button className="list-reset" type="button" onClick={()=>{setPage(0);setQuery('');}}>Limpar filtros</button>}
+      {dated&&<>
+        <label className="list-facet">Emissão de<input type="date" value={start} max={end||undefined} onChange={e=>{setStart(e.target.value);setPage(0);}}/></label>
+        <label className="list-facet">Emissão até<input type="date" value={end} min={start||undefined} onChange={e=>{setEnd(e.target.value);setPage(0);}}/></label>
+        {start&&end&&start>end&&<span role="alert">A data final deve ser igual ou posterior à inicial.</span>}
+      </>}
+      {fields.map(field=>{
+        const values=[...new Set(report.rows.map(r=>r.filters?.[field]).filter((v):v is string=>!!v))].sort((a,b)=>a.localeCompare(b,'pt-BR',{numeric:true}));
+        if(values.length<2&&!filters[field])return null;
+        return <label key={field} className="list-facet"><span>{field}</span>
+          <select value={filters[field]??''} onChange={e=>{setPage(0);setFilters({...filters,[field]:e.target.value});}}>
+            <option value="">Tudo</option>{values.map(v=><option key={v} value={v}>{v}</option>)}
+          </select></label>;
+      })}
+      {!!criteria.length&&<button className="list-reset" type="button" onClick={clear}>Limpar filtros</button>}
     </div>}
-    <div className={s.gridScroll} tabIndex={0}><table aria-label={report.label}><thead><tr>{report.columns.map(c=><th key={c}>{c}</th>)}{filtered.some(row=>(open&&row.open)||row.companyId)&&<th className={s.hidePrint}>Ação</th>}</tr></thead>
+    {report.id==='review-items'?<div className={s.reviewList}>
+      {filtered.map((r,i)=><article key={i} className={i<from||i>=from+12?s.offPage:undefined}>
+        <header><div><small>{r.cells[0]} · {r.cells[1]==='Total'?'Total do documento':'Item '+r.cells[1]}</small>
+          <h4>{r.cells[3]}</h4></div><strong>{r.cells[4]}</strong></header>
+        <div className={s.tags}><span>{r.cells[2]}</span><span>{r.cells[5]}</span>
+          <span>IA local · {r.cells[6]}</span></div>
+        <div className={s.reviewBody}>
+          <div><b>O que conferir</b><p>{r.cells[7]}</p>
+          <b>Apuração vinculada</b><p>{r.cells[8]}</p></div>
+          <div><b>Fontes para consulta</b><div className={s.citations}>
+            {r.links?.map(link=><a key={link.url} href={link.url} target="_blank" rel="noreferrer">
+              {link.title} ↗ {link.checkedAt&&<small> · Pacote de regras</small>}</a>)}
+          </div></div>
+        </div>
+        <small>Chave · {r.cells[10]}</small>
+        {open&&r.open&&<button type="button" onClick={()=>open(r.open!)}>Revisar documento</button>}
+      </article>)}
+    </div>:<div className={s.gridScroll} tabIndex={0}><table aria-label={report.label}><thead><tr>{report.columns.map(c=><th key={c}>{c}</th>)}{references&&<th>Fontes</th>}{filtered.some(row=>(open&&row.open)||row.companyId)&&<th className={s.hidePrint}>Ação</th>}</tr></thead>
       <tbody>{filtered.map((row,i)=><tr key={i} className={i<from||i>=from+12?s.offPage:undefined}>
         {row.cells.map((cell,j)=><td key={j}>{cell}</td>)}
+        {references&&<td><div className={s.citations}>{row.links?.map(link=>
+          <a key={link.url} href={link.url} target="_blank" rel="noreferrer" title={link.checkedAt?'Fonte do pacote · '+link.checkedAt:'Referência geral'}>{link.title}</a>)}</div></td>}
         {open&&row.open&&<td className={s.hidePrint}><button onClick={()=>open(row.open!)}>{labelOf(row.open)}</button></td>}
         {row.companyId&&<td className={s.hidePrint}><button onClick={()=>select(row.companyId!)}>Abrir</button></td>}
-      </tr>)}</tbody></table></div>
-    {!filtered.length?<p>{query?'Nenhum registro corresponde à busca.':'Sem registros para esta seleção.'}</p>:
+      </tr>)}</tbody></table></div>}
+    {!filtered.length?<p>{criteria.length?'Nenhum registro corresponde aos filtros.':'Sem registros para esta seleção.'}</p>:
       <div className={s.pagination}><span>{from+1} a {Math.min(from+12,filtered.length)} de {filtered.length}</span>
       {filtered.length>12&&<><button disabled={!page} onClick={()=>setPage(page-1)}>Anterior</button><button disabled={from+12>=filtered.length} onClick={()=>setPage(page+1)}>Próxima</button></>}</div>}
+      {!!receipts.length&&<div className={s.receipts}>{receipts.map(receipt=><article key={receipt.id}>
+        <h2>{receipt.heading}</h2><p>{heading} · {month.slice(5)}/{month.slice(0,4)}</p>
+        <dl>{receipt.lines.map(([label,amount],index)=><div key={index}><dt>{label}</dt><dd>{amount}</dd></div>)}</dl>
+        <p>Data do recebimento ____ / ____ / ________</p>
+        <p>Nome e assinatura ________________________________________________</p>
+        <small>Referência da folha · {receipt.id}</small>
+      </article>)}</div>}
     </>}
   </section>;
 }

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Query, Patch, Param } from '@nestjs/common';
+import { Delete, ParseUUIDPipe, Body, Controller, Get, Post, Query, Patch, Param } from '@nestjs/common';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator.js';
 import { CreateClientAccountDto } from './dto/create-client-account.dto.js';
 import { ClientAccountsService } from './client-accounts.service.js';
@@ -16,6 +16,10 @@ export class ClientAccountsController {
   @Patch(':id')
   @RequirePermissions('portfolio.write')
   update(@Param('id') id:string,@Body() body:Record<string,unknown>) { return this.clientAccountsService.update(id,body); }
+
+  @Delete(':id')
+  @RequirePermissions('portfolio.delete')
+  remove(@Param('id', ParseUUIDPipe) id:string){return this.clientAccountsService.remove(id);}
 
   @Post()
   @RequirePermissions('portfolio.write')

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Patch, Param } from '@nestjs/common';
+import { Delete, ParseUUIDPipe, Body, Controller, Get, Post, Patch, Param } from '@nestjs/common';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator.js';
 import { CreateEstablishmentDto } from './dto/create-establishment.dto.js';
 import { EstablishmentsService } from './establishments.service.js';
@@ -16,6 +16,10 @@ export class EstablishmentsController {
   @Patch(':id')
   @RequirePermissions('portfolio.write')
   update(@Param('id') id:string,@Body() body:Record<string,unknown>) { return this.establishmentsService.update(id,body); }
+
+  @Delete(':id')
+  @RequirePermissions('portfolio.delete')
+  remove(@Param('id', ParseUUIDPipe) id:string){return this.establishmentsService.remove(id);}
 
   @Post()
   @RequirePermissions('portfolio.write')

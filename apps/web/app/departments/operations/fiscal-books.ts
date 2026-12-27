@@ -25,6 +25,8 @@ export function fiscalBooks(data:Records,taxes:Tax[]):Report[]{
     const applied=byId.get(d.id+'-'+i.index)??[];
     const notes=[...a.reasons];
     if(!applied.length)notes.push('Sem cálculo vinculado a este item.');
+    if(d.message)notes.push(d.message);
+    if(a.cancelled)notes.push('Cancelado. Fora da escrituração válida.');
     if(!d.eligible&&!a.cancelled)notes.push('Fora do total validado. Confira lote e arquivo de origem.');
     const rules=applied.map(({l,t})=>[t.code,l.ruleCode,t.version?'v'+t.version:'',title(t.status),brl(l.taxCents)].filter(Boolean).join(' · ')).join(' / ');
     const refs=distinct([...applied.flatMap(x=>x.t.sources??[]),...a.references]);
@@ -38,7 +40,7 @@ export function fiscalBooks(data:Records,taxes:Tax[]):Report[]{
   }));
   type Line=typeof lines[number];
   function row(x:Line,cells:Row['cells']):Row{
-    return {cells,filters:x.filters,open:x.d.status==='received'&&!data.fiscal?.closed?{key:'fiscalReview',target:x.d.id,label:'Revisar documento'}:undefined};
+    return {cells,issued:x.d.date.slice(0,10),filters:x.filters,open:x.d.status==='received'&&!data.fiscal?.closed?{key:'fiscalReview',target:x.d.id,label:'Revisar documento'}:undefined};
   }
   const checking='IA local de triagem por texto. A sugestão não altera o cadastro. Confira a versão aplicada, a legislação vigente, as exceções e a norma da UF ou do município antes de validar.';
   add('review-items','Conferência por item','docs','Documento|Item|Operação|Produto ou serviço|Valor|Situação|Sugestão da IA|Pontos de revisão|Regra e valor|Base legal para consulta|Chave',
@@ -70,7 +72,6 @@ export function fiscalBooks(data:Records,taxes:Tax[]):Report[]{
   const dcols='Emissão|Documento|Contraparte|CFOP|Acumulador|Finalidade|Situação|Descrição|Valor|Base|ICMS|IPI|PIS|COFINS|ISS|ISS retido';
   const outgoing=lines.filter(x=>x.a.direction==='Saída');
   const allNote='Inclui pendências e cancelamentos para consulta. Consulte o livro para ver apenas os registros válidos.';
-  add('out-2','Saídas · Modelo 2','docs',dcols,outgoing.map(detail),allNote);
   add('in-services','Entradas e serviços','docs',dcols,lines.filter(x=>x.a.direction==='Entrada'||x.a.service).map(detail),allNote);
   // Filtrar antes de agrupar mantém os subtotais consistentes com o arquivo exportado.
   const lineIndex=new Map<Row,Line>();
@@ -84,10 +85,13 @@ export function fiscalBooks(data:Records,taxes:Tax[]):Report[]{
     rs=>groups(expand(rs),x=>JSON.stringify([x.party,x.i.cfop,x.i.accumulator,x.status])).map(g=>{
       const x=g[0]!;return {cells:[x.party,x.i.cfop||'—',x.i.accumulator||'—',x.status,new Set(g.map(y=>y.d.id)).size,total(g,'gross'),total(g,'base'),total(g,'icms'),total(g,'iss')]};
     }));
-  add('billing','Demonstrativo de faturamento','docs close','Movimento|Natureza|Notas|Valor bruto|Base|ICMS|ISS|Retido',
-    accepted.map(source),'Movimento bruto validado por natureza. Transferências, devoluções e vendas são exibidas separadamente conforme o cadastro. Não equivale à receita líquida.',
+  add('out-2','Saídas · Modelo 2','docs',dcols,outgoing.map(detail),allNote);
+  const revenueKinds=new Set(['VENDA','REVENDA','VENDA DE MERCADORIA','VENDA DE MERCADORIAS','VENDA DE PRODUTOS','SERVICO PRESTADO','PRESTACAO DE SERVICOS']);
+  const revenue=(x:Line)=>x.a.direction==='Saída'&&revenueKinds.has((x.i.operation||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[_\s]+/g,' ').trim());
+  add('billing','Demonstrativo de faturamento','docs close','Movimento|Natureza|Notas|Valor bruto|Vendas e serviços|Base|ICMS|ISS|Retido',
+    accepted.map(source),'Vendas e serviços soma apenas saídas válidas com natureza reconhecida de venda, revenda ou serviço prestado. Confira as demais naturezas no valor bruto. Não equivale à receita líquida.',
     rs=>groups(expand(rs),x=>JSON.stringify([x.kind,x.i.operation])).map(g=>({cells:[g[0]!.kind,g[0]!.i.operation||'A verificar',new Set(g.map(x=>x.d.id)).size,
-      total(g,'gross'),total(g,'base'),total(g,'icms'),total(g,'iss'),total(g,'retained')]})));
+      total(g,'gross'),revenue(g[0]!)?total(g,'gross'):'—',total(g,'base'),total(g,'icms'),total(g,'iss'),total(g,'retained')]})));
   add('products','Produtos e estoque','docs','Produto|NCM|Unidade|Documentos|Entradas|Saídas|Variação|Inicial|Final estimado|ICMS|PIS|COFINS',
     accepted.filter(x=>!x.a.service).map(source),'Movimentação fiscal da seleção, sem conversão de unidades. O saldo exige quantidade, unidade, código do produto e um saldo inicial consistente.',
     rs=>groups(expand(rs),x=>JSON.stringify([x.i.sku||x.d.id+'#'+x.i.index,x.i.ncm,x.i.unit])).map(g=>{
@@ -119,10 +123,16 @@ export function fiscalBooks(data:Records,taxes:Tax[]):Report[]{
     details.filter(({l})=>l.method==='SIMPLES_PROGRESSIVE').map(({t,l})=>{
       const c=l.components,r=Number(c.rbt12Cents);
       const annex=[...new Set((t.sources??[]).flatMap(src=>src.title.match(/anexo\s+[ivx]+\b/ig)??[]))];
-      return {links:t.sources,cells:[l.ruleCode,annex.length===1?annex[0]!:'Verificar regra',value(c.rbt12Cents),value(c.fs12Cents),
+      return {links:t.sources,cells:[l.ruleCode,c.annex??(annex.length===1?annex[0]!:'Verificar regra'),value(c.rbt12Cents),value(c.fs12Cents),
         c.fs12Cents!=null&&r>0?pct(Number(c.fs12Cents)*10000/r):'—',pct(c.factorRThresholdBps),pct(c.nominalRateBps),value(c.deductionCents),
         c.effectiveRateNumerator!=null&&r>0?pct(Number(c.effectiveRateNumerator)/r):'—',brl(l.baseCents),brl(l.taxCents),title(t.status)]};
     }),'Composição do DAS por linha da apuração. O anexo indicado é o citado na fonte do pacote. Confira a partilha por tributo no demonstrativo oficial.');
+  add('das-parts','Partilha do DAS','assess taxes','Regra|Origem|Tributo|Parcela|Situação',
+    details.filter(({l})=>l.method==='SIMPLES_PROGRESSIVE').flatMap(({l,t})=>{
+      const split=Object.entries(l.components).filter(([k])=>/^das[A-Z]+Cents$/.test(k));
+      if(!split.length)return [{cells:[l.ruleCode,l.lineId,'Partilha não informada',brl(l.taxCents),title(t.status)],links:t.sources}];
+      return split.map(([k,v])=>({cells:[l.ruleCode,l.lineId,k.slice(3,-5),value(v),title(t.status)],links:t.sources}));
+    }),'Somente percentuais de partilha registrados na faixa do pacote aprovado. Sem partilha, a linha mostra o valor integral. Confira o demonstrativo oficial.');
   add('accessory','Obrigações acessórias','obligations close','Obrigação|Jurisdição|Vencimento|Situação|Protocolo|Livro eletrônico',
     (data.obligations??[]).map(o=>({cells:[o.obligationCode,title(o.jurisdictionType),date(o.dueDate),title(o.status),o.externalProtocol||'—',o.id===obligation?.id&&office?.state===config?.state?config?.state||'—':'—']})),
     'Para habilitar o livro, informe a UF da empresa e o código da obrigação estadual em Configurações. A obrigação deve existir na competência.');

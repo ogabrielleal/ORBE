@@ -1,0 +1,166 @@
+import {chromium} from 'playwright';
+import assert from 'node:assert/strict';
+process.loadEnvFile(new URL('../.env',import.meta.url));
+const origin='http://localhost:3000'
+const api='http://localhost:3001/api/v1/tenants/current/';
+const browser=await chromium.launch({channel:process.env.ORBE_BROWSER||'chrome'});
+const page=await browser.newPage({locale:'pt-BR',viewport:{width:1440,height:900},deviceScaleFactor:.75});
+page.setDefaultTimeout(10000);
+async function visit(p){await page.goto(origin+p);await page.waitForLoadState('networkidle');await page.locator('main h1').first().waitFor()}
+const resize=(width,height=820)=>page.setViewportSize({width,height})
+try{
+await page.goto(origin+'/inicio');
+await page.waitForURL('http://localhost:8080/realms/orbe/**');
+await page.locator('#username').fill(process.env.ORBE_DEV_USER_EMAIL);
+await page.locator('#password').fill(process.env.ORBE_DEV_USER_PASSWORD);
+await page.locator('#kc-login').click();
+await page.getByRole('button',{name:'Sair',exact:true}).waitFor();
+const errors=[];
+page.on('pageerror',e=>errors.push(e.message));
+const button=name=>page.getByRole('button',{name,exact:true});
+const company={id:'00000000-0000-4000-8000-000000002009',name:'Empresa para testes',cnpj:'00000000000100',state:'SP',city:'3550308'};
+const competence='2026-01',header={company,companies:[company],competence};
+const item={index:1,description:'Mercadoria para revenda',sku:'AB1',cfop:'5102',ncm:'12345678',cst:'00',unit:'UN',quantity:'2000',
+  gross:'8000',base:'8000',icms:'800',ipi:'0',pis:'80',cofins:'100',opening:'5000',iss:null,retained:null,operation:'VENDA',purpose:'Normal',accumulator:'A'};
+const doc={type:'NFE',id:'document1',key:'FISC001',batch:'lot1',issuer:company.cnpj,recipient:'11111111000111',date:'2026-01-01',status:'validated',
+  explicit:true,eligible:true,balanced:true,gross:'9000',items:[item,{...item,sku:'B2',cfop:'5101',index:2,gross:'1000',base:'1000',icms:'100'}]};
+const docs=[doc,{...doc,id:'c',cancelled:true,key:'CANCEL-01'},{...doc,id:'d',key:'ENTRADA-01',issuer:doc.recipient,recipient:company.cnpj,
+  items:[{...item,quantity:'3000',cfop:'1102',operation:'COMPRA',gross:'9000'}]},
+  {...doc,id:'e',date:'2026-01-15',key:'SERVICO-01',type:'NFSE',gross:'5000',items:[{...item,description:'Consultoria de software',operation:'SERVICO_PRESTADO',cfop:'',
+  gross:'5000',base:'5000',iss:'250',retained:'100',serviceCode:'0103',city:'3550308'}]}];
+const line={lineId:'document1-1',ruleCode:'VENDA',method:'SIMPLES_PROGRESSIVE',baseCents:'8000',taxCents:'400',
+  components:{nominalRateBps:500,rbt12Cents:'1000000',effectiveRateNumerator:'500000000',deductionCents:'0',dasCPPCents:'300',dasIRPJCents:'100'}};
+const taxes=[{code:'DAS',regime:'SIMPLES',tax:'400',credits:'0',status:'approved',base:'8000',lines:[line],sources:[{title:'Anexo I',url:'https://www.planalto.gov.br/'}]},
+  {code:'IRPJ',regime:'REAL',tax:'1000',credits:'100',status:'approved',base:'7000',lines:[{...line,method:'ACTUAL_PROFIT',components:{additionalTaxCents:'150'}}]}];
+const employee={employeeId:'X1',code:'MAT01',gross:'100000',deductions:'25000',net:'75000',socialBase:'100000',incomeBase:'90000',inss:'10000',irrf:'5000',
+  fgts:'8000',advance:'10000',cpp:'20000',rat:'1000',third:'5000',employerCost:'26000',salaryBase:'100000',dependents:'2',
+  lines:[{nature:'EARNING',rubricCode:'BASE',description:'Salário base',amountCents:'100000'}]};
+const run={employer:'A',type:'MONTHLY',id:'run1',status:'closed',gross:'200000',deductions:'50000',net:'150000',items:[employee,{...employee,employeeId:'X2',code:'MAT02'}]};
+const task={id:'t1',workCode:'F01',title:'Conferir notas',competence,status:'triage',departmentCode:'FISCAL',cnpj:company.cnpj,
+  dueAt:'2020-01-01T00:00:00Z',priority:'high',nextStatuses:['in_progress','waiting_partner'],checklist:[{id:'ck',title:'Conferir',required:true,status:'pending'}],
+  history:[{newStatus:'triage',changedAt:'2026-01-03T12:00:00Z'}]};
+const xml='<NFe><infNFe Id="NFe00000000000000000001"><ide><nNF>130</nNF><serie>1</serie><dhEmi>2026-01-01</dhEmi><natOp>VENDA</natOp><mod>55</mod></ide>'+
+  '<emit><CNPJ>'+company.cnpj+'</CNPJ></emit><dest><CNPJ>'+doc.recipient+'</CNPJ></dest><det><prod><cProd>1</cProd><xProd>Produto para revenda</xProd><CFOP>5102</CFOP>'+
+  '<NCM>12345678</NCM><qCom>2.0000</qCom><uCom>UN</uCom><vProd>152.36</vProd></prod></det><total><ICMSTot><vNF>152.36</vNF></ICMSTot></total></infNFe></NFe>';
+const service='<NFSe><infNFSe Id="NFSe00000000000000000001"><nNFSe>2</nNFSe><dhEmi>2026-01-01</dhEmi><emit><CNPJ>'+company.cnpj+'</CNPJ></emit>'+
+  '<cTribNac>0101</cTribNac><xDescServ>Serviços de assessoria</xDescServ><vServ>300.00</vServ><vISSQN>15.00</vISSQN></infNFSe></NFSe>';
+const uploads=[];
+await page.route(api+'**',async route=>{
+ const req=route.request(),path=req.url().slice(api.length).split('?')[0];
+ const json=data=>route.fulfill({json:data});
+ if(path==='department-dashboard/fiscal')return json({...header,documents:docs,bookSettings:{state:'SP',city:'3550308',code:'TESTE'},
+   fiscal:{gross:'23000',regime:'SIMPLES',taxes,notices:[],closed:false,batches:1,validated:1,documents:4}});
+ if(path==='department-dashboard/payroll')return json({...header,runs:[run,{...run,id:'draft2',status:'requires_review'}],
+   staff:run.items.map(i=>({category:'CLT',id:i.employeeId,code:i.code,employer:'A',salary:'100000',admission:'2022-01-02'}))});
+ if(path==='calculation-defaults')return json({offices:[{...company,revision:0,preferences:{}}],employers:[],partners:[]});
+ if(path==='engines/fiscal/obligations')return json([{id:'1',obligationCode:'TESTE',status:'prepared',jurisdictionType:'STATE',dueDate:'2026-02-01'}]);
+ if(path==='engines/fiscal/documents/batches'){uploads.push(req.postDataJSON());return json({status:'received'});}
+ if(path==='documents')return json(['A','B','C'].map(id=>({id,fileName:id+'.xml',status:'active',sha256:'e'.repeat(64)})));
+ if(path.startsWith('documents/'))return route.fulfill({contentType:'application/xml',body:path.includes('/A/')?xml:path.includes('/B/')?service:xml.replace(company.cnpj,'00000000000200')});
+ if(path==='workflow/tasks'){
+   const offset=new URL(req.url()).searchParams.get('offset');
+   if(offset){assert.equal(offset,'50');return json([{...task,id:'last',workCode:'T51',status:'completed'}]);}
+   return json([task,...Array.from({length:49},(_,i)=>({...task,id:'done'+i,workCode:'D'+i,title:'Encerrada',status:'completed',departmentCode:'PAYROLL'}))]);
+ }
+ if(path==='workflow/tasks/t1')return json(task);
+ if(path==='workflow/tasks/t1/transitions'){assert.equal(req.postDataJSON().toStatus,'in_progress');task.status='in_progress';return json(task);}
+ if(path.startsWith('department-dashboard/')||path.startsWith('engines/'))return json([]);
+ if(req.method()!=='GET'){errors.push('Unexpected mutation: '+path);return route.abort();}
+ return route.continue();
+});
+const open=async(module,section)=>visit('/departments/operations?module='+module+'&competence='+competence+'&routine='+section);
+const chooser=page.getByRole('combobox',{name:'Escolher relatório'});
+const report=async id=>{await chooser.selectOption(id);await page.waitForFunction(id=>Array.from(document.querySelectorAll('select')).some(node=>node.value===id),id);};
+const table=page.locator('#moduleContent table').last();
+const checkWidth=async()=>{
+ for(const width of [320,390,768,1440]){
+   await resize(width);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow '+width+' '+new URL(page.url()).search);
+ }
+};
+await open('fiscal','docs');
+await page.getByText('O que conferir',{exact:true}).first().waitFor();
+assert.ok(await page.locator('a[href$="lcp116.htm"]').count()>0);
+await checkWidth();
+await report('out-1');
+assert.equal(await table.locator('tbody tr').count(),3);
+await page.getByRole('combobox',{name:'Situação',exact:true}).selectOption({label:'Cancelado'});
+assert.equal(await table.locator('tbody tr').count(),1);
+assert.match(await table.innerText(),/CANCEL-01/);
+await report('billing');
+await page.getByLabel('Emissão de',{exact:true}).fill('2026-01-15');
+assert.equal(await table.locator('tbody tr').count(),1);
+assert.match(await table.locator('tbody tr td').nth(4).innerText(),/50,00/);
+await button('Limpar filtros').click();
+assert.equal(await table.locator('tbody tr').count(),3);
+await report('book-out');
+assert.equal(await table.locator('tbody tr').count(),2);
+assert.doesNotMatch(await table.innerText(),/CANCEL-01/);
+await report('iss');
+assert.match(await table.innerText(),/1,00/);
+await report('products');
+assert.match(await table.locator('tbody tr').first().innerText(),/AB1/);
+assert.equal(await table.locator('tbody tr').first().locator('td').nth(8).textContent(),'6');
+await report('electronic');
+assert.match(await table.innerText(),/TESTE/);
+await button('Receber lote de documentos').click();
+const selectFile=page.getByRole('combobox',{name:'XML do escritório'});
+await selectFile.selectOption('C');await button('Ler itens do XML').click();
+await page.getByText(/Confira o CNPJ/).waitFor();
+for(const id of ['A','B']){
+ await selectFile.selectOption(id);await button('Ler itens do XML').click();
+ await page.getByText(/Rascunho incluído/).waitFor();
+}
+await checkWidth();
+await page.locator('[data-action=execute]').click();
+await page.getByText('Resultado da operação',{exact:true}).waitFor();
+assert.equal(uploads.length,1);assert.equal(uploads[0].documents.length,2);
+assert.equal(uploads[0].documents[0].normalizedPayload.items[0].quantityMilli,'2000');
+assert.equal(uploads[0].documents[1].normalizedPayload.items[0].issCents,'1500');
+await open('fiscal','reports');
+await report('direct');assert.match(await table.innerText(),/1,50/);
+await report('das-parts');assert.match(await table.innerText(),/IRPJ/);
+console.log('Fiscal OK, livros, ISS, filtros, cancelamento, estoque, IRPJ, DAS, NF-e e NFS-e');
+await open('payroll','reports');
+for(const id of ['pay-summary','extract','rubrics','inss','irrf','costs','gps','dependents','reserves','advance-receipts','receipts']){
+ await report(id);assert.ok(await table.locator('tbody tr').count(),id);
+ if(id==='gps')assert.equal(await table.locator('tbody tr').first().locator('td').last().textContent(),'R$ 360,00');
+ if(id.endsWith('receipts')||id==='receipts'){
+   await button('Imprimir lote (2)').waitFor();
+   await page.emulateMedia({media:'print'});
+   assert.equal(await page.locator('article:visible').filter({hasText:'Nome e assinatura'}).count(),2);
+   assert.ok((await page.pdf({printBackground:true})).length>1500);
+   await page.emulateMedia({media:'screen'});
+   await page.getByRole('combobox',{name:'Matrícula'}).selectOption('MAT01');
+   await button('Imprimir lote (1)').waitFor();
+ }
+}
+await checkWidth();console.log('Pessoal OK, encargos, dependentes, provisões, impressão em lote e individual');
+await visit('/operations');
+await button('Carregar mais tarefas').click();
+await button('Todas 51').waitFor();
+await button('Atrasadas 1').click();
+assert.equal(await page.locator('.task-row').count(),1);
+await page.locator('.task-row').click();
+await button('Em execução').waitFor();
+assert.equal(await button('Aprovada').count(),0);
+await page.getByText('Histórico da tarefa').click();
+await checkWidth();
+await button('Em execução').click();await page.getByText('Operação concluída.').waitFor();
+assert.equal(task.status,'in_progress');
+const offices=['A','B'].map((code,i)=>({tenantId:'e9dbfc01-3070-4120-8618-7263bfe9401'+i,legalName:'Escritório '+code,status:'active'}));
+await page.route('http://localhost:3001/api/v1/me',route=>route.fulfill({json:{user:{id:company.id},memberships:offices}}));
+const office=page.getByRole('combobox',{name:'Escritório',exact:true});
+await visit('/operations');
+assert.equal(await office.inputValue(),offices[0].tenantId);
+const change=page.waitForRequest(req=>req.url()===api+'workflow/tasks'&&req.headers()['x-tenant-id']===offices[1].tenantId);
+await office.selectOption(offices[1].tenantId);
+await change;
+await open('fiscal','docs');
+assert.equal(await office.inputValue(),offices[1].tenantId);
+await visit('/operations');
+assert.equal(await office.inputValue(),offices[1].tenantId);
+console.log('Seleção de escritório entre Tarefas e Fiscal OK');
+assert.deepEqual(errors,[]);
+console.log('Fila e transições de tarefas OK');
+}finally{await browser.close()}

@@ -57,6 +57,31 @@ async function exercise() {
   {
     const {ProductionService}=await import('../apps/api/dist/production/production.service.js');
     const portal=new ProductionService(db);
+    await db.query('SAVEPOINT lifecycle');
+    const {ClientAccountsService}=await import('../apps/api/dist/portfolio/client-accounts.service.js');
+    const {EstablishmentsService}=await import('../apps/api/dist/portfolio/establishments.service.js');
+    const clients=new ClientAccountsService(db),companies=new EstablishmentsService(db);
+    const client=await clients.create({legalName:'Cliente provisório'});
+    const company=await companies.create({legalName:'Empresa provisória',cnpj:'12345678000195',clientAccountId:client.id});
+    await assert.rejects(companies.remove(company.id),{status:409});
+    assert.equal((await companies.update(company.id,{legalName:'Atualizada',status:'inactive'})).legalName,'Atualizada');
+    await clients.update(client.id,{status:'inactive'});
+    await db.query('SAVEPOINT linked');
+    await assert.rejects(clients.remove(client.id),{status:409});
+    await db.query('ROLLBACK TO SAVEPOINT linked');
+    await companies.update(company.id,{status:'active'});
+    await companies.update(company.id,{status:'inactive'});
+    await companies.remove(company.id);
+    await clients.remove(client.id);
+    const draft=await one(`INSERT INTO docs.documents(tenant_id,storage_key,file_name,media_type,byte_size,sha256,uploaded_by,department_code,scan_status)
+      VALUES ($1,$2,'origem.xml','application/xml',1,repeat('e',64),$3,'GENERAL','clean') RETURNING id`,[tenant,'DRAFT-'+key,user]);
+    await assert.rejects(portal.changeDocument(draft.id,{fileName:'troca.exe'}),{status:400});
+    assert.equal((await portal.changeDocument(draft.id,{fileName:'revisado.xml'})).fileName,'revisado.xml');
+    assert.equal((await portal.changeDocument(draft.id,{status:'archived'})).status,'archived');
+    await assert.rejects(portal.downloadDocument(draft.id),{status:404});
+    assert.equal((await portal.changeDocument(draft.id,{status:'active'})).status,'active');
+    await db.query('ROLLBACK TO SAVEPOINT lifecycle');
+    console.log('Gestão de contas, empresas e documentos OK');
     await db.query('SAVEPOINT portal');
     const options=async()=> (await portal.intakeOptions()).find(e=>e.id===establishmentId).services;
     assert.deepEqual(await options(),[]);
@@ -125,7 +150,14 @@ async function exercise() {
   const before=async()=>one('SELECT count(*) AS count FROM engine.executions WHERE tenant_id=$1',[tenant]);
   const count=await before();
   const preview=(await dashboard.fiscal(period)).fiscal;
-  assert.deepEqual(preview.taxes,[{code:'IBS',batch:linked.id,tax:'4500',base:'100000',credits:'0',status:'preview'}]);
+  assert.equal(preview.taxes.length,1);
+  const {lines:previewLines,sources:previewSources,...summary}=preview.taxes[0];
+  assert.deepEqual(summary,{code:'IBS',batch:linked.id,tax:'4500',base:'100000',credits:'0',status:'preview',regime:'GENERAL',version:1});
+  assert.deepEqual(previewSources,[{title:'Synthetic fixture',url:'https://example.invalid/fixture',checkedAt:'2026-01-01'}]);
+  assert.equal(previewLines.length,1);
+  assert.equal(previewLines[0].lineId,docId+'-1');
+  assert.equal(previewLines[0].taxCents,'4500');
+  assert.equal(previewLines[0].baseCents,'100000');
   assert.deepEqual((await dashboard.fiscal(period)).fiscal,preview);
   assert.equal((await dashboard.fiscal({...period,competence:'2026-11'})).fiscal.taxes.length,0);
   assert.equal((await dashboard.fiscal({...period,establishmentId:randomUUID()})).company,null);
@@ -143,6 +175,8 @@ async function exercise() {
   assert.equal((await dashboard.fiscal(period)).portfolio.find(r=>r.id===establishmentId).payable,'4500');
   assert.equal(persisted[0].status,'requires_review');
   assert.equal(persisted[0].tax,preview.taxes[0].tax);
+  assert.deepEqual(persisted[0].sources,previewSources);
+  assert.deepEqual(persisted[0].lines,previewLines);
   assert.equal(auto.result.netTaxCents,'4500');
   assert.equal(auto.result.lines[0].lineId,docId+'-1');
   await assert.rejects(linkedCalc(),{status:409});
