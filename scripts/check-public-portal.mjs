@@ -46,7 +46,7 @@ try{
   await button('Enviar pedido de proposta').click();
   await page.getByText(fakeId).waitFor();
   assert.deepEqual(sent,[{officeName:'Escritório de teste',email:'orbe@example.org',departments:['payroll'],companyCount:3,contactRequested:true}]);
-  await page.getByRole('link',{name:'Área do cliente'}).first().click();
+  await page.getByRole('link',{name:'Portal do cliente'}).first().click();
   await button('Entrar no portal').waitFor();
   await check('portal-entry');
   const intake=api+'/tenants/current/portal/intake';
@@ -70,8 +70,10 @@ try{
   await check('portal-mobile');
   await page.getByLabel('Assunto').fill('Rascunho');
   await tab.press('End');
+  await page.getByRole('tab',{name:'Entregas',selected:true}).waitFor();
   assert.equal(await page.getByRole('tab',{name:'Entregas'}).getAttribute('aria-selected'),'true');
   await page.keyboard.press('ArrowRight');
+  await page.getByRole('tab',{name:'Nova solicitação',selected:true}).waitFor();
   assert.equal(await page.getByLabel('Assunto').inputValue(),'Rascunho');
   await button('Cancelar edição').click();
   assert.equal(await page.getByLabel('Assunto').inputValue(),'');
@@ -93,6 +95,11 @@ try{
   assert.equal(posted[0].establishmentId,fakeId);
   await page.getByRole('button',{name:/Módulos/}).click();
   await page.getByRole('link',{name:'Assinatura e faturas'}).waitFor();
+  assert.equal(await page.getByRole('link',{name:'Administração',exact:true}).count(),0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+k');
+  await page.getByLabel('Pesquisar módulo').fill('CRM');
+  await page.getByText('Nenhum resultado. Tente outro termo.').waitFor();
   await page.keyboard.press('Escape');
   await page.setViewportSize({width:1280,height:830});
   await check('portal-wide');
@@ -123,16 +130,18 @@ try{
   await button('Cancelar envio').click();
   assert.equal(await button('Enviar e vincular').isEnabled(),false);
   await button('Desmarcar tarefa').click();
-  await page.getByText(/O arquivo ficará no GED/).waitFor();
+  await page.getByText(/O arquivo ficará em Documentos/).waitFor();
   await page.goto(home+'/departments/operations?view=corporateValidate');
   const filters=page.getByRole('navigation',{name:'Filtrar processos'});
   const options=page.getByRole('combobox',{name:'Processo'}).first().locator('option');
   for(const label of ['Societário','Pessoal','Fiscal','Contábil','Regras']){
     await filters.getByRole('button',{name:label,exact:true}).click();
+    await filters.getByRole('button',{name:label,exact:true,pressed:true}).waitFor();
     const names=await options.allInnerTexts();
-    assert.ok(names.length>0&&names.every(x=>x.startsWith((label==='Pessoal'?'DP':label)+' · ')),label);
+    assert.ok(names.length>0&&names.every(x=>x.startsWith(label+' · ')),label);
   }
   await filters.getByRole('button',{name:'Todos'}).click();
+  await filters.getByRole('button',{name:'Todos',pressed:true}).waitFor();
   assert.equal(await options.count(),78);
   await page.goto(home+'/departments/official?view=esocial');
   await page.getByRole('heading',{name:/eSocial · Preparar/}).waitFor();

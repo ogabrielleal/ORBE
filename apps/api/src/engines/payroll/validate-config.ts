@@ -23,6 +23,8 @@ const component=z.object({
 });
 const unique=(items:{code:string}[])=>new Set(items.map(r=>r.code)).size===items.length;
 const payroll=z.object({
+  unpaidProration:z.enum(['CALENDAR_DAYS','FIXED_30']).optional(),
+  leaveTreatment:z.partialRecord(z.enum(['SICK_LEAVE','MATERNITY','PATERNITY','OTHER']),z.enum(['PAID','UNPAID'])).optional(),
   vacationProration:z.enum(['CALENDAR_DAYS','FIXED_30']).optional(),
   fgtsRateBps:rate,admissionProration:z.enum(['CALENDAR_DAYS','FIXED_30']).optional(),
   socialSecurity:z.object({
@@ -40,7 +42,7 @@ const payroll=z.object({
       divisor:positive,additionalFractionDivisor:positive.optional(),additionalRateBps:rate.optional(),
       baseIncidences:incidence,additionalIncidences:incidence
     }).refine(v=>(v.additionalFractionDivisor===undefined)!==(v.additionalRateBps===undefined)).optional(),
-    thirteenth:z.object({annualDivisor:z.literal(12),incidences:incidence,advanceRateBps:rate.min(1).optional()}).optional(),
+    thirteenth:z.object({advanceProjection:z.enum(['YEAR_END','COMPETENCE']).optional(),annualDivisor:z.literal(12),incidences:incidence,advanceRateBps:rate.min(1).optional()}).optional(),
     proLabore:z.object({contributionBps:rate,cppBps:rate,maxBaseCents:money.refine(v=>Number(v)>0)}).optional(),
     terminationProfiles:z.array(z.object({code,fineRateBps:rate.optional(),
       noticeScale:z.object({initialDays:positive,daysPerCompletedYear:z.number().int().min(0),maximumDays:positive})

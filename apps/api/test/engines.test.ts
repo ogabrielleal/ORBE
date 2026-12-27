@@ -16,6 +16,16 @@ test('fiscal percentage calculation uses exact integer cents',()=>{
   assert.equal(result.totalTaxCents,'1000');
 });
 
+test('period rounding of percentage lines includes prior bases only once',()=>{
+  const rule={code:'DEMO',method:'PERCENTAGE' as const,rateBps:400};
+  const items=[{lineId:'a',ruleCode:rule.code,amountCents:'13'},{lineId:'b',ruleCode:rule.code,amountCents:'13'}];
+  const input={competence:'2026-12',regimeCode:'GENERAL',jurisdiction:{type:'FEDERAL' as const,code:'BR'},items};
+  const pack={schemaVersion:1 as const,currency:'BRL' as const,rules:[{...rule,roundingScope:'PERIOD' as const}]};
+  assert.equal(calculateFiscal(input,{...pack,rules:[rule]}).totalTaxCents,'2');
+  assert.equal(calculateFiscal(input,pack).totalTaxCents,'1');
+  assert.equal(calculateFiscal({...input,items:items.slice(1)},pack,items.slice(0,1)).totalTaxCents,'0');
+});
+
 test('fiscal Simples-style progressive effective rate is deterministic',()=>{
   const result=calculateFiscal({competence:'2026-12',regimeCode:'SN',jurisdiction:{type:'FEDERAL',code:'BR'},items:[{lineId:'1',ruleCode:'SN-TEST',amountCents:'100000',rbt12Cents:'1000000'}]}, {schemaVersion:1,currency:'BRL',rules:[{code:'SN-TEST',method:'SIMPLES_PROGRESSIVE',bands:[{upToCents:'2000000',rateBps:600,deductionCents:'5000'},{upToCents:null,rateBps:800,deductionCents:'10000'}]}]});
   assert.equal(result.totalTaxCents,'5500');

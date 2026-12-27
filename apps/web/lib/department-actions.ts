@@ -43,7 +43,7 @@ export const actions = {
     competence:'', monthsInService:1
   }),
   accountingReconcile: operation('Contábil · Conciliar extrato e razão', 'POST', 'accounting/reconciliations/calculate', {
-    establishmentId:'', competence:'', dateToleranceDays:0, bank:[movement], ledger:[movement]
+    establishmentId:'', competence:'', accountCode:'',dateToleranceDays:0, bank:[movement], replacesExecutionId:'',reason:''
   }),
   accountingDepreciations: operation('Contábil · Consultar depreciações', 'GET', 'accounting/depreciations'),
   accountingSourcePostings: operation('Contábil · Consultar integrações', 'GET', 'accounting/source-postings'),
@@ -84,7 +84,7 @@ export const actions = {
   terminationClose: operation('DP · Fechar rescisão aprovada e encerrar vínculos', 'POST', 'payroll/runs/:id/close-termination',{confirmTermination:false}),
   payrollRunClose: operation('DP · Fechar folha aprovada', 'POST', 'payroll/runs/:id/close'),
   fiscalFromBatch: operation('Fiscal · Apurar tributo pelo lote validado','POST','fiscal/calculate',{establishmentId:'',rulePackCode:'',competence:'2026-12',regimeCode:'',jurisdiction:{type:'FEDERAL',code:'BR'},documentBatchId:'',taxCode:'',rbt12Cents:'0',fs12Cents:'0',useBatchItems:true}),
-  fiscalCalculate: operation('Fiscal · Calcular apuração', 'POST', 'fiscal/calculate', {establishmentId:'UUID-ESTABELECIMENTO',rulePackCode:'FISCAL-2026',documentBatchId:'',competence:'2026-12',regimeCode:'GENERAL',jurisdiction:{type:'FEDERAL',code:'BR'},items:[{lineId:'ITEM-001',ruleCode:'',amountCents:'100000',rbt12Cents:'0',fs12Cents:'0',quantityMilli:'0',unit:'',accountingLossCents:'0',additionsCents:'0',exclusionsCents:'0',lossCarryforwardCents:'0',metadata:fiscalMetadata}]}),
+  fiscalCalculate: operation('Fiscal · Calcular apuração', 'POST', 'fiscal/calculate', {establishmentId:'UUID-ESTABELECIMENTO',rulePackCode:'FISCAL-2026',competence:'2026-12',regimeCode:'GENERAL',jurisdiction:{type:'FEDERAL',code:'BR'},items:[{lineId:'',ruleCode:'',amountCents:'0',rbt12Cents:'0',fs12Cents:'0',quantityMilli:'0',unit:'',accountingLossCents:'0',additionsCents:'0',exclusionsCents:'0',lossCarryforwardCents:'0',metadata:fiscalMetadata}]}),
   fiscalBatch: operation('Fiscal · Receber lote de documentos', 'POST', 'fiscal/documents/batches', {establishmentId:'UUID-ESTABELECIMENTO',competence:'2026-12',sourceCode:'PORTAL',documents:[{sourceDocumentId:'UUID-DOCUMENTO-GED',documentType:'NFE',documentKey:'CHAVE-OU-ID-FISCAL-UNICO',issuedAt:'2026-12-01',competence:'2026-12',grossAmountCents:'100000',taxAmountCents:'18000',contentHash:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',normalizedPayload:{metadata:fiscalMetadata,quantityMilli:'0',unit:''}}]}),
   fiscalReview: operation('Fiscal · Validar/rejeitar documento', 'POST', 'fiscal/documents/:id/review', {decision:'validated',message:''}),
   fiscalObligation: operation('Fiscal · Criar obrigação', 'POST', 'fiscal/obligations', {establishmentId:'UUID-ESTABELECIMENTO',competence:'2026-12',obligationCode:'OBRIGACAO-CODIGO',jurisdictionType:'FEDERAL',dueDate:'2027-01-20'}),
@@ -171,7 +171,7 @@ export function departmentRequest(key: ActionKey, target: string, document: stri
     }
     body[key === 'comparePeriod' ? 'reference' : key === 'rulesVersion' ? 'rules' : 'payload'] = content;
   }
-  for (const field of ['documentBatchId','preparedDocumentId','receiptDocumentId','sourceDocumentId','externalProtocol','validTo']) {
+  for (const field of ['replacesExecutionId','documentBatchId','preparedDocumentId','receiptDocumentId','sourceDocumentId','externalProtocol','validTo']) {
     if (body[field] === '') delete body[field];
   }
   if (key === 'fiscalObligationTransition') {

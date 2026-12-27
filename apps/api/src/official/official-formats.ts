@@ -42,7 +42,7 @@ type XmlValue = string | number | boolean | null | XmlValue[] | { [key: string]:
 const MAX_XML_BYTES = 10 * 1024 * 1024;
 const MAX_SPED_BYTES = 30 * 1024 * 1024;
 
-function safeXml(xml: string): XmlValue {
+export function safeXml(xml: string): XmlValue {
   if (typeof xml !== 'string' || !xml.trim()) throw new Error('XML content is required.');
   if (Buffer.byteLength(xml, 'utf8') > MAX_XML_BYTES) throw new Error('XML exceeds the 10 MB processing limit.');
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('DTD and entity declarations are not allowed.');
@@ -51,10 +51,10 @@ function safeXml(xml: string): XmlValue {
   return parser.parse(xml) as XmlValue;
 }
 
-function object(value: XmlValue | undefined): Record<string, XmlValue> | undefined {
+export function object(value: XmlValue | undefined): Record<string, XmlValue> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, XmlValue> : undefined;
 }
-function scalar(value: XmlValue | undefined): string | null {
+export function scalar(value: XmlValue | undefined): string | null {
   if (typeof value === 'string' || typeof value === 'number') return String(value).trim() || null;
   return null;
 }
@@ -64,7 +64,7 @@ function child(node: XmlValue | undefined, key: string): XmlValue | undefined {
   const found = Object.entries(record).find(([name]) => name.toLowerCase() === key.toLowerCase());
   return found?.[1];
 }
-function at(node: XmlValue | undefined, path: string[]): XmlValue | undefined {
+export function at(node: XmlValue | undefined, path: string[]): XmlValue | undefined {
   return path.reduce<XmlValue | undefined>((current, key) => child(current, key), node);
 }
 function firstScalar(node: XmlValue | undefined, paths: string[][]): string | null {
@@ -303,7 +303,7 @@ const ESOCIAL_EVENT_TAGS: Record<EsocialEventCode, string> = {
   'S-1299': 'evtFechaEvPer', 'S-2500': 'evtProcTrab', 'S-2501': 'evtTribProcTrab'
 };
 export function validateEsocialEventXml(xml: string, eventCode: EsocialEventCode) {
-  if (!(eventCode in ESOCIAL_EVENT_TAGS)) throw new Error('Unsupported eSocial event code.');
+  if (!Object.hasOwn(ESOCIAL_EVENT_TAGS,eventCode)) throw new Error('Unsupported eSocial event code.');
   const parsed = safeXml(xml);
   const root = object(parsed);
   if (!root || !Object.keys(root).some((key) => key.toLowerCase() === 'esocial')) throw new Error('eSocial XML must have an eSocial root element.');

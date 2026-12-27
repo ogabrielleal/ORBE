@@ -1,6 +1,10 @@
 'use client';
 
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { changeQuery } from '@/components/workspace';
+import { Icon } from '@/components/icon';
+import { areas, modules } from '@/lib/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from '../../../components/auth-provider';
 import { OfficeDefaults, type Office } from '../../../components/office-defaults';
@@ -11,7 +15,78 @@ import { Advance, ExamplePay, ExampleFinance, cents } from './pay-tools';
 import { type ActionKey } from '../../../lib/department-actions';
 import s from './dashboard.module.css';
 
-export const departments={fiscal:'Fiscal',accounting:'Contábil',payroll:'Pessoal'};
+function LeaveCalendar({data,month}:{data:Records;month:string}){
+  if(!data.leaves||!data.staff||data.unavailable?.includes('leaves'))return null;
+  const last=new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5)),0)).getUTCDate();
+  const reason:Record<string,string>={VACATION:'Férias',UNPAID:'Licença sem remuneração',SICK_LEAVE:'Doença',MATERNITY:'Maternidade',PATERNITY:'Paternidade',OTHER:'Outro afastamento'};
+  const staff=data.staff.filter(person=>person.category!=='PRO_LABORE');
+  if(!staff.length)return null;
+  return <section className={s.box}><h3>Dias por vínculo</h3>
+    {staff.map(person=>{
+      const periods=data.leaves!.filter(l=>l.employer===person.employer&&l.code===person.code&&['requested','approved'].includes(l.status));
+      const segments:{first:number;last:number;label:string}[]=[];
+      let paid=0,unpaid=0,review=0,vacation=0;
+      const slip=data.runs?.find(r=>r.type==='MONTHLY'&&r.status!=='cancelled'&&r.items?.some(i=>i.employeeId===person.id))?.items.find(i=>i.employeeId===person.id);
+      for(let d=1;d<=last;d++){
+        const day=month+'-'+String(d).padStart(2,'0');
+        if(day<person.admission||(person.termination&&day>person.termination))continue;
+        const l=periods.find(p=>p.start<=day&&p.finish>=day);
+        const applied=slip?.absencePeriods?.find(p=>p.id===l?.id)?.treatment;
+        let label=l?(reason[l.type]??l.type):'Remuneração mensal';
+        if(l?.status==='requested'){review++;label+=' · aguarda revisão';}
+        else if(l?.type==='VACATION')vacation++;
+        else if(l?.type==='UNPAID'||applied==='UNPAID')unpaid++;
+        else if(!l||applied==='PAID')paid++;
+        else {review++;label+=' · conferir regra';}
+        const previous=segments.at(-1);
+        if(previous?.label===label)previous.last=d;
+        else segments.push({first:d,last:d,label});
+      }
+      return <details key={person.id}><summary>{person.employer} · {person.code} — {paid} na mensal · {vacation} de férias · {unpaid} sem remuneração · {review} a conferir</summary>
+        <ul>{segments.map(p=><li key={p.first}>{p.first}{p.last!==p.first?' a '+p.last:''} · {p.label}</li>)}</ul>
+        {slip?.lines?.map((line,i)=><p key={i}>{line.description} · {brl(line.amountCents)}</p>)}
+      </details>;
+    })}
+  </section>;
+}
+
+function ReviewPanel({data,section,open,go}:{data:Records;section:string;open:(intent:Intent)=>void;go:(section:string)=>void}){
+  const state=data.accounting;
+  if(!state||!['close','statements','reconcile','integrations'].includes(section))return null;
+  const names={BALANCE_SHEET:'Balanço patrimonial',INCOME_STATEMENT:'DRE',CASH_FLOW:'Fluxo de caixa'};
+  const close=section==='close';
+  const sources=data.postingSources??[];
+  return <section className={s.box}>
+    {close&&<><h3>{state.closed?'Competência fechada':'Conferência para fechamento'}</h3>
+      {state.sources?.fiscal&&<p><Link href={'/departments/operations?module=fiscal&routine=close&competence='+data.competence}>Conferir e fechar o Fiscal</Link></p>}
+      {state.sources?.payroll&&<p><Link href={'/departments/operations?module=payroll&routine=close&competence='+data.competence}>Conferir e fechar a folha</Link></p>}
+      {state.pending>0&&<div className={s.command}><button onClick={()=>go('journal')}>Revisar lançamentos ({state.pending})</button></div>}
+    </>}
+    {(close||section==='integrations')&&!state.closed&&sources.length>0&&<>
+      <h3>Origens sem lançamento</h3>
+      <div className={s.command}>{sources.map(src=><button key={src.id} onClick={()=>open({
+        key:src.kind==='PAYROLL_RUN'?'accountingPayrollPost':'accountingFiscalPost',target:src.id})}>
+        Integrar {src.label} · {brl(src.amount)}</button>)}</div>
+    </>}
+    {(close||section==='statements')&&data.statements?.map(st=>
+      <div key={st.id??st.type} className={s.reviewRow}>
+        <span><strong>{names[st.type]}</strong> · {brl(st.total)} · {st.stale?'Desatualizada':title(st.status??'approved')}
+          {st.stale&&<> · Diferença {brl(st.difference)}</>}</span>
+        {!state.closed&&st.stale&&<button onClick={()=>open({key:'accountingStatement',statement:st.type,revisionId:st.id})}>Gerar nova versão</button>}
+        {!state.closed&&!st.stale&&st.status==='requires_review'&&<button onClick={()=>open({key:'accountingExecutionApprove',target:st.id})}>Revisar {names[st.type]}</button>}
+      </div>)}
+    {(close||section==='reconcile')&&data.reconciliations?.filter(r=>!close||r.status!=='superseded').map(r=>
+      <div key={r.id} className={s.reviewRow}>
+        <span><strong>Conciliação · {r.account??'Sem conta'}</strong> · {r.id.slice(0,8)} · {r.status==='superseded'?'Substituída':r.stale?'Desatualizada':r.outcome==='RECONCILED'?title(r.status):'Divergência'}
+        {' · Diferença '+brl(r.difference)}{r.previous&&' · Substitui '+r.previous.slice(0,8)+' · '+r.reason}</span>
+        {!state.closed&&r.status!=='superseded'&&<button onClick={()=>open({key:'accountingReconcile',revisionId:r.id})}>Substituir</button>}
+        {!state.closed&&r.status==='requires_review'&&r.outcome==='RECONCILED'&&!r.stale&&<button onClick={()=>open({key:'accountingExecutionApprove',target:r.id})}>Revisar conciliação</button>}
+      </div>)}
+    {data.unavailable?.some(key=>['reconciliations','postingSources','statements'].includes(key))&&<p role="status">Há dados de revisão indisponíveis. Confira suas permissões.</p>}
+  </section>;
+}
+
+export const departments={fiscal:modules.fiscal.title,accounting:modules.accounting.title,payroll:modules.payroll.title};
 type Fiscal={taxes:Tax[];regime?:string;pack?:string;jurisdictionType?:string;jurisdictionCode?:string;version?:number;notices:string[];closed:boolean;documents:number;gross:string;batches:number;validated:number;needsRevenue?:boolean;needsPayroll?:boolean};
 type Data=Records & {fiscal?:Fiscal;defaults?:Office};
 type History={rbt12Cents?:string;fs12Cents?:string};
@@ -178,7 +253,14 @@ export function Dashboard({department,render}:{department:Department;render:(sco
   const [view,setView]=useState<'overview'|'settings'|'operations'>('overview');
   const [revision,refresh]=useState(0);
   const [reportId,setReportId]=useState('');
-  const [section,setSection]=useState('overview');
+  const sections=navigation(department);
+  const requested=useSearchParams().get('routine');
+  const routeSection=sections.find(item=>item.id===requested)?.id??'overview';
+  const [section,selectSection]=useState(routeSection);
+  function setSection(id:string){
+    selectSection(id);
+    changeQuery({routine:id==='overview'?null:id});
+  }
   const [example,setExample]=useState<Intent>();
   const [demoId,setDemoId]=useState('demo1');
   const [scope,setScope]=useState<Scope>();
@@ -186,11 +268,11 @@ export function Dashboard({department,render}:{department:Department;render:(sco
   const [salary,setSalary]=useState('');
   const history={rbt12Cents:cents(revenue),fs12Cents:cents(salary)};
   const invalid=Boolean((revenue&&!history.rbt12Cents)||(salary&&!history.fs12Cents));
-  function reset(){
-    setExample(undefined);if(section==='settings')setSection('overview');setView('overview');setData(undefined);setScope(undefined);setError('');setSalary('');setRevenue('');setLoading(true);
+  function reset(initial=false){
+    setExample(undefined);if(!initial&&section==='settings')setSection('overview');setView('overview');setData(undefined);setScope(undefined);setError('');setSalary('');setRevenue('');setLoading(true);
   }
   function switchTenant(id:string,initial=false){
-    reset();setTenant(id);localStorage.setItem('orbe.activeTenant',id);
+    reset(initial);setTenant(id);localStorage.setItem('orbe.activeTenant',id);
     setCompany(localStorage.getItem('orbe:office:'+id)??'');
     const link=initial?new URLSearchParams(window.location.search).get('competence'):null;
     if(link&&monthPattern.test(link)){
@@ -243,7 +325,7 @@ export function Dashboard({department,render}:{department:Department;render:(sco
           const engines='/tenants/current/engines/';
           const sources:Record<string,string>={rules:engines+'rules/packs?departmentCode='+department.toUpperCase()};
           if(department==='payroll')Object.assign(sources,{leaves:endpoint+'leaves'+query,time:endpoint+'time'+query,agreements:endpoint+'agreements'+query});
-          if(department==='accounting')Object.assign(sources,{chart:engines+'accounting/chart-of-accounts',assets:endpoint+'assets'+query,statements:endpoint+'statements'+query});
+          if(department==='accounting')Object.assign(sources,{chart:engines+'accounting/chart-of-accounts',assets:endpoint+'assets'+query,statements:endpoint+'statements'+query,reconciliations:endpoint+'reconciliations'+query,postingSources:endpoint+'posting-sources'+query});
           if(department==='fiscal')sources.obligations=engines+'fiscal/obligations'+query;
           response.unavailable=[];
           await Promise.all(Object.entries(sources).map(async([key,url])=>{
@@ -273,16 +355,25 @@ export function Dashboard({department,render}:{department:Department;render:(sco
   const f=department==='fiscal'?shown?.fiscal:undefined;
   const selected=data?.company;
   const area=departments[department];
-  const sections=navigation(department);
   const current=sections.find(s=>s.id===section)??sections[0]!;
   const activeCompany=demo?shown?.companies.find(c=>c.id===demoId):selected;
   const tables=shown?reports(department,shown,f?.taxes??[],activeCompany?.id):[];
   const visible=tables.filter(t=>section==='reports'?t.id!=='portfolio':t.sections.includes(section));
   const selectedReport=tables.find(t=>t.id===reportId);
+  // Voltar e Avançar não devem manter o formulário de outra rotina.
+  useEffect(()=>{
+    if(routeSection!==section){
+      selectSection(routeSection);setReportId('');setScope(undefined);setExample(undefined);
+      if(routeSection!=='settings'&&view!=='overview')overview();
+    }
+  },[routeSection]);
+  useEffect(()=>{
+    if(section==='settings'&&data&&view==='overview')setView('settings');
+  },[section,data,view]);
   function go(id:string){
     if(busy)return;
     setReportId('');setSection(id);setScope(undefined);setExample(undefined);
-    if(id==='settings')setView('settings');
+    if(id==='settings'&&data)setView('settings');
     else if(view!=='overview')overview();
     requestAnimationFrame(()=>document.getElementById('moduleContent')?.focus({preventScroll:true}));
   }
@@ -334,9 +425,9 @@ export function Dashboard({department,render}:{department:Department;render:(sco
   const quick=shortcuts[department].map(id=>sections.find(item=>item.id===id)!);
   if(!auth.authenticated)return <main className="engine-shell"><h1>{area}</h1><button onClick={()=>void auth.login()}>Entrar</button></main>;
   return <main className={s.page}>
-    <header className={s.heading}><div><small>ORBE / DEPARTAMENTOS</small><h1>{area}</h1></div>
-      <nav aria-label="Departamentos">{Object.entries(departments).map(([id,name])=>
-        <Link href={'/departments/operations?module='+id} key={id} aria-current={id===department?'page':undefined}>{name}</Link>)}</nav>
+    <header className={s.heading}><h1>{area}</h1>
+      <nav aria-label="Departamentos">{areas.map(id=>
+        <Link href={modules[id].href} key={id} aria-current={id===department?'page':undefined}>{modules[id].title}</Link>)}</nav>
     </header>
     <div className={s.controls}>
       {members.length>1&&<label>Escritório<select disabled={busy} value={tenant} onChange={e=>switchTenant(e.target.value)}>{members.map(m=><option key={m.tenantId} value={m.tenantId}>{m.legalName}</option>)}</select></label>}
@@ -364,8 +455,8 @@ export function Dashboard({department,render}:{department:Department;render:(sco
       <label className={s.mobileNav}>Rotinas de {area}<select value={section} disabled={busy} onChange={e=>go(e.target.value)}>{sections.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       <nav className={s.sidebar} aria-label={'Rotinas de '+area}>
         {sections.map((item,i)=><button key={item.id} disabled={busy} aria-current={item.id===section?'page':undefined}
-          onClick={()=>go(item.id)}><span aria-hidden="true">{i===0?'⌂':item.id==='settings'?'⚙':String(i).padStart(2,'0')}</span>{item.name}</button>)}
-        <Link href={"/departments/official?view="+({payroll:"esocial",accounting:"ecd",fiscal:"xml"})[department]}>{({payroll:"Eventos do eSocial",accounting:"Validar ECD",fiscal:"XML e SPED"})[department]} ↗</Link>
+          onClick={()=>go(item.id)}><span aria-hidden="true">{i===0?<Icon name="home" size={16}/>:item.id==='settings'?<Icon name="settings" size={16}/>:String(i).padStart(2,'0')}</span>{item.name}</button>)}
+        <Link href={"/departments/official?view="+({payroll:"esocial",accounting:"ecd",fiscal:"xml"})[department]}>{({payroll:"eSocial",accounting:"ECD contábil",fiscal:"XML fiscal"})[department]} ↗</Link>
       </nav>
       <div id="moduleContent" tabIndex={-1} className={s.content}>
         <div className={s.sectionHead}><div><h2>{current.name}</h2><small>{section==='portfolio'?shown?.companies.length+' empresas ativas':demo?activeCompany?.name:selected?'CNPJ '+cnpj(selected.cnpj)+(f?.regime?' · '+f.regime:'')+(f?.version?' · '+f.pack+' v'+f.version:''):''}</small></div>
@@ -392,6 +483,7 @@ export function Dashboard({department,render}:{department:Department;render:(sco
               <button key={i} disabled={busy} onClick={()=>void operate(intent)}>{labelOf(intent)}</button>)}</div>}
             {example&&!example.mode&&<ExampleFinance key={example.statement??example.key} tenant={tenant} month={month} intent={example}/>}
             {example?.mode&&<ExamplePay key={example.mode} mode={example.mode} tenant={tenant} month={month}/>}
+            {department==='payroll'&&['vacations','monthly','close'].includes(section)&&<LeaveCalendar data={shown} month={month}/>}
             {section==='advance'&&<Advance staff={shown.staff??[]} percent={demo?'30':shown.defaults?.preferences.advancePercent} open={demo?undefined:operate}/>}
             {!['reports','rules','docs','obligations','assess','journal','accounts','assets','integrations','reconcile','statements'].includes(section)&&<Summary data={shown} area={department} section={section} go={go}/>}
             {section==='overview'&&department==='payroll'&&<PayTaxes runs={shown.runs??[]} go={go}/>}
@@ -399,8 +491,9 @@ export function Dashboard({department,render}:{department:Department;render:(sco
             {section==='overview'&&department==='accounting'&&<section className={s.box}><h3>Movimentação por conta</h3>
               {shown.accounting?.accounts.slice(0,5).map(a=><button key={a.code} className={s.account} onClick={()=>go('balance')}><span>{a.code} · {a.name}</span><b>{brl(BigInt(a.debit)-BigInt(a.credit))}</b></button>)}
               {!shown.accounting?.accounts.length&&<p>Sem lançamentos postados nesta competência.</p>}</section>}
-            {f&&['overview','taxes','assess'].includes(section)&&<Taxes data={f} open={selected?line=>void operate({key:'fiscalFromBatch'},line):undefined}/>}
+            {f&&['overview','taxes','assess','close'].includes(section)&&<Taxes data={f} open={selected?line=>void operate({key:'fiscalFromBatch'},line):undefined}/>}
             {section==='unions'&&<p className={s.caption}>Confira a categoria, a vigência, as progressões por tempo de serviço e os adicionais. Biênios, triênios e quinquênios dependem das regras do instrumento cadastrado.</p>}
+            {department==='accounting'&&!demo&&<ReviewPanel data={shown} section={section} open={operate} go={go}/>}
             {section==='close'&&<p className={s.caption}>Confira os registros pendentes antes de aprovar ou fechar a competência.</p>}
             {section==='rules'&&demo&&<Link href="/departments/operations?view=rulesCreate">Abrir cadastro de regras do escritório →</Link>}
             {visible.length>0&&<ReportTable key={reportId} tables={section==='reports'&&selectedReport?[selectedReport,...visible.filter(t=>t!==selectedReport)]:visible} heading={heading} month={month} open={demo?undefined:operate} select={choose} unavailable={shown.unavailable}/>}

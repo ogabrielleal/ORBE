@@ -1,14 +1,16 @@
+import { matchesSearch } from '@/lib/record-list';
+import { SearchField } from '@/components/record-list';
 import {useState} from 'react';
 import {labelOf,type Intent,type Department} from './routines';
 import s from './dashboard.module.css';
 
 type Cents=string|null;
 export type Staff={id:string;employerId:string;code:string;employer:string;category:string;admission:string;termination:string|null;salary:string;status:string};
-export type Slip={employeeId:string;code:string;gross:string;net:string;deductions:string;inss:Cents;irrf:Cents;fgts:Cents;advance?:Cents;installment?:string};
+export type Slip={lines?:{description:string;amountCents:string}[];absencePeriods?:{id:string;treatment:string}[];employeeId:string;code:string;gross:string;net:string;deductions:string;inss:Cents;irrf:Cents;fgts:Cents;advance?:Cents;installment?:string};
 export type Run={id:string;type:string;employer:string;net:string;gross:string;deductions:string;charges:Cents;items:Slip[];status:string};
 export type Tax={id?:string;rbt12?:Cents;code:string|null;status:string;tax:string;credits:string;batch:string|null;base:Cents};
 type Entry={id:string;number:string;date:string;description:string;source:string;debit:string;credit:string;status:string};
-export type Accounting={posted:number;pending:number;closed:boolean;accounts:{code:string;name:string;debit:string;credit:string}[];entries:Entry[]};
+export type Accounting={sources?:{payroll:boolean;fiscal:boolean};posted:number;pending:number;closed:boolean;accounts:{code:string;name:string;debit:string;credit:string}[];entries:Entry[]};
 export type Company={id:string;name:string;cnpj:string};
 type Summary={id:string;inss?:Cents;irrf?:Cents;fgts?:Cents;net?:Cents;staff?:number;runs?:number;posted?:number;pending?:number;debit?:Cents;credit?:Cents;payable?:Cents;credits?:Cents;documents?:number;gross?:Cents};
 type Allowance={code:string;minimumServiceMonths?:number;repeatEveryMonths?:number;adjustmentBps?:number;rateBps?:number};
@@ -20,13 +22,15 @@ export type Records={
   agreements?:{id:string;employer:string;code:string;category:string;union:string;start:string;finish:string;status:string;progressions?:Allowance[];extras?:Allowance[]}[];
   accounting?:Accounting;chart?:{accountCode:string;accountName:string;accountType:string;normalSide:string;active:boolean}[];
   assets?:{id:string;code:string;description:string;date:string;cost:string;depreciation:Cents;status:string;runStatus?:string;runId?:string}[];
-  ledger?:{number:string;code:string;date:string;debit:string;credit:string;description:string}[];
+  ledger?:{reference?:string|null;number:string;code:string;date:string;debit:string;credit:string;description:string}[];
   documents?:{id:string;eligible?:boolean;type:string;key:string;batch:string;date:string;gross:string;status:string}[];
   lots?:{id:string;count:number;status:string}[];
   obligations?:{id:string;obligationCode:string;dueDate:string;status:string;jurisdictionType:string}[];
   rules?:{id:string;code:string;name:string;activeVersion:number;activeVersionId:string;versionStatus:string;status:string}[];
   unavailable?:string[];months?:string[];
-  statements?:{type:'BALANCE_SHEET'|'INCOME_STATEMENT'|'CASH_FLOW';start:string|null;total:string;lines:{label:string;amountCents:string}[]}[];
+  postingSources?:{id:string;kind:string;label:string;amount:string}[];
+  reconciliations?:{id:string;account:string|null;outcome:string;status:string;previous:string|null;reason:string|null;difference:string|null;stale:boolean}[];
+  statements?:{id?:string;status?:string;stale?:boolean;difference?:string;mapping?:import('../../../lib/department-actions').FormData[];type:'BALANCE_SHEET'|'INCOME_STATEMENT'|'CASH_FLOW';start:string|null;total:string;lines:{label:string;amountCents:string}[]}[];
 };
 const captions:Record<string,string>={preview:'Prévia',draft:'Rascunho',approved:'Aprovado',closed:'Fechado',active:'Ativo',inactive:'Inativo',pending:'Pendente',posted:'Postado',requires_review:'Em revisão',under_review:'Em revisão',in_review:'Em revisão',requested:'Solicitado',cancelled:'Cancelado',validated:'Validado',rejected:'Rejeitado',transmitted:'Transmitido',terminated:'Desligado',in_progress:'Em andamento',prepared:'Preparado',reviewed:'Revisado',received:'Recebido',MONTHLY:'Mensal',ADVANCE:'1ª parcela',FINAL:'Quitação',VACATION:'Férias',THIRTEENTH:'13º salário',PRO_LABORE:'Pró-labore',TERMINATION:'Rescisão',COMPLEMENTARY:'Complementar',DEBIT:'Devedora',CREDIT:'Credora',ASSET:'Ativo',LIABILITY:'Passivo',EQUITY:'Patrimônio líquido',REVENUE:'Receita',EXPENSE:'Despesa',FEDERAL:'Federal',STATE:'Estadual',MUNICIPAL:'Municipal',MANUAL:'Manual',PAYROLL_RUN:'Folha',FISCAL_ASSESSMENT:'Fiscal',DEPRECIATION_RUN:'Depreciação'};
 export const title=(value?:string)=>value?captions[value]??value.replaceAll('_',' '):'—';
@@ -137,6 +141,7 @@ export function reports(dept:Department,data:Records,taxes:Tax[],id=data.company
     const names={BALANCE_SHEET:'Balanço patrimonial',INCOME_STATEMENT:'DRE',CASH_FLOW:'Fluxo de caixa'};
     const totals={BALANCE_SHEET:'Diferença entre os lados',INCOME_STATEMENT:'Resultado',CASH_FLOW:'Variação de caixa'};
     for(const st of data.statements??[]){
+      if(st.stale||st.status==='requires_review')continue;
       const start=st.start==='INCEPTION'?'Início dos registros':st.start??'Início não informado';
       add('statement-'+st.type,names[st.type],'statements','Linha|Valor',
         [...st.lines.map(row=>({cells:[row.label,brl(row.amountCents)]})),{cells:[totals[st.type],brl(st.total)]}],
@@ -193,8 +198,8 @@ export function ReportTable({tables,month,heading,open,select,unavailable=[]}:{t
   const [page,setPage]=useState(0);
   const report=tables.find(t=>t.id===tab)??tables[0];
   if(!report)return null;
-  const filtered=report.rows.filter(r=>r.cells.join(' ').toLowerCase().includes(query.trim().toLowerCase()));
-  const from=page*12;
+  const filtered=report.rows.filter(r=>matchesSearch(r.cells.join(' '),query));
+  const from=Math.min(page,Math.max(0,Math.ceil(filtered.length/12)-1))*12;
   const missing=unavailable.includes(report.id)||(report.id==='extras'&&unavailable.includes('agreements'));
   return <section className={s.report}>
     {tables.length>1&&<nav className={s.subtabs} aria-label="Relatórios disponíveis">{tables.map(t=><button key={t.id} aria-pressed={report===t} onClick={()=>{setTab(t.id);setQuery('');setPage(0);}}>{t.label}</button>)}</nav>}
@@ -203,8 +208,11 @@ export function ReportTable({tables,month,heading,open,select,unavailable=[]}:{t
       <button disabled={!filtered.length} onClick={()=>window.print()}>Imprimir / PDF</button></div></div>
     {report.note&&<p>{report.note}</p>}
     {missing?<p role="status">Dados indisponíveis. Verifique a permissão para esta consulta e atualize o painel.</p>:<>
-    {report.rows.length>0&&report.id!=='portfolio'&&<input className={s.search} value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}} type="search" aria-label="Filtrar relatório" placeholder="Filtrar registros…"/>}
-    <div className={s.gridScroll}><table><thead><tr>{report.columns.map(c=><th key={c}>{c}</th>)}{filtered.some(row=>(open&&row.open)||row.companyId)&&<th className={s.hidePrint}>Ação</th>}</tr></thead>
+    {report.rows.length>0&&<div className="list-tools">
+      <SearchField label="Filtrar relatório" query={query} change={value=>{setQuery(value);setPage(0);}}/>
+      {query&&<button className="list-reset" type="button" onClick={()=>{setPage(0);setQuery('');}}>Limpar filtros</button>}
+    </div>}
+    <div className={s.gridScroll} tabIndex={0}><table aria-label={report.label}><thead><tr>{report.columns.map(c=><th key={c}>{c}</th>)}{filtered.some(row=>(open&&row.open)||row.companyId)&&<th className={s.hidePrint}>Ação</th>}</tr></thead>
       <tbody>{filtered.map((row,i)=><tr key={i} className={i<from||i>=from+12?s.offPage:undefined}>
         {row.cells.map((cell,j)=><td key={j}>{cell}</td>)}
         {open&&row.open&&<td className={s.hidePrint}><button onClick={()=>open(row.open!)}>{labelOf(row.open)}</button></td>}

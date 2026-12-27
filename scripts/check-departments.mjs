@@ -378,9 +378,10 @@ async function exercise() {
     entryDate,salaryExpenseAccount:debit,employerChargeExpenseAccount:debit,netPayableAccount:credit,
     deductionsPayableAccount:credit,employerChargesPayableAccount:credit
   }));
-  const movement = {date:entryDate,amountCents:'500'};
-  const reconciliation = await engine.reconcile(user,{...period,
-    bank:[{...movement,id:'bank'}],ledger:[{...movement,id:'ledger'}]});
+  const bank=(await dashboard.accounting(period)).ledger.filter(row=>row.code===debit)
+    .map((row,index)=>({date:row.date,amountCents:String(BigInt(row.debit)-BigInt(row.credit)),id:'bank-'+index}));
+  assert.equal(bank.reduce((n,row)=>n+BigInt(row.amountCents),0n),145014n);
+  const reconciliation = await engine.reconcile(user,{...period,accountCode:debit,bank});
   assert.equal(reconciliation.result.status,'RECONCILED');
   const statement = await engine.calculateStatement(user,{...period,statementType:'BALANCE_SHEET',
     mapping:[{lineCode:'CASH',label:'Caixa',lineType:'DETAIL',accountCodes:[debit]}]});

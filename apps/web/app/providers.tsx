@@ -7,7 +7,7 @@ import { AuthProvider } from '../components/auth-provider';
 
 export function Providers({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  if(pathname==='/servicos')return <>{children}</>;
+  if(pathname==='/'||pathname==='/servicos')return <>{children}</>;
   return <AuthProvider><Workspace>{children}</Workspace></AuthProvider>;
 }
 export { useAuth } from '../components/auth-provider';

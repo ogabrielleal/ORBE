@@ -1,4 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { checkEndpoint, checkEnvironment, esocialConsult, esocialSend, type Environment } from './esocial-communication.js';
+import { at, safeXml, scalar, validateEsocialEventXml, type EsocialEventCode } from './official-formats.js';
+import { gzipSync } from 'node:zlib';
 import { GovernmentTransport } from './government-transport.js';
 import { OfficialSecurityService } from './official-security.service.js';
 import { OfficialXsdValidator } from './official-xsd-validator.js';
@@ -15,10 +18,6 @@ function soapEnvelope(xml: string) {
 }
 
 function wrapSoapBody(systemCode:string,xml:string,extra:Record<string,unknown>) {
-  if(systemCode==='ESOCIAL') {
-    const namespace=String(extra.esocialSoapNamespace??'http://www.esocial.gov.br/servicos/empregador/enviarloteeventos/v1_1_0');
-    return `<EnviarLoteEventos xmlns="${namespace}"><loteEventos grupo="1"><evento>${xml}</evento></loteEventos></EnviarLoteEventos>`;
-  }
   const defaultElement=systemCode==='SEFAZ_CTE'?'cteDadosMsg':systemCode==='SEFAZ_NFE'||systemCode==='SEFAZ_NFCE'?'nfeDadosMsg':'';
   const element=String(extra.soapBodyElement??defaultElement);
   if(!element) throw new BadRequestException(`Connector ${systemCode} must define extraConfig.soapBodyElement for its provider-specific SOAP contract.`);
@@ -36,22 +35,27 @@ export class OfficialGovernmentAdaptersService {
     const signed=await this.signer.signEsocial(input.xml,credential.pfx,credential.passphrase,input.eventTag);
     const xsd=await this.xsd.validate('ESOCIAL',signed);
     if(!xsd.valid) throw new BadRequestException(`Generated eSocial XML failed official XSD validation: ${xsd.errors.join('; ')}`);
-    const verification=await this.signature.verify(signed);
+    const verification=await this.signature.verify(signed,input.eventTag);
     if(!verification.verified) throw new BadRequestException(`Generated XMLDSig could not be verified against the configured ICP-Brasil trust bundle: ${verification.report}`);
     return {signedXml:signed,certificateSubject:credential.subject,certificateValidUntil:credential.validUntil,revocationCheck:credential.revocationStatus,xsdVersion:xsd.schemaVersion,signatureVerified:true};
   }
 
   async testConnector(connectorId: string) {
     const connector = await this.security.connectorForTest(connectorId);
+    checkEndpoint(connector.systemCode,connector.environment,connector.endpointUrl);
+    if(connector.systemCode==='ESOCIAL'){
+      if(typeof connector.extraConfig?.consultEndpointUrl!=='string')throw new BadRequestException('Configure a consulta do eSocial.');
+      checkEndpoint('ESOCIAL',connector.environment,connector.extraConfig.consultEndpointUrl);
+    }
     if (!connector.certificateId) throw new BadRequestException('Connector has no client certificate configured.');
     const purpose = this.certificatePurpose(connector.systemCode);
     const credential = await this.security.credentialMaterial(connector.certificateId,purpose);
     const response = await this.transport.request({url:connector.endpointUrl,method:'HEAD',tls:{pfx:credential.pfx,passphrase:credential.passphrase},timeoutMs:15_000,maxResponseBytes:64*1024});
-    const primaryOk = response.status < 400 || response.status === 405;
+    const primaryOk = (response.status>=200 && response.status<300) || response.status === 405;
     const checks=[{endpoint:'send',status:response.status,ok:primaryOk}];
     if(connector.systemCode==='ESOCIAL' && typeof connector.extraConfig?.consultEndpointUrl==='string'){
       const consult=await this.transport.request({url:connector.extraConfig.consultEndpointUrl,method:'HEAD',tls:{pfx:credential.pfx,passphrase:credential.passphrase},timeoutMs:15_000,maxResponseBytes:64*1024});
-      checks.push({endpoint:'consult',status:consult.status,ok:consult.status<400||consult.status===405});
+      checks.push({endpoint:'consult',status:consult.status,ok:(consult.status>=200&&consult.status<300)||consult.status===405});
     }
     const success=checks.every((item)=>item.ok);
     await this.security.updateConnectorTest(connectorId,success,checks.map((item)=>`${item.endpoint}: HTTP ${item.status}`).join('; '));
@@ -66,12 +70,41 @@ export class OfficialGovernmentAdaptersService {
     await this.security.assertProcuration(connector.procurationId,input.grantorCnpj,input.operation==='emit'?'NFSE_EMIT':'NFSE_READ');
     if (input.operation==='emit') {
       safeXmlBody(input.xmlDps);
+      checkEndpoint(connector.systemCode,connector.environment,connector.endpointUrl);
+      const national=connector.systemCode==='NFSE_NACIONAL';
+      let dpsId:string|null=null;
+      if(national){
+        const root=safeXml(input.xmlDps);
+        checkEnvironment(connector.environment,scalar(at(root,['DPS','infDPS','tpAmb'])));
+        const provider=scalar(at(root,['DPS','infDPS','prest','CNPJ']));
+        if(provider&&provider!==input.grantorCnpj.replace(/[^A-Za-z0-9]/g,'').toUpperCase())
+          throw new BadRequestException('O CNPJ do prestador da DPS difere do estabelecimento selecionado.');
+        dpsId=scalar(at(root,['DPS','infDPS','@_Id']));
+        if(!dpsId)throw new BadRequestException('Informe o identificador da DPS antes de transmitir.');
+      }
       const schema=await this.xsd.validate('NFSE_NACIONAL',input.xmlDps,connector.apiVersion);
       if (!schema.valid) throw new BadRequestException(`NFS-e DPS XSD validation failed or official schema is unavailable: ${schema.errors.join('; ')}`);
-      const signature=await this.signature.verify(input.xmlDps);
+      const signature=await this.signature.verify(input.xmlDps,'infDPS');
       if(!signature.verified) throw new BadRequestException(`NFS-e DPS XMLDSig verification failed: ${signature.report}`);
-      const response=await this.transport.request({url:new URL('nfse', connector.endpointUrl.endsWith('/') ? connector.endpointUrl : `${connector.endpointUrl}/`).toString(),method:'POST',tls:{pfx:credential.pfx,passphrase:credential.passphrase},headers:{'content-type':'application/xml; charset=utf-8','accept':'application/xml'},body:input.xmlDps});
-      return {httpStatus:response.status,environment:connector.environment,body:response.body.toString('utf8'),schemaVersion:schema.schemaVersion,transmissionAttempted:true,officialReceiptDetected:response.status>=200&&response.status<300};
+      const url=new URL('nfse',connector.endpointUrl.replace(/\/?$/,'/')).toString();
+      const payload=national?JSON.stringify({dpsXmlGZipB64:gzipSync(input.xmlDps).toString('base64')}):input.xmlDps;
+      const media=national?'application/json':'application/xml';
+      const response=await this.transport.request({url,method:'POST',tls:{pfx:credential.pfx,passphrase:credential.passphrase},
+        headers:{'content-type':media+'; charset=utf-8',accept:media},body:payload}).catch(()=>null);
+      const httpStatus=response?.status??0;
+      const body=response?.body.toString('utf8')??'';
+      let accessKey:string|null=null;
+      if(national&&httpStatus>=200&&httpStatus<300){
+        try{
+          const result=JSON.parse(body);
+          if(result?.tipoAmbiente===(connector.environment==='HOMOLOGATION'?2:1)&&result.idDps===dpsId&&
+             typeof result.chaveAcesso==='string'&&/^[0-9A-Z]{50}$/.test(result.chaveAcesso)&&
+             typeof result.nfseXmlGZipB64==='string'&&result.nfseXmlGZipB64.length>0&&!result.erros?.length)
+            accessKey=result.chaveAcesso;
+        }catch{ /* A non-JSON response cannot confirm the requested DPS. */ }
+      }
+      return {httpStatus,environment:connector.environment,body:national?'':body,accessKey,
+        schemaVersion:schema.schemaVersion,transmissionAttempted:true,officialReceiptDetected:false};
     }
     throw new BadRequestException('Consult operations require an access key or DPS identifier; use the dedicated consultation endpoint.');
   }
@@ -137,6 +170,7 @@ export class OfficialGovernmentAdaptersService {
     const connector=await this.security.connector(input.connectorId);
     if(!SOAP_SYSTEMS.has(connector.systemCode)) throw new BadRequestException('Selected connector does not use the SOAP adapter.');
     if(input.expectedEnvironment && connector.environment!==input.expectedEnvironment) throw new BadRequestException(`Connector environment ${connector.environment} does not match package environment ${input.expectedEnvironment}.`);
+    checkEndpoint(connector.systemCode,connector.environment,connector.endpointUrl);
     const purpose=this.certificatePurpose(connector.systemCode);
     const credential=await this.security.credentialMaterial(connector.certificateId,purpose);
     await this.security.assertGrantorEstablishment(input.grantorCnpj);
@@ -153,28 +187,46 @@ export class OfficialGovernmentAdaptersService {
     if(schemaSystem){
       const schema=await this.xsd.validate(schemaSystem,input.xml);
       if(!schema.valid) throw new BadRequestException(`Official XSD validation failed or schema package is missing: ${schema.errors.join('; ')}`);
-      const sig=await this.signature.verify(input.xml);
+      const idElement=schemaSystem==='ESOCIAL'?validateEsocialEventXml(input.xml,input.eventCode as EsocialEventCode).eventTag:
+        schemaSystem==='NFE'||schemaSystem==='NFCE'?'infNFe':schemaSystem==='CTE'?'infCte':undefined;
+      const sig=await this.signature.verify(input.xml,idElement);
       if(!sig.verified) throw new BadRequestException(`${schemaSystem} XMLDSig verification failed: ${sig.report}`);
+    }
+    if(connector.systemCode==='ESOCIAL'){
+      const message=esocialSend(input,connector.environment,credential.subject,connector.extraConfig?.transmitterRegistration);
+      // A transport failure after starting a POST is ambiguous. Do not enable automatic retry.
+      const response=await this.transport.request({url:connector.endpointUrl,method:'POST',
+        tls:{pfx:credential.pfx,passphrase:credential.passphrase},...message}).catch(()=>null);
+      return {systemCode:connector.systemCode,environment:connector.environment,certificateId:credential.id,
+        httpStatus:response?.status??0,response:response?.body.toString('utf8')??'',
+        schemaValidated:true,signatureVerified:true,transmissionAttempted:true};
+    }
+    if(connector.systemCode.startsWith('SEFAZ_')){
+      const xml=safeXml(input.xml);
+      const kind=connector.systemCode==='SEFAZ_CTE'?'CTe':'NFe';
+      const docs=at(xml,['envi'+kind,kind]);
+      const batch=Array.isArray(docs)?docs:[docs];
+      for(const doc of batch)checkEnvironment(connector.environment,scalar(at(doc,['inf'+kind,'ide','tpAmb'])));
     }
     const bodyXml=wrapSoapBody(connector.systemCode,input.xml,connector.extraConfig??{});
     const response=await this.transport.request({url:connector.endpointUrl,method:'POST',tls:{pfx:credential.pfx,passphrase:credential.passphrase},headers:{'content-type':`application/soap+xml; charset=utf-8${connector.soapAction?`; action="${connector.soapAction.replace(/"/g,'')}"`:''}`,'accept':'application/soap+xml, text/xml'},body:soapEnvelope(bodyXml)});
     return {systemCode:connector.systemCode,environment:connector.environment,httpStatus:response.status,response:response.body.toString('utf8'),schemaValidated:Boolean(schemaSystem),signatureVerified:Boolean(schemaSystem),transmissionAttempted:true};
   }
 
-  async consultEsocial(input:{connectorId:string;grantorCnpj:string;protocol:string}) {
+  async consultEsocial(input:{connectorId:string;grantorCnpj:string;protocol:string;expectedEnvironment:Environment;expectedCertificateId?:string}) {
     if(!/^[A-Z0-9.-]{8,80}$/i.test(input.protocol)) throw new BadRequestException('Invalid eSocial transmission protocol.');
     const connector=await this.security.connector(input.connectorId);
     if(connector.systemCode!=='ESOCIAL') throw new BadRequestException('eSocial consultation requires an eSocial connector.');
+    if(connector.environment!==input.expectedEnvironment)throw new BadRequestException('Ambiente de consulta diferente do envio.');
+    if(input.expectedCertificateId&&input.expectedCertificateId!==connector.certificateId)
+      throw new BadRequestException('Use o mesmo certificado do envio.');
     const consultUrl=connector.extraConfig?.consultEndpointUrl;
     if(typeof consultUrl!=='string' || !consultUrl) throw new BadRequestException('Configure extraConfig.consultEndpointUrl with the official eSocial consultation WebService URL.');
+    checkEndpoint('ESOCIAL',connector.environment,consultUrl);
     const credential=await this.security.credentialMaterial(connector.certificateId,'ESOCIAL');
     await this.security.assertGrantorEstablishment(input.grantorCnpj);
-    // eSocial requires the same client certificate used for transmission; the official developer manual does not require a separate procuration link.
-    const namespace=String(connector.extraConfig?.esocialConsultNamespace??'http://www.esocial.gov.br/servicos/empregador/consultarloteeventos/v1_1_0');
-    const body=`<ConsultarLoteEventos xmlns="${namespace}"><consulta><protocoloEnvio>${input.protocol}</protocoloEnvio></consulta></ConsultarLoteEventos>`;
-    const envelope=`<?xml version="1.0" encoding="UTF-8"?><soap12:Envelope xmlns:soap12="http://www.w3.org/2003/05/soap-envelope"><soap12:Header/><soap12:Body>${body}</soap12:Body></soap12:Envelope>`;
-    const action=String(connector.extraConfig?.consultSoapAction??'');
-    const response=await this.transport.request({url:consultUrl,method:'POST',tls:{pfx:credential.pfx,passphrase:credential.passphrase},headers:{'content-type':`application/soap+xml; charset=utf-8${action?`; action="${action.replace(/[\"\r\n]/g,'')}"`:''}`,'accept':'application/soap+xml, text/xml'},body:envelope});
+    const response=await this.transport.request({url:consultUrl,method:'POST',
+      tls:{pfx:credential.pfx,passphrase:credential.passphrase},...esocialConsult(input.protocol)});
     return {httpStatus:response.status,environment:connector.environment,response:response.body.toString('utf8'),protocol:input.protocol};
   }
 

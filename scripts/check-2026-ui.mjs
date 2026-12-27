@@ -73,7 +73,7 @@ const report=async(c,name,values)=>{
   return csv;
 };
 try{
-  await page.goto(origin);
+  await page.goto(origin+'/inicio');
   await page.locator('#username').fill(process.env.ORBE_DEV_USER_EMAIL);
   await page.locator('#password').fill(process.env.ORBE_DEV_USER_PASSWORD);
   await page.locator('#kc-login').click();

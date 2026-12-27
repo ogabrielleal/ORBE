@@ -1,3 +1,4 @@
+import { checkEndpoint } from './esocial-communication.js';
 import { requiredRow } from '../database/required-row.js';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID, X509Certificate } from 'node:crypto';
@@ -135,6 +136,7 @@ export class OfficialSecurityService {
     const defaultEndpoints:Record<string,string>={
       ESOCIAL_PRODUCTION:'https://webservices.envio.esocial.gov.br/servicos/empregador/enviarloteeventos/WsEnviarLoteEventos.svc',
       ESOCIAL_HOMOLOGATION:'https://webservices.producaorestrita.esocial.gov.br/servicos/empregador/enviarloteeventos/WsEnviarLoteEventos.svc',
+      NFSE_NACIONAL_1_01_HOMOLOGATION:'https://sefin.producaorestrita.nfse.gov.br/API/SefinNacional',
       NFSE_NACIONAL_1_01_PRODUCTION:'https://sefin.nfse.gov.br/SefinNacional',
       NFSE_NACIONAL_1_02_PRODUCTION:'https://sefin.nfse.gov.br/v2'
     };
@@ -145,6 +147,7 @@ export class OfficialSecurityService {
     if (url.protocol !== 'https:' || url.username || url.password || url.hash) throw new BadRequestException('Government connector endpoint must be HTTPS and cannot contain embedded credentials.');
     const allowed = new Set((process.env.ORBE_GOVERNMENT_ALLOWED_HOSTS ?? '').split(',').map((host)=>host.trim().toLowerCase()).filter(Boolean));
     if (!allowed.has(url.hostname.toLowerCase())) throw new BadRequestException(`Host ${url.hostname} is not in ORBE_GOVERNMENT_ALLOWED_HOSTS.`);
+    checkEndpoint(input.systemCode,input.environment,endpointUrl);
     const allowedSystems = ['SEFAZ_NFE','SEFAZ_NFCE','SEFAZ_CTE','NFSE_NACIONAL','NFSE_MUNICIPAL','ESOCIAL','REDESIM','JUNTA_COMERCIAL','PREFEITURA'];
     if (!allowedSystems.includes(input.systemCode)) throw new BadRequestException('Unsupported government system code.');
     if(input.soapAction && (input.soapAction.length>512 || /[\r\n\"]/.test(input.soapAction))) throw new BadRequestException('SOAPAction must be a valid URI without control characters or quotes.');
@@ -153,6 +156,8 @@ export class OfficialSecurityService {
     const forbiddenKey = (value:unknown):boolean => { if(!value || typeof value!=='object') return false; return Object.entries(value as Record<string,unknown>).some(([key,nested]) => /(secret|password|token|passphrase|private.?key|pfx|certificate.?data)/i.test(key) || forbiddenKey(nested)); };
     if(forbiddenKey(extra)) throw new BadRequestException('Do not store secrets or certificate material in connector extraConfig; use the encrypted credential vault.');
     if(typeof extra.consultEndpointUrl==='string'){const consult=new URL(extra.consultEndpointUrl);if(consult.protocol!=='https:'||!allowed.has(consult.hostname.toLowerCase())||consult.username||consult.password||consult.hash)throw new BadRequestException('consultEndpointUrl must be HTTPS and its host must be in ORBE_GOVERNMENT_ALLOWED_HOSTS.');}
+    if(input.systemCode==='ESOCIAL'&&typeof extra.consultEndpointUrl==='string')
+      checkEndpoint(input.systemCode,input.environment,extra.consultEndpointUrl);
     if(typeof extra.consultSoapAction==='string'&&(extra.consultSoapAction.length>512||/[\r\n\"]/.test(extra.consultSoapAction)))throw new BadRequestException('consultSoapAction must be a URI without control characters or quotes.');
     for(const key of ['soapBodyNamespace','esocialSoapNamespace','esocialConsultNamespace']){const value=extra[key];if(value!==undefined&&(typeof value!=='string'||!/^https:\/\//.test(value)||/[\"'<>\r\n]/.test(value)))throw new BadRequestException(`${key} must be a valid HTTPS XML namespace URI.`);}
     const result = await this.db.query(`INSERT INTO government.connector_configs(tenant_id,system_code,jurisdiction,environment,endpoint_url,api_version,certificate_id,procuration_id,soap_action,extra_config,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11) RETURNING id,system_code AS "systemCode",jurisdiction,environment,endpoint_url AS "endpointUrl",api_version AS "apiVersion",certificate_id AS "certificateId",procuration_id AS "procurationId",status`, [this.tenant(),input.systemCode,input.jurisdiction.trim().toUpperCase(),input.environment,url.toString(),input.apiVersion,input.certificateId??null,input.procurationId??null,input.soapAction??null,JSON.stringify(extra),userId]);

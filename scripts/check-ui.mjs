@@ -32,13 +32,14 @@ async function settle() {
 }
 try {
   await page.goto(origin);
+  await page.getByRole('link',{name:'Entrar',exact:true}).click();
   await page.waitForURL('http://localhost:8080/realms/orbe/**');
   await page.locator('#username').fill(process.env.ORBE_DEV_USER_EMAIL);
   await page.locator('#password').fill(process.env.ORBE_DEV_USER_PASSWORD);
   await page.locator('#kc-login').click();
   await page.getByRole('button',{name:'Sair',exact:true}).waitFor();
   const mainNav=page.getByRole('navigation',{name:'Departamentos principais'});
-  assert.equal(await mainNav.getByRole('link').count(),3);
+  assert.equal(await mainNav.getByRole('link').count(),4);
   let checkedSections=0;
   current='Painéis por departamento';
   for(const name of ['Fiscal','Contábil','Pessoal']){
@@ -88,19 +89,68 @@ try {
     await page.setViewportSize({width:375,height:812});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),name+' em tela pequena');
     if(selected.startsWith('demo')){
-      const routines=nav.getByRole('button');
-      for(const item of await routines.all()){
-        await item.click();
+      const routines=page.getByRole('combobox',{name:'Rotinas de '+name});
+      const items=await routines.locator('option').evaluateAll(options=>options.map(o=>o.value));
+      assert.ok(items.length>=10);
+      for(const item of items){
+        await routines.selectOption(item);
         await page.waitForFunction(()=>!document.querySelector('#moduleContent [role=status]')?.textContent.includes('Atualizando'));
         await checkScope();
-        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),name+' / '+await item.innerText());
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),name+' / '+item);
         checkedSections++;
       }
     }
     await page.setViewportSize({width:1440,height:960});
-    await page.goto(origin);await mainNav.waitFor();
+    await page.goto(origin+'/inicio');await mainNav.waitFor();
   }
   console.log('Painéis fiscal, contábil e pessoal OK com competência e visualização móvel. Seções de demonstração:',checkedSections);
+  current='Menu, busca e histórico';
+  const menu=page.getByRole('navigation',{name:'Módulos do sistema'});
+  const find=page.getByLabel('Pesquisar módulo');
+  await menu.getByRole('button',{name:'Submenu de Tarefas e documentos'}).click();
+  await menu.getByRole('link',{name:'Documentos',exact:true}).click();
+  await page.getByRole('tab',{name:'Documentos',selected:true}).waitFor();
+  await page.getByRole('tab',{name:'Fila de tarefas'}).click();
+  await page.getByRole('tab',{name:'Fila de tarefas',selected:true}).waitFor();
+  await page.goBack();
+  await page.getByRole('tab',{name:'Documentos',selected:true}).waitFor();
+  await page.goForward();
+  await page.getByRole('tab',{name:'Fila de tarefas',selected:true}).waitFor();
+  await page.keyboard.press('/');
+  await find.waitFor();
+  assert.equal(await find.evaluate(el=>el===document.activeElement),true);
+  await find.fill('GED');
+  await page.keyboard.press('Enter');
+  await page.getByRole('tab',{name:'Documentos',selected:true}).waitFor();
+  await page.reload();
+  await page.getByRole('tab',{name:'Documentos',selected:true}).waitFor();
+  await page.keyboard.press('Control+k');
+  await find.fill('Pessoal férias afastamentos');
+  await page.getByRole('option',{name:/Férias e afastamentos/}).click();
+  const routineMenu=page.getByRole('navigation',{name:'Rotinas de Pessoal'});
+  const currentRoutine=()=>routineMenu.locator('[aria-current=page]').innerText();
+  await page.locator('#moduleContent h2').filter({hasText:'Férias e afastamentos'}).first().waitFor();
+  assert.match(await currentRoutine(),/Férias e afastamentos/);
+  await routineMenu.getByRole('button',{name:'Folha mensal',exact:true}).click();
+  await page.waitForURL('**&routine=monthly');
+  await page.goBack();
+  await page.locator('#moduleContent h2').filter({hasText:'Férias e afastamentos'}).first().waitFor();
+  await page.setViewportSize({width:375,height:812});
+  const mobileRoutine=page.getByRole('combobox',{name:'Rotinas de Pessoal'});
+  assert.equal(await mobileRoutine.inputValue(),'vacations');
+  await mobileRoutine.selectOption('monthly');
+  await page.waitForURL('**&routine=monthly');
+  const toggle=page.getByRole('button',{name:'Módulos',exact:true});
+  await toggle.click();
+  await menu.getByRole('button',{name:'Submenu de Administração'}).click();
+  await menu.getByRole('link',{name:'Comercial'}).waitFor();
+  await page.keyboard.press('Escape');
+  await menu.waitFor({state:'hidden'});
+  assert.equal(await toggle.evaluate(el=>el===document.activeElement),true);
+  await page.setViewportSize({width:1440,height:960});
+  await page.goto(origin+'/inicio');
+  await mainNav.waitFor();
+  console.log('Menu, documentos, busca, recarga, voltar e rotina móvel OK');
   current='Rótulos e cancelamento';
   await page.getByRole('link',{name:'Carteira de clientes'}).click();
   await settle();
@@ -111,16 +161,16 @@ try {
   await page.getByRole('button',{name:'Alterar estabelecimento',exact:true}).click();
   await page.getByRole('button',{name:'Salvar alterações'}).waitFor();
   await page.getByRole('button',{name:'Cancelar edição'}).click();
-  await page.goto(origin);
+  await page.goto(origin+'/inicio');
   await mainNav.waitFor();
   current='Atalhos do catálogo';
-  for(const [name,target] of [['Financeiro ORBE','Financeiro ORBE'],['BI e indicadores','BI e relatórios'],['BPO Financeiro','BPO Financeiro'],['CRM comercial B2B','CRM']]){
+  for(const name of ['Financeiro interno','Indicadores e relatórios','Financeiro de clientes','Comercial']){
     await page.getByRole('button',{name:'Todos os módulos'}).click();
-    await page.getByRole('link',{name,exact:true}).click();
+    await page.locator('#workspace').getByRole('link',{name,exact:true}).click();
     await settle();
-    const active=page.locator('nav.management-tabs button.selected,nav.foundation-tabs button.selected');
-    assert.ok((await active.first().innerText()).includes(target),name);
-    await page.goto(origin);
+    const active=page.locator('main [data-submenu] button[aria-pressed=true]');
+    assert.equal(await active.innerText(),name);
+    await page.goto(origin+'/inicio');
     await mainNav.waitFor();
   }
   current='Cadastro e edição na Carteira';
@@ -153,13 +203,16 @@ try {
   await page.getByRole('cell',{name:'Cadastro alterado'}).waitFor();
   assert.deepEqual(submitted,['POST','PATCH']);
   await page.unroute(accountApi+'**');
-  await page.goto(origin);
+  await page.goto(origin+'/inicio');
   await mainNav.waitFor();
   console.log('Atalhos e cadastro, cancelamento e alteração isolados OK');
   await page.getByRole('button',{name:'Todos os módulos'}).click();
-  await page.getByRole('link',{name:'Societário e legalização'}).waitFor();
+  await page.locator('#workspace').getByRole('link',{name:'Societário',exact:true}).waitFor();
+  await page.keyboard.press('Control+k');
   await page.getByLabel('Pesquisar módulo').fill('rescisao');
-  await page.getByRole('link',{name:'DP · Calcular férias, 13º ou rescisão'}).waitFor();
+  await page.getByRole('option',{name:/Pessoal · Calcular férias, 13º ou rescisão/}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'Voltar ao início'}).waitFor();
   await page.keyboard.press('Escape');
   await mainNav.waitFor();
   await page.setViewportSize({width:375,height:812});
@@ -167,25 +220,33 @@ try {
   await page.getByRole('link',{name:'Configurações de cálculo'}).click();
   await page.locator('details.engine-card[open]').waitFor();
   await page.setViewportSize({width:1440,height:960});
-  await page.goto(origin);
+  await page.goto(origin+'/inicio');
   await page.getByRole('button',{name:'Sair',exact:true}).waitFor();
   console.log('Login, início, catálogo, busca, versão móvel e configurações OK');
   for (const route of routes) {
     current = route;
     const before = requests.length;
     try {
-      if (route !== '/') await page.goto(origin + route);
+      await page.goto(origin + route);
       await settle();
       assert.equal(new URL(page.url()).pathname, route);
       const heading = await page.locator('main h1').first().innerText();
+      if(route!=='/servicos'&&route!=='/'){
+        assert.equal(await menu.locator('[aria-current=page]').innerText(),heading);
+        assert.equal(await page.getByRole('button',{name:'Sair',exact:true}).count(),1);
+      }
       if (await page.getByRole('button',{name:'Entrar',exact:true}).count()) errors.add(route + ' sessão ausente');
-      const tabs = page.locator('nav.management-tabs button, nav.foundation-tabs:not([aria-label="Filtrar processos"]) button, [role=tablist] [role=tab]');
+      const tabs = page.locator('main [data-submenu]:not([aria-label="Filtrar processos"]) button');
       const count = await tabs.count();
       for(let i=0;i<count;i++){
         current = route + ' / ' + (await tabs.nth(i).innerText()).split('\n')[0];
         await tabs.nth(i).click();
         await page.waitForLoadState('networkidle');
         await page.waitForTimeout(100);
+        assert.equal(await tabs.nth(i).evaluate(el=>el.matches('[aria-pressed=true],[aria-selected=true]')),true,current);
+        await page.setViewportSize({width:375,height:812});
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),current);
+        await page.setViewportSize({width:1440,height:960});
       }
       let forms = 0;
       if(route === '/departments/operations'){
@@ -195,6 +256,8 @@ try {
         for (const value of options){
           current = route + ' / ' + value;
           await select.selectOption(value);
+          await page.waitForFunction(({el,value})=>el.value===value && new URLSearchParams(location.search).get('view')===value,
+            {el:await select.elementHandle(),value});
           assert.equal(await select.inputValue(),value);
           const action = actions[value];
           if (action.method === 'GET' && !action.target) {
@@ -206,7 +269,9 @@ try {
           forms++;
         }
       }
-      const alerts = await page.locator('[role=alert],.error,.engine-error,.production-error,.foundation-error,.management-error').allInnerTexts();
+      // O Next anuncia o título da aba para leitores de tela em um componente próprio.
+      const alerts = await page.locator('[role=alert],.error,.engine-error,.production-error,.foundation-error,.management-error')
+        .evaluateAll(nodes=>nodes.filter(el=>el.getRootNode().host?.localName!=='next-route-announcer').map(el=>el.innerText));
       for (const alert of alerts) if (alert.trim()) errors.add(route+' '+alert.slice(0,120));
       console.log(route,heading,'| API',requests.length-before,'| abas',count,'| processos',forms);
     } catch(err) {
@@ -314,6 +379,12 @@ try {
   const staff=[{id:personId,code:'MAT-01',employer:'Empresa A',employerId,category:'CLT',admission:'2020-01-01',termination:null,salary:'300000',status:'active'}];
   await page.route(payrollRoute,route=>route.fulfill({json:{companies:[fixture],company:fixture,
     competence:new URL(route.request().url()).searchParams.get('competence'),staff,employers:[{id:employerId,code:'Empresa A',status:'active'}],runs:[]}}));
+  const leaveRoute=api+'/tenants/current/department-dashboard/leaves?*';
+  await page.route(leaveRoute,route=>{
+    const month=new URL(route.request().url()).searchParams.get('competence');
+    return route.fulfill({json:[{id:'leave01',employer:'Empresa A',code:'MAT-01',type:'UNPAID',
+      start:month+'-04',finish:month+'-06',days:3,status:'approved'}]});
+  });
   const posted=[];
   const saveMock=route=>{posted.push(route.request().postDataJSON());return route.fulfill({json:{status:'requires_review'}});};
   const mutations=['special-runs/calculate','calculate','employers/'+employerId+'/employees'];
@@ -322,6 +393,10 @@ try {
   await settle();
   const routines=page.getByRole('navigation',{name:'Rotinas de Pessoal'});
   const section=async name=>routines.getByRole('button',{name,exact:true}).click();
+  await section('Férias e afastamentos');
+  const calendar=page.locator('summary').filter({hasText:'3 sem remuneração'});
+  await calendar.click();
+  await page.getByText('4 a 6 · Licença sem remuneração',{exact:true}).waitFor();
   const confirmForm=async()=>{
     await page.locator('[data-action="execute"]').click();
     await page.getByRole('heading',{name:'Resultado da operação'}).waitFor();
@@ -363,16 +438,70 @@ try {
   assert.equal(await page.getByText('Código do pacote fiscal',{exact:true}).count(),0);
   for(const path of mutations)await page.unroute(payrollBase+path);
   await page.unroute(payrollRoute);
+  await page.unroute(leaveRoute);
   console.log('Admissão, férias, parcelas de 13º, rescisão e desconto de adiantamento na folha OK');
 
-  await page.goto(origin);
+  current='Revisão de origens, demonstrações e conciliação';
+  const dashboardApi=api+'/tenants/current/department-dashboard/';
+  const statementId='10000000-0000-4000-8000-000000000010',attemptId='10000000-0000-4000-8000-000000000011';
+  const mapping=[{lineCode:'SERV',lineType:'DETAIL',label:'Serviços de teste',accountCodes:['1.01']}];
+  const mocked={
+    statements:[{id:statementId,type:'INCOME_STATEMENT',start:'2026-01',stale:true,difference:'50000',
+      status:'approved',total:'100000',mapping,lines:[]}],
+    reconciliations:[{id:attemptId,account:'1.01',status:'requires_review',stale:false,outcome:'REQUIRES_REVIEW',difference:'-1000'}],
+    'posting-sources':[{id:personId,kind:'PAYROLL_RUN',label:'Mensal de teste',amount:'10000'}]
+  };
+  for(const [path,json] of Object.entries(mocked))await page.route(dashboardApi+path+'?*',route=>route.fulfill({json}));
+  await page.route(dashboardApi+'accounting?*',route=>route.fulfill({json:{companies:[fixture],company:fixture,competence:'2026-09',
+    accounting:{posted:1,pending:0,closed:false,entries:[],sources:{payroll:true,fiscal:true},accounts:[{code:'1.01',name:'Banco',debit:'10000',credit:'0'}]},
+    ledger:[{code:'1.01',number:'001',reference:'REF-01',description:'Movimento teste',debit:'10000',credit:'0',date:'2026-09-01'}]}}));
+  const accountingApi=api+'/tenants/current/engines/accounting/';
+  const simulated=['reconciliations/calculate','statements/calculate'];
+  for(const path of simulated)await page.route(accountingApi+path,saveMock);
+  await page.goto(origin+'/departments/operations?module=accounting&competence=2026-09');
+  await settle();
+  const close=page.getByRole('navigation',{name:'Rotinas de Contábil'}).getByRole('button',{name:'Revisão e fechamento',exact:true});
+  await close.click();
+  await page.getByRole('link',{name:'Conferir e fechar o Fiscal'}).waitFor();
+  await page.getByRole('link',{name:'Conferir e fechar a folha'}).waitFor();
+  await page.getByRole('button',{name:/Integrar Mensal de teste/}).click();
+  const fields=page.locator('.engine-fields');
+  assert.equal(await fields.getByRole('combobox',{name:'Registro'}).inputValue(),personId);
+  await page.getByRole('button',{name:'Cancelar edição'}).click();
+  await close.click();
+  await page.getByText(/Desatualizada.*500,00/).first().waitFor();
+  await page.getByRole('button',{name:'Gerar nova versão'}).click();
+  await confirmForm();
+  assert.deepEqual(posted.at(-1).mapping,mapping);
+  assert.equal(posted.at(-1).periodStart,'2026-01');
+  await close.click();
+  await page.getByRole('button',{name:'Substituir',exact:true}).click();
+  assert.equal(await fields.getByRole('combobox',{name:'Tentativa a substituir'}).inputValue(),attemptId);
+  assert.equal(await fields.getByRole('combobox',{name:'Código da conta'}).inputValue(),'1.01');
+  await page.getByText(/Ref. REF-01/).waitFor();
+  assert.ok(await page.locator('[data-action="execute"]').isDisabled());
+  await fields.getByLabel('Motivo',{exact:true}).fill('Revisão de teste');
+  await fields.getByLabel('Identificador',{exact:true}).fill('extrato-01');
+  await fields.getByLabel('Referência',{exact:true}).fill('REF-01');
+  await fields.locator('input[inputmode="decimal"]').fill('100,00');
+  await fields.getByLabel('Motivo',{exact:true}).focus();
+  await page.getByText(/Razão.*100,00.*Diferença.*0,00/).first().waitFor();
+  await confirmForm();
+  assert.equal(posted.at(-1).replacesExecutionId,attemptId);
+  assert.equal(posted.at(-1).accountCode,'1.01');
+  assert.equal(posted.at(-1).bank[0].amountCents,'10000');
+  assert.ok(!('ledger' in posted.at(-1)));
+  for(const path of simulated)await page.unroute(accountingApi+path);
+  for(const path of [...Object.keys(mocked),'accounting'])await page.unroute(dashboardApi+path+'?*');
+  console.log('Calendário de licenças, fechamento, origens, revisão de DRE e conciliação OK');
+  await page.goto(origin+'/inicio');
   await mainNav.waitFor();
   await page.unroute(endpoint);
   console.log('Interface OK com empresa simulada, gravação, alteração e reaplicação de pró-labore');
   assert.ok(requests.includes('/me'),'O teste não acessou a identidade da API');
-  await page.goto(origin);
+  await page.goto(origin+'/inicio');
   await page.getByRole('button',{name:'Sair',exact:true}).click();
-  await page.getByRole('button',{name:'Entrar',exact:true}).waitFor();
+  await page.getByRole('link',{name:'Entrar',exact:true}).waitFor();
   console.log('Logout OK');
   console.log(routes.length, 'rotas,',requests.length,'requisições,',errors.size,'falhas');
   for(const err of errors) console.error(err);

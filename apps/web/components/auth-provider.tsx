@@ -41,7 +41,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       keycloak = client.current ??= createKeycloakClient();
       initialization.current ??= keycloak.init({
-        onLoad: window.location.pathname==='/' && !new URLSearchParams(window.location.search).has('saiu')
+        onLoad: window.location.pathname==='/inicio'
           ? 'login-required' : 'check-sso',
         pkceMethod: 'S256',
         checkLoginIframe: false,
@@ -77,7 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async () => {
     try {
-      await client.current?.login({ redirectUri: window.location.pathname==='/' ? window.location.origin+'/' : window.location.href });
+      await client.current?.login({ redirectUri: window.location.href });
     } catch {
       setError('Não foi possível iniciar o login.');
       setStatus('error');
@@ -86,7 +86,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      await client.current?.logout({ redirectUri: window.location.origin + (['/portal','/billing'].includes(window.location.pathname)?'/portal':'/?saiu=1') });
+      await client.current?.logout({ redirectUri: window.location.origin + (['/portal','/billing'].includes(window.location.pathname)?'/portal':'/') });
     } catch {
       setError('Falha ao encerrar a sessão. Tente novamente.');
       setStatus('error');

@@ -1,3 +1,5 @@
+import { statementSnapshot, statementReviews, reconciliationSnapshot, reconciliationReviews, pendingSources,
+  type StatementInput, type ReconciliationInput } from './accounting/period-review.js';
 import { batchItems, type BatchDocument } from './fiscal/batch-items.js';
 import { eligibleMonths,noticePeriod,terminationDates } from './payroll/paid-dates.js';
 import { vacationPaid,type VacationPaid } from './payroll/vacation-balance.js';
@@ -16,9 +18,9 @@ import { isUUID } from 'class-validator';
 import { PayrollPiiCryptoService } from './payroll/pii-crypto.service.js';
 import { TenantDatabaseService } from '../database/tenant-database.service.js';
 import { canonicalize, sha256 } from './canonical.js';
-import { calculateFiscal, type FiscalInput, type FiscalRulePack } from './fiscal/fiscal.engine.js';
+import { calculateFiscal, batchRounding, type FiscalInput, type FiscalRulePack } from './fiscal/fiscal.engine.js';
 import { calculatePayroll, calculateThirteenth, calculateVacation, calculateTermination, type PayrollRulePack } from './payroll/payroll.engine.js';
-import { calculateTrialBalance, calculateStraightLineDepreciation, reconcileExact, validateJournalEntry, buildFinancialStatement, type TrialBalanceLine } from './accounting/accounting.engine.js';
+import { calculateTrialBalance, calculateStraightLineDepreciation, validateJournalEntry, type TrialBalanceLine } from './accounting/accounting.engine.js';
 import { validateCorporateCase, type CorporateCaseInput } from './corporate/corporate.engine.js';
 import { assertValidCompetence } from './money.js';
 import { buildDepreciationJournalLines, buildFiscalJournalLines, buildPayrollJournalLines, calculateCollectiveSalary, validateCollectiveAgreement, validateCorporateTransition, validateFiscalDocumentBatch, validateTimeEntry, type CollectiveAgreementInput, type FiscalDocumentInput } from './department-operations.js';
@@ -96,45 +98,128 @@ export class EnginesService {
         throw new BadRequestException('O tributo exige regras de operação automáticas. Use a apuração consolidada para lucro real e presumido.');
       return rules;
   }
+  // One company lock covers the source modules and the ledger, including cross-period statements.
+  private async openBooks(establishmentId:string,competence:string){
+    assertValidCompetence(competence);
+    if(!isUUID(establishmentId))throw new BadRequestException('Selecione o estabelecimento.');
+    await this.db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
+      [this.tenant()+':books:'+establishmentId.toLowerCase()]);
+    const closed=await this.db.query(`SELECT 1 FROM accounting.period_closures
+      WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3`,[this.tenant(),establishmentId,competence]);
+    if(closed.rowCount)throw new ConflictException('Accounting competence is closed. A competência contábil já foi fechada.');
+  }
+
+  private async openEmployerBooks(employerId:string,competence:string){
+    const result=await this.db.query(`SELECT establishment_id FROM payroll.employers WHERE tenant_id=$1 AND id=$2`,
+      [this.tenant(),employerId]);
+    if(!result.rowCount)throw new NotFoundException('Empregador não encontrado.');
+    await this.openBooks(requiredRow(result).establishment_id,competence);
+  }
+
+  async batchHistory(establishmentId:string,competence:string,code:string){
+    return (await this.db.query<{id:string;batch:string;covered:string[];items:FiscalInput['items'];status:string;version:string}>(`
+      SELECT a.id,a.document_batch_id AS batch,coalesce(x.input_payload->'coveredBatchIds',jsonb_build_array(a.document_batch_id)) AS covered,
+        x.input_payload->'items' AS items,a.status,x.rule_version_id AS version
+      FROM tax.assessments a JOIN engine.executions x ON x.tenant_id=a.tenant_id AND x.id=a.execution_id
+      WHERE a.tenant_id=$1 AND a.establishment_id=$2 AND a.competence=$3 AND a.status<>'cancelled'
+        AND a.document_batch_id IS NOT NULL AND x.result_payload->>'taxCode'=$4 ORDER BY x.created_at,x.id`,
+      [this.tenant(),establishmentId,competence,code])).rows;
+  }
+
   async calculateFiscal(userId:string,input:FiscalInput & {establishmentId:string;rulePackCode:string;ruleVersionId?:string;workItemId?:string;documentBatchId?:string;useBatchItems?:boolean;taxCode?:string;rbt12Cents?:string;fs12Cents?:string}){
-    await this.db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[this.tenant()+':fiscal:'+input.establishmentId]);
+    await this.openBooks(input.establishmentId,input.competence);
+    await this.db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[this.tenant()+':fiscal:'+input.establishmentId.toLowerCase()]);
     assertValidCompetence(input.competence);
     const closed=await this.db.query(`SELECT id FROM tax.period_closures WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3`,[this.tenant(),input.establishmentId,input.competence]);
     if(closed.rowCount)throw new ConflictException('Fiscal competence is closed; reopen only through a controlled correction workflow.');
-    if(input.documentBatchId){const batch=await this.db.query(`SELECT id,status FROM tax.fiscal_document_batches WHERE tenant_id=$1 AND id=$2 AND establishment_id=$3 AND competence=$4`,[this.tenant(),input.documentBatchId,input.establishmentId,input.competence]);if(!batch.rowCount||requiredRow(batch).status!=='validated')throw new ConflictException('The linked fiscal document batch must exist and be fully validated for the same establishment and competence.');}
+    if(input.documentBatchId){const batch=await this.db.query(`SELECT id,status FROM tax.fiscal_document_batches WHERE tenant_id=$1 AND id=$2 AND establishment_id=$3 AND competence=$4`,[this.tenant(),input.documentBatchId,input.establishmentId,input.competence]);if(!batch.rowCount||!['validated','partially_rejected'].includes(requiredRow(batch).status))throw new ConflictException('Conclua a revisão do lote e confira a empresa e a competência antes de apurar.');}
     const version=input.ruleVersionId?await this.getRuleVersion(input.ruleVersionId,'FISCAL',input.competence,input.regimeCode,input.jurisdiction.type,input.jurisdiction.code):await this.activeRule({rulePackCode:input.rulePackCode,departmentCode:'FISCAL',competence:input.competence,regimeCode:input.regimeCode,jurisdictionType:input.jurisdiction.type,jurisdictionCode:input.jurisdiction.code});
     let pack=version.rulesJson as FiscalRulePack;
+    let coveredBatchIds:string[]=[];
+    let prior:FiscalInput['items']=[];
+    let roundingScope:'PERIOD'|'BATCH'|undefined;
+    if(input.documentBatchId&&!input.useBatchItems)
+      throw new BadRequestException('Para vincular um lote, use Apurar tributo pelo lote validado. Os itens devem vir do GED.');
     if(input.useBatchItems){
       if(input.useBatchItems!==true||!input.documentBatchId||!input.taxCode?.trim()||input.items?.length)
         throw new BadRequestException('Escolha um lote e um tributo sem preencher itens manuais.');
       const rules=this.batchRules(pack,input.taxCode);
+      roundingScope=batchRounding(rules);
+      const history=await this.batchHistory(input.establishmentId,input.competence,input.taxCode);
+      const selected=input.documentBatchId.toLowerCase();
+      const duplicate=history.find(h=>h.covered.includes(selected));
+      if(duplicate)throw new ConflictException('Lote já apurado para este tributo. Consulte a apuração '+duplicate.id+'.');
+      coveredBatchIds=[selected];
+      if(roundingScope==='PERIOD'){
+        if(history.some(h=>h.status==='requires_review'||h.version!==version.id))
+          throw new ConflictException('Revise a apuração anterior e use a mesma versão do pacote para consolidar o mês.');
+        prior=history.flatMap(h=>h.items);
+        const pending=await this.db.query<{id:string}>(`SELECT id FROM tax.fiscal_document_batches
+          WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3 AND status IN ('validated','partially_rejected')
+            AND NOT (id=ANY($4::uuid[])) ORDER BY id`,
+          [this.tenant(),input.establishmentId,input.competence,history.flatMap(h=>h.covered)]);
+        coveredBatchIds=pending.rows.map(b=>b.id);
+        if(!coveredBatchIds.includes(selected))throw new ConflictException('O lote não está disponível para consolidação.');
+      }
       const docs=await this.db.query<BatchDocument>(`SELECT d.id,d.status,d.gross_amount_cents::text AS gross,d.normalized_payload AS payload
         FROM tax.fiscal_documents d JOIN docs.documents g ON g.tenant_id=d.tenant_id AND g.id=d.source_document_id
-        WHERE d.tenant_id=$1 AND d.establishment_id=$2 AND d.batch_id=$3 AND d.competence=$4
+        WHERE d.tenant_id=$1 AND d.establishment_id=$2 AND d.batch_id=ANY($3::uuid[]) AND d.competence=$4 AND d.status='validated'
         AND g.status='active' AND g.scan_status='clean' AND lower(g.sha256)=lower(d.content_hash)
-        ORDER BY d.document_key,d.id`,[this.tenant(),input.establishmentId,input.documentBatchId,input.competence]);
-      const count=await this.db.query("SELECT received_count FROM tax.fiscal_document_batches WHERE tenant_id=$1 AND id=$2",[this.tenant(),input.documentBatchId]);
-      if(docs.rowCount!==Number(requiredRow(count).received_count))throw new ConflictException('Confira se todos os documentos do lote estão ativos, verificados e com o mesmo hash do GED.');
+        ORDER BY d.batch_id,d.document_key,d.id FOR SHARE OF g,d`,[this.tenant(),input.establishmentId,coveredBatchIds,input.competence]);
+      const count=await this.db.query("SELECT sum(received_count-rejected_count)::int AS n FROM tax.fiscal_document_batches WHERE tenant_id=$1 AND id=ANY($2::uuid[])",[this.tenant(),coveredBatchIds]);
+      if(docs.rowCount!==requiredRow(count).n)throw new ConflictException('Confira os documentos ativos, verificados e com o mesmo hash do GED.');
       try { input={...input,items:batchItems(docs.rows,input)}; }
       catch(error){throw new BadRequestException((error as Error).message);}
       pack={...pack,rules};
     }
     let result;
-    try { result=calculateFiscal(input,pack); }
+    try { result=calculateFiscal(input,pack,prior); }
     catch(error) { throw new BadRequestException(error instanceof Error?error.message:'Invalid fiscal data.'); }
-    if(input.documentBatchId){
-      const previous=await this.db.query(`SELECT a.id FROM tax.assessments a JOIN engine.executions x ON x.tenant_id=a.tenant_id AND x.id=a.execution_id
-        WHERE a.tenant_id=$1 AND a.document_batch_id=$2 AND a.status<>'cancelled'
-          AND (x.result_payload->>'taxCode') IS NOT DISTINCT FROM $3::text LIMIT 1`,[this.tenant(),input.documentBatchId,result.taxCode]);
-      if(previous.rowCount)throw new ConflictException('Este lote já possui apuração desse tributo. Confira ou devolva a apuração pendente para correção.');
-    }
-    const saved=await this.persistExecution(userId,{departmentCode:'FISCAL',engineCode:'ORBE-FISCAL-1',ruleVersionId:version.id,workItemId:input.workItemId,competence:input.competence,payload:input,result,status:'requires_review'});
+    // A manual line ID identifies the source operation, independent of amount or submission order.
+    const origins=input.items.map(i=>typeof i.lineId==='string'?i.lineId.trim().toUpperCase():'');
+    if(origins.some(id=>!id)||new Set(origins).size!==origins.length)
+      throw new BadRequestException('Informe uma identificação de origem única por operação.');
+    const earlier=await this.db.query<{id:string;status:string}>(`
+      SELECT a.id,a.status FROM tax.assessments a JOIN engine.executions x ON x.tenant_id=a.tenant_id AND x.id=a.execution_id
+      WHERE a.tenant_id=$1 AND a.establishment_id=$2 AND a.competence=$3
+        AND (x.result_payload->>'taxCode') IS NOT DISTINCT FROM $4::text
+        AND a.jurisdiction_type=$5 AND a.jurisdiction_code=$6
+        AND EXISTS (SELECT 1 FROM jsonb_array_elements(x.input_payload->'items') i
+          WHERE upper(btrim(i->>'lineId'))=ANY($7::text[]))
+      ORDER BY (a.status='cancelled'),x.created_at DESC,a.id`,
+      [this.tenant(),input.establishmentId,input.competence,result.taxCode,input.jurisdiction.type,input.jurisdiction.code,origins]);
+    const previous=earlier.rows[0];
+    if(previous && previous.status!=='cancelled')
+      throw new ConflictException('Operação já apurada. Confira a apuração '+previous.id+' antes de reenviar.');
+    const payload={...input,coveredBatchIds,roundingScope,replacesAssessmentId:previous?.id??null};
+    const saved=await this.persistExecution(userId,{departmentCode:'FISCAL',engineCode:'ORBE-FISCAL-1',ruleVersionId:version.id,workItemId:input.workItemId,competence:input.competence,payload,result,status:'requires_review'});
     await this.db.query(`INSERT INTO tax.assessments(tenant_id,execution_id,establishment_id,competence,regime_code,jurisdiction_type,jurisdiction_code,total_tax_cents,status,document_batch_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'requires_review',$9)`,[this.tenant(),saved.executionId,input.establishmentId,input.competence,input.regimeCode,input.jurisdiction.type,input.jurisdiction.code,BigInt(result.totalTaxCents).toString(),input.documentBatchId??null]);return {...saved,ruleVersion:{id:version.id,code:version.code,versionNumber:version.versionNumber,validFrom:version.validFrom,validTo:version.validTo}};
   }
+  // A posting can also affect a later balance sheet or cumulative statement.
+  private async checkStatementPeriods(establishmentId:string,competence:string,accounts:string[]){
+    const impact=await this.db.query(`SELECT pc.competence FROM accounting.period_closures pc
+      JOIN engine.executions x ON x.tenant_id=pc.tenant_id AND x.competence=pc.competence
+        AND lower(x.input_payload->>'establishmentId')=pc.establishment_id::text
+      WHERE pc.tenant_id=$1 AND pc.establishment_id=$2 AND pc.competence>$3
+        AND x.department_code='ACCOUNTING' AND x.status='approved' AND x.result_payload ? 'statementType'
+        AND coalesce(nullif(x.input_payload->>'periodStart','INCEPTION'),'0000-01')<=$3
+        AND EXISTS (SELECT 1 FROM jsonb_array_elements(x.input_payload->'mapping') m
+                    WHERE m->>'lineType'='DETAIL' AND m->'accountCodes' ?| $4::text[])
+        AND NOT EXISTS (SELECT 1 FROM engine.executions newer WHERE newer.tenant_id=x.tenant_id
+          AND newer.department_code='ACCOUNTING' AND newer.status='approved' AND newer.competence=x.competence
+          AND newer.result_payload->'replacesExecutionIds' ? x.id::text)
+      ORDER BY pc.competence LIMIT 1`,[this.tenant(),establishmentId,competence,accounts]);
+    if(impact.rowCount)throw new ConflictException('O lançamento afetaria uma demonstração já fechada em '+requiredRow(impact).competence+'.');
+  }
   async validateJournal(userId:string,input:{competence:string;entryDate:string;description:string;establishmentId:string;lines:Array<{accountCode:string;description?:string;debitCents:string|number;creditCents:string|number;documentReference?:string}>;workItemId?:string}){
-    assertValidCompetence(input.competence);if(!this.validDate(input.entryDate)||input.entryDate.slice(0,7)!==input.competence)throw new BadRequestException('Journal entry date must belong to the supplied competence.');const period=await this.db.query(`SELECT id FROM accounting.period_closures WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3`,[this.tenant(),input.establishmentId,input.competence]);if(period.rowCount)throw new ConflictException('Accounting competence is closed.');const result=validateJournalEntry(input);
+    await this.openBooks(input.establishmentId,input.competence);
+    if(!this.validDate(input.entryDate)||input.entryDate.slice(0,7)!==input.competence)
+      throw new BadRequestException('Journal entry date must belong to the supplied competence.');
+    const result=validateJournalEntry(input);
     const establishment=await this.db.query(`SELECT id FROM core.establishments WHERE tenant_id=$1 AND id=$2 AND status='active'`,[this.tenant(),input.establishmentId]);if(!establishment.rowCount)throw new NotFoundException('Active establishment not found.');
-    const accounts=[...new Set(input.lines.map(x=>x.accountCode))];const found=await this.db.query(`SELECT account_code FROM accounting.chart_of_accounts WHERE tenant_id=$1 AND active=true AND account_code=ANY($2::text[])`,[this.tenant(),accounts]);if(found.rowCount!==accounts.length)throw new ConflictException('One or more accounts are missing or inactive in the tenant chart of accounts.');
+    const accounts=[...new Set(input.lines.map(x=>x.accountCode))];
+    await this.checkStatementPeriods(input.establishmentId,input.competence,accounts);
+    const found=await this.db.query(`SELECT account_code FROM accounting.chart_of_accounts WHERE tenant_id=$1 AND active=true AND account_code=ANY($2::text[])`,[this.tenant(),accounts]);if(found.rowCount!==accounts.length)throw new ConflictException('One or more accounts are missing or inactive in the tenant chart of accounts.');
     const saved=await this.persistExecution(userId,{departmentCode:'ACCOUNTING',engineCode:'ORBE-ACCOUNTING-1',workItemId:input.workItemId,competence:input.competence,payload:input,result,status:'requires_review'});
     const entryNumber=`JE-${input.competence.replace('-','')}-${randomUUID().slice(0,8).toUpperCase()}`;const header=await this.db.query(`INSERT INTO accounting.journal_entries(tenant_id,entry_number,entry_date,establishment_id,competence,description,source_type,execution_id,status,total_debits_cents,total_credits_cents,created_by) VALUES($1,$2,$3,$4,$5,$6,'engine',$7,'validated',$8,$9,$10) RETURNING id,entry_number AS "entryNumber",status`,[this.tenant(),entryNumber,input.entryDate,input.establishmentId,input.competence,input.description,saved.executionId,result.totalDebitsCents,result.totalCreditsCents,userId]);
     for(const [i,line] of input.lines.entries()){await this.db.query(`INSERT INTO accounting.journal_lines(tenant_id,journal_entry_id,line_number,account_code,description,debit_cents,credit_cents,document_reference) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,[this.tenant(),requiredRow(header).id,i+1,line.accountCode,line.description??null,line.debitCents,line.creditCents,line.documentReference??null]);}
@@ -155,11 +240,17 @@ export class EnginesService {
   async listPayrollRuns(employerId?:string){const r=await this.db.query(`SELECT id,employer_id AS "employerId",competence,run_type AS "runType",status,total_gross_cents AS "totalGrossCents",total_deductions_cents AS "totalDeductionsCents",total_net_cents AS "totalNetCents",created_at AS "createdAt" FROM payroll.runs WHERE tenant_id=$1 AND ($2::uuid IS NULL OR employer_id=$2) ORDER BY competence DESC,created_at DESC LIMIT 200`,[this.tenant(),employerId??null]);return r.rows;}
   async getPayrollRunDetails(id:string){const run=await this.db.query(`SELECT id,employer_id AS "employerId",competence,run_type AS "runType",status,total_gross_cents AS "totalGrossCents",total_deductions_cents AS "totalDeductionsCents",total_net_cents AS "totalNetCents",created_at AS "createdAt" FROM payroll.runs WHERE tenant_id=$1 AND id=$2`,[this.tenant(),id]);if(!run.rowCount)throw new NotFoundException('Payroll run not found.');const items=await this.db.query(`SELECT employee_id AS "employeeId",result_payload AS result,gross_cents AS "grossCents",deductions_cents AS "deductionsCents",net_cents AS "netCents" FROM payroll.run_items WHERE tenant_id=$1 AND payroll_run_id=$2 ORDER BY employee_id`,[this.tenant(),id]);return {...run.rows[0],items:items.rows};}
   async listCorporateCases(limit=50){const r=await this.db.query(`SELECT id,establishment_id AS "establishmentId",case_code AS "caseCode",case_type AS "caseType",opened_at AS "openedAt",status,checklist_payload AS checklist,external_protocol AS "externalProtocol",created_at AS "createdAt" FROM corporate.cases WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT $2`,[this.tenant(),Math.min(Math.max(limit,1),200)]);return r.rows;}
-  async approveTaxAssessment(userId:string,id:string){const r=await this.db.query(`SELECT a.id,a.status,e.created_by AS "createdBy" FROM tax.assessments a JOIN engine.executions e ON e.tenant_id=a.tenant_id AND e.id=a.execution_id WHERE a.tenant_id=$1 AND a.id=$2 FOR UPDATE`,[this.tenant(),id]);if(!r.rowCount)throw new NotFoundException('Tax assessment not found.');if(requiredRow(r).status!=='requires_review')throw new ConflictException('Only assessments pending technical review can be approved.');if(requiredRow(r).createdBy===userId)throw new ForbiddenException('The preparer cannot approve their own tax assessment.');await this.db.query(`UPDATE tax.assessments SET status='approved',approved_by=$3,approved_at=now() WHERE tenant_id=$1 AND id=$2`,[this.tenant(),id,userId]);await this.db.query(`UPDATE engine.executions SET status='approved' WHERE tenant_id=$1 AND id=(SELECT execution_id FROM tax.assessments WHERE tenant_id=$1 AND id=$2)`,[this.tenant(),id]);await this.audit('tax.assessment.approved','tax_assessment',id,{});return {id,status:'approved'};}
+  async approveTaxAssessment(userId:string,id:string){
+    const scope=await this.db.query('SELECT establishment_id,competence FROM tax.assessments WHERE tenant_id=$1 AND id=$2',[this.tenant(),id]);
+    if(!scope.rowCount)throw new NotFoundException('Apuração não encontrada.');
+    await this.openBooks(requiredRow(scope).establishment_id,requiredRow(scope).competence);
+    const r=await this.db.query(`SELECT a.id,a.status,e.created_by AS "createdBy" FROM tax.assessments a JOIN engine.executions e ON e.tenant_id=a.tenant_id AND e.id=a.execution_id WHERE a.tenant_id=$1 AND a.id=$2 FOR UPDATE`,[this.tenant(),id]);if(!r.rowCount)throw new NotFoundException('Tax assessment not found.');if(requiredRow(r).status!=='requires_review')throw new ConflictException('Only assessments pending technical review can be approved.');if(requiredRow(r).createdBy===userId)throw new ForbiddenException('The preparer cannot approve their own tax assessment.');await this.db.query(`UPDATE tax.assessments SET status='approved',approved_by=$3,approved_at=now() WHERE tenant_id=$1 AND id=$2`,[this.tenant(),id,userId]);await this.db.query(`UPDATE engine.executions SET status='approved' WHERE tenant_id=$1 AND id=(SELECT execution_id FROM tax.assessments WHERE tenant_id=$1 AND id=$2)`,[this.tenant(),id]);await this.audit('tax.assessment.approved','tax_assessment',id,{});return {id,status:'approved'};}
   async approvePayrollRun(userId:string,id:string){const r=await this.db.query(`SELECT pr.id,pr.status,e.created_by AS "createdBy",
     EXISTS(SELECT 1 FROM payroll.run_items i WHERE i.tenant_id=pr.tenant_id AND i.payroll_run_id=pr.id AND
-      pr.run_type IN ('THIRTEENTH','VACATION','TERMINATION','PRO_LABORE') AND i.result_payload->>'taxCalculationPending' IS DISTINCT FROM 'false') AS pending
-    FROM payroll.runs pr JOIN engine.executions e ON e.tenant_id=pr.tenant_id AND e.id=pr.execution_id WHERE pr.tenant_id=$1 AND pr.id=$2 FOR UPDATE`,[this.tenant(),id]);if(!r.rowCount)throw new NotFoundException('Payroll run not found.');if(requiredRow(r).pending)throw new ConflictException('Prévia antiga sem cálculo líquido. Revise antes de aprovar.');if(requiredRow(r).status!=='requires_review')throw new ConflictException('Only payroll runs pending review can be approved.');if(requiredRow(r).createdBy===userId)throw new ForbiddenException('The preparer cannot approve their own payroll run.');await this.db.query(`UPDATE payroll.runs SET status='approved',approved_by=$3,approved_at=now() WHERE tenant_id=$1 AND id=$2`,[this.tenant(),id,userId]);await this.db.query(`UPDATE engine.executions SET status='approved' WHERE tenant_id=$1 AND id=(SELECT execution_id FROM payroll.runs WHERE tenant_id=$1 AND id=$2)`,[this.tenant(),id]);await this.audit('payroll.run.approved','payroll_run',id,{});return {id,status:'approved'};}
+      pr.run_type IN ('THIRTEENTH','VACATION','TERMINATION','PRO_LABORE')
+      AND (i.result_payload->>'taxCalculationPending' IS DISTINCT FROM 'false'
+        OR (pr.run_type='VACATION' AND coalesce(jsonb_array_length(i.result_payload->'leavePeriodIds'),0)=0))) AS pending
+    FROM payroll.runs pr JOIN engine.executions e ON e.tenant_id=pr.tenant_id AND e.id=pr.execution_id WHERE pr.tenant_id=$1 AND pr.id=$2 FOR UPDATE`,[this.tenant(),id]);if(!r.rowCount)throw new NotFoundException('Payroll run not found.');if(requiredRow(r).pending)throw new ConflictException('Prévia sem cálculo líquido ou férias sem concessão. Revise antes de aprovar.');if(requiredRow(r).status!=='requires_review')throw new ConflictException('Only payroll runs pending review can be approved.');if(requiredRow(r).createdBy===userId)throw new ForbiddenException('The preparer cannot approve their own payroll run.');await this.db.query(`UPDATE payroll.runs SET status='approved',approved_by=$3,approved_at=now() WHERE tenant_id=$1 AND id=$2`,[this.tenant(),id,userId]);await this.db.query(`UPDATE engine.executions SET status='approved' WHERE tenant_id=$1 AND id=(SELECT execution_id FROM payroll.runs WHERE tenant_id=$1 AND id=$2)`,[this.tenant(),id]);await this.audit('payroll.run.approved','payroll_run',id,{});return {id,status:'approved'};}
   async rejectPendingCalculation(userId:string,id:string,type:'FISCAL'|'PAYROLL',reason:string){
     if(typeof reason!=='string'||!reason.trim()||reason.length>1500)throw new BadRequestException('Informe o motivo da devolução para correção.');
     const payroll=type==='PAYROLL';
@@ -202,6 +293,11 @@ export class EnginesService {
     if(run.approvedBy===userId)throw new ForbiddenException('The approver cannot close the same payroll run.');
     if((run.run_type==='TERMINATION')!==termination)
       throw new ConflictException('Para desligar o colaborador use o fechamento específico de rescisão. Confira a modalidade da folha.');
+    if(run.run_type==='VACATION'){
+      const unlinked=await this.db.query(`SELECT 1 FROM payroll.run_items i WHERE i.tenant_id=$1 AND i.payroll_run_id=$2
+        AND coalesce(jsonb_array_length(i.result_payload->'leavePeriodIds'),0)=0 LIMIT 1`,[this.tenant(),id]);
+      if(unlinked.rowCount) throw new ConflictException('Férias sem concessão aprovada não podem ser fechadas.');
+    }
     let terminated=0;
     if(termination){
       const items=await this.db.query(`SELECT e.id,e.status,e.admission_date::text AS admission,i.result_payload->>'terminationDate' AS ending
@@ -293,13 +389,22 @@ export class EnginesService {
     await this.db.query(`UPDATE engine.executions SET status='approved' WHERE tenant_id=$1 AND id=$2`,[this.tenant(),row.executionId]);await this.audit('accounting.journal.approved','journal_entry',id,{});return updated.rows[0];
   }
   async postJournal(userId:string,id:string){
+    const scope=await this.db.query('SELECT establishment_id,competence FROM accounting.journal_entries WHERE tenant_id=$1 AND id=$2',[this.tenant(),id]);
+    if(!scope.rowCount)throw new NotFoundException('Lançamento não encontrado.');
+    await this.openBooks(requiredRow(scope).establishment_id,requiredRow(scope).competence);
     const r=await this.db.query(`SELECT id,execution_id AS "executionId",created_by AS "createdBy",approved_by AS "approvedBy",source_type AS "sourceType",source_reference AS "sourceReference",status,total_debits_cents AS "debits",total_credits_cents AS "credits" FROM accounting.journal_entries WHERE tenant_id=$1 AND id=$2 FOR UPDATE`,[this.tenant(),id]);
     if(!r.rowCount)throw new NotFoundException('Journal entry not found.');const row=requiredRow(r);if(row.status!=='approved'||row.debits!==row.credits)throw new ConflictException('Only an approved and balanced journal entry can be posted.');if(row.approvedBy===userId)throw new ForbiddenException('The approver cannot post the same journal entry.');
+    const lines=await this.db.query<{code:string}>('SELECT account_code AS code FROM accounting.journal_lines WHERE tenant_id=$1 AND journal_entry_id=$2',[this.tenant(),id]);
+    await this.checkStatementPeriods(requiredRow(scope).establishment_id,requiredRow(scope).competence,lines.rows.map(l=>l.code));
     const updated=await this.db.query(`UPDATE accounting.journal_entries SET status='posted',posted_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING id,entry_number AS "entryNumber",status,posted_at AS "postedAt"`,[this.tenant(),id]);
     await this.db.query(`UPDATE engine.executions SET status='posted' WHERE tenant_id=$1 AND id=$2`,[this.tenant(),row.executionId]);if(row.sourceType==='DEPRECIATION_RUN'){await this.db.query(`UPDATE accounting.depreciation_runs SET status='posted' WHERE tenant_id=$1 AND id=(SELECT source_id FROM accounting.source_postings WHERE tenant_id=$1 AND journal_entry_id=$2 AND source_type='DEPRECIATION_RUN')`,[this.tenant(),id]);}await this.audit('accounting.journal.posted','journal_entry',id,{});return updated.rows[0];
   }
   async createFixedAsset(input:{establishmentId:string;assetCode:string;description:string;acquisitionDate:string;costCents:string|number;residualCents?:string|number;usefulLifeMonths:number}){if(!input.assetCode?.trim()||!input.description?.trim()||!this.validDate(input.acquisitionDate)||!Number.isSafeInteger(input.usefulLifeMonths)||input.usefulLifeMonths<1)throw new BadRequestException('Asset code, description, acquisition date and positive useful life are required.');let cost:bigint;let residual:bigint;try{cost=BigInt(String(input.costCents));residual=BigInt(String(input.residualCents??0));}catch{throw new BadRequestException('Asset cost and residual value must be integer cents.');}if((typeof input.costCents==='number'&&!Number.isSafeInteger(input.costCents))||(typeof input.residualCents==='number'&&!Number.isSafeInteger(input.residualCents))||cost<0n||residual<0n||residual>cost)throw new BadRequestException('Asset cost and residual value are invalid.');const r=await this.db.query(`INSERT INTO accounting.fixed_assets(tenant_id,establishment_id,asset_code,description,acquisition_date,cost_cents,residual_cents,useful_life_months) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,asset_code AS "assetCode",description,cost_cents AS "costCents",residual_cents AS "residualCents",useful_life_months AS "usefulLifeMonths",accumulated_depreciation_cents AS "accumulatedDepreciationCents",status`,[this.tenant(),input.establishmentId,input.assetCode,input.description,input.acquisitionDate,input.costCents,input.residualCents??0,input.usefulLifeMonths]);return r.rows[0];}
-  async depreciateFixedAsset(userId:string,assetId:string,input:{competence:string;monthsInService:number;workItemId?:string}){assertValidCompetence(input.competence);const period=await this.db.query(`SELECT id FROM accounting.period_closures WHERE tenant_id=$1 AND competence=$2 AND establishment_id=(SELECT establishment_id FROM accounting.fixed_assets WHERE tenant_id=$1 AND id=$3)`,[this.tenant(),input.competence,assetId]);if(period.rowCount)throw new ConflictException('Accounting competence is closed.');const r=await this.db.query(`SELECT id,cost_cents AS "costCents",residual_cents AS "residualCents",useful_life_months AS "usefulLifeMonths",accumulated_depreciation_cents AS "accumulatedDepreciationCents" FROM accounting.fixed_assets WHERE tenant_id=$1 AND id=$2 AND status='active' FOR UPDATE`,[this.tenant(),assetId]);if(!r.rowCount)throw new NotFoundException('Active fixed asset not found.');const previous=await this.db.query(`SELECT dr.id FROM accounting.depreciation_runs dr LEFT JOIN accounting.source_postings sp ON sp.tenant_id=dr.tenant_id AND sp.source_type='DEPRECIATION_RUN' AND sp.source_id=dr.id LEFT JOIN accounting.journal_entries je ON je.tenant_id=sp.tenant_id AND je.id=sp.journal_entry_id WHERE dr.tenant_id=$1 AND dr.asset_id=$2 AND (dr.status IN ('legacy_applied','requires_review') OR (dr.status='approved' AND (sp.id IS NULL OR je.status<>'posted'))) LIMIT 1`,[this.tenant(),assetId]);if(previous.rowCount)throw new ConflictException('Review and post the previous depreciation period before calculating another period for this asset.');const asset=requiredRow(r);const result=calculateStraightLineDepreciation({costCents:asset.costCents,residualCents:asset.residualCents,usefulLifeMonths:asset.usefulLifeMonths,monthsInService:input.monthsInService,priorAccumulatedCents:asset.accumulatedDepreciationCents});const saved=await this.persistExecution(userId,{departmentCode:'ACCOUNTING',engineCode:'ORBE-ACCOUNTING-1',workItemId:input.workItemId,competence:input.competence,payload:{assetId,...input},result,status:'requires_review'});await this.db.query(`INSERT INTO accounting.depreciation_runs(tenant_id,asset_id,competence,execution_id,depreciation_cents,accumulated_after_cents,created_by,status) VALUES($1,$2,$3,$4,$5,$6,$7,'requires_review')`,[this.tenant(),assetId,input.competence,saved.executionId,result.currentDepreciationCents,result.accumulatedAfterCents,userId]);return {...saved,result,approvalRequired:true};}
+  async depreciateFixedAsset(userId:string,assetId:string,input:{competence:string;monthsInService:number;workItemId?:string}){
+    const assetScope=await this.db.query('SELECT establishment_id FROM accounting.fixed_assets WHERE tenant_id=$1 AND id=$2',[this.tenant(),assetId]);
+    if(!assetScope.rowCount)throw new NotFoundException('Ativo não encontrado.');
+    await this.openBooks(requiredRow(assetScope).establishment_id,input.competence);
+    const period=await this.db.query(`SELECT id FROM accounting.period_closures WHERE tenant_id=$1 AND competence=$2 AND establishment_id=(SELECT establishment_id FROM accounting.fixed_assets WHERE tenant_id=$1 AND id=$3)`,[this.tenant(),input.competence,assetId]);if(period.rowCount)throw new ConflictException('Accounting competence is closed.');const r=await this.db.query(`SELECT id,cost_cents AS "costCents",residual_cents AS "residualCents",useful_life_months AS "usefulLifeMonths",accumulated_depreciation_cents AS "accumulatedDepreciationCents" FROM accounting.fixed_assets WHERE tenant_id=$1 AND id=$2 AND status='active' FOR UPDATE`,[this.tenant(),assetId]);if(!r.rowCount)throw new NotFoundException('Active fixed asset not found.');const previous=await this.db.query(`SELECT dr.id FROM accounting.depreciation_runs dr LEFT JOIN accounting.source_postings sp ON sp.tenant_id=dr.tenant_id AND sp.source_type='DEPRECIATION_RUN' AND sp.source_id=dr.id LEFT JOIN accounting.journal_entries je ON je.tenant_id=sp.tenant_id AND je.id=sp.journal_entry_id WHERE dr.tenant_id=$1 AND dr.asset_id=$2 AND (dr.status IN ('legacy_applied','requires_review') OR (dr.status='approved' AND (sp.id IS NULL OR je.status<>'posted'))) LIMIT 1`,[this.tenant(),assetId]);if(previous.rowCount)throw new ConflictException('Review and post the previous depreciation period before calculating another period for this asset.');const asset=requiredRow(r);const result=calculateStraightLineDepreciation({costCents:asset.costCents,residualCents:asset.residualCents,usefulLifeMonths:asset.usefulLifeMonths,monthsInService:input.monthsInService,priorAccumulatedCents:asset.accumulatedDepreciationCents});const saved=await this.persistExecution(userId,{departmentCode:'ACCOUNTING',engineCode:'ORBE-ACCOUNTING-1',workItemId:input.workItemId,competence:input.competence,payload:{assetId,...input},result,status:'requires_review'});await this.db.query(`INSERT INTO accounting.depreciation_runs(tenant_id,asset_id,competence,execution_id,depreciation_cents,accumulated_after_cents,created_by,status) VALUES($1,$2,$3,$4,$5,$6,$7,'requires_review')`,[this.tenant(),assetId,input.competence,saved.executionId,result.currentDepreciationCents,result.accumulatedAfterCents,userId]);return {...saved,result,approvalRequired:true};}
   async approveDepreciationRun(userId:string,id:string){const r=await this.db.query(`SELECT dr.id,dr.asset_id AS "assetId",dr.competence,dr.execution_id AS "executionId",dr.depreciation_cents AS "depreciationCents",dr.accumulated_after_cents AS "accumulatedAfterCents",dr.created_by AS "createdBy",dr.status,fa.establishment_id AS "establishmentId" FROM accounting.depreciation_runs dr JOIN accounting.fixed_assets fa ON fa.tenant_id=dr.tenant_id AND fa.id=dr.asset_id WHERE dr.tenant_id=$1 AND dr.id=$2 FOR UPDATE`,[this.tenant(),id]);if(!r.rowCount)throw new NotFoundException('Depreciation run not found.');const run=requiredRow(r);if(!['requires_review','legacy_applied'].includes(run.status))throw new ConflictException('Only pending or legacy-applied depreciation runs can be reviewed.');if(run.createdBy===userId)throw new ForbiddenException('The preparer cannot approve their own depreciation run.');const period=await this.db.query(`SELECT id FROM accounting.period_closures WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3`,[this.tenant(),run.establishmentId,run.competence]);if(period.rowCount)throw new ConflictException('Accounting competence is closed.');if(run.status==='requires_review'){await this.db.query(`UPDATE accounting.fixed_assets SET accumulated_depreciation_cents=$3 WHERE tenant_id=$1 AND id=$2`,[this.tenant(),run.assetId,run.accumulatedAfterCents]);}const updated=await this.db.query(`UPDATE accounting.depreciation_runs SET status='approved',approved_by=$3,approved_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING id,status,approved_by AS "approvedBy"`,[this.tenant(),id,userId]);await this.db.query(`UPDATE engine.executions SET status='approved' WHERE tenant_id=$1 AND id=$2`,[this.tenant(),run.executionId]);await this.audit('accounting.depreciation.approved','depreciation_run',id,{competence:run.competence,legacyApplied:run.status==='legacy_applied'});return updated.rows[0];}
   async listDepreciationRuns(establishmentId?:string,competence?:string){const r=await this.db.query(`SELECT dr.id,dr.asset_id AS "assetId",fa.establishment_id AS "establishmentId",dr.competence,dr.depreciation_cents AS "depreciationCents",dr.accumulated_after_cents AS "accumulatedAfterCents",dr.status,dr.approved_by AS "approvedBy",dr.created_at AS "createdAt" FROM accounting.depreciation_runs dr JOIN accounting.fixed_assets fa ON fa.tenant_id=dr.tenant_id AND fa.id=dr.asset_id WHERE dr.tenant_id=$1 AND ($2::uuid IS NULL OR fa.establishment_id=$2) AND ($3::text IS NULL OR dr.competence=$3) ORDER BY dr.competence DESC,dr.id LIMIT 500`,[this.tenant(),establishmentId??null,competence??null]);return r.rows;}
   async createDepreciationJournalDraft(userId:string,id:string,input:{entryDate:string;expenseAccountCode:string;accumulatedDepreciationAccountCode:string}){const source=await this.db.query(`SELECT dr.id,dr.competence,dr.depreciation_cents AS "amountCents",dr.status,fa.establishment_id AS "establishmentId" FROM accounting.depreciation_runs dr JOIN accounting.fixed_assets fa ON fa.tenant_id=dr.tenant_id AND fa.id=dr.asset_id WHERE dr.tenant_id=$1 AND dr.id=$2`,[this.tenant(),id]);if(!source.rowCount)throw new NotFoundException('Depreciation run not found.');if(requiredRow(source).status!=='approved')throw new ConflictException('Only an approved depreciation run can be integrated into accounting.');if(!this.validDate(input.entryDate)||input.entryDate.slice(0,7)!==requiredRow(source).competence)throw new BadRequestException('The depreciation journal entry date must belong to the depreciation competence.');const existing=await this.db.query(`SELECT id FROM accounting.source_postings WHERE tenant_id=$1 AND source_type='DEPRECIATION_RUN' AND source_id=$2`,[this.tenant(),id]);if(existing.rowCount)throw new ConflictException('Depreciation run already has an accounting journal draft.');const lines=buildDepreciationJournalLines({amountCents:requiredRow(source).amountCents,expenseAccountCode:input.expenseAccountCode,accumulatedDepreciationAccountCode:input.accumulatedDepreciationAccountCode});const result=await this.validateJournal(userId,{competence:requiredRow(source).competence,entryDate:input.entryDate,description:`Integração de depreciação — processamento ${id}`,establishmentId:requiredRow(source).establishmentId,lines});await this.db.query(`UPDATE accounting.journal_entries SET source_type='DEPRECIATION_RUN',source_reference=$3 WHERE tenant_id=$1 AND id=$2`,[this.tenant(),result.journalEntry.id,id]);await this.db.query(`INSERT INTO accounting.source_postings(tenant_id,source_type,source_id,journal_entry_id,created_by) VALUES($1,'DEPRECIATION_RUN',$2,$3,$4)`,[this.tenant(),id,result.journalEntry.id,userId]);await this.audit('accounting.source_posting.created','source_posting',result.journalEntry.id,{sourceType:'DEPRECIATION_RUN',sourceId:id});return {...result,sourceType:'DEPRECIATION_RUN',sourceId:id};}
@@ -362,7 +467,15 @@ export class EnginesService {
   private validateRulePack(value:unknown,departmentCode:string){
     if(!value||typeof value!=='object'||Array.isArray(value))throw new ConflictException('Rule pack must be a JSON object.');const rules=value as Record<string,unknown>;if(rules.schemaVersion!==1)throw new ConflictException('Unsupported rule schema version.');
     const validateBands=(value:unknown,label:string)=>{if(!Array.isArray(value)||value.length===0)throw new ConflictException(`${label} must contain at least one band.`);let previous=-1n;for(let i=0;i<value.length;i++){const band=value[i] as Record<string,unknown>;if(!Number.isSafeInteger(band.rateBps)||(band.rateBps as number)<0||(band.rateBps as number)>100000)throw new ConflictException(`${label} has an invalid rateBps.`);if(band.deductionCents!==undefined&&(!/^\d+$/.test(String(band.deductionCents))))throw new ConflictException(`${label} has an invalid deductionCents.`);if(band.upToCents===null){if(i!==value.length-1)throw new ConflictException(`${label} open-ended band must be last.`);}else{if(!/^\d+$/.test(String(band.upToCents))||BigInt(String(band.upToCents))<=previous)throw new ConflictException(`${label} limits must increase strictly.`);previous=BigInt(String(band.upToCents));if(i===value.length-1)throw new ConflictException(`${label} requires a final open-ended band.`);}}};
-    if(departmentCode==='FISCAL'){if(rules.currency!=='BRL'||!Array.isArray(rules.rules)||rules.rules.length===0)throw new ConflictException('Fiscal rule pack requires currency BRL and at least one tax rule.');const codes=new Set<string>();for(const item of rules.rules as Array<Record<string,unknown>>){if(typeof item.code!=='string'||!item.code.trim()||codes.has(item.code)||typeof item.method!=='string')throw new ConflictException('Fiscal rules require unique non-empty codes and a method.');codes.add(item.code);try{validateSelector(item as any);validateReform(item as any);}catch(error){throw new ConflictException((error as Error).message);}if(!['PERCENTAGE','SIMPLES_PROGRESSIVE','IBS','CBS','SELECTIVE','ACTUAL_PROFIT','PRESUMPTIVE','MVA_ST','DIFAL','ANTICIPATION_PARTIAL','ANTICIPATION_TOTAL','WITHHOLDING','CREDIT'].includes(item.method))throw new ConflictException(`Unsupported fiscal method ${String(item.method)}.`);const validRate=(v:unknown)=>Number.isSafeInteger(v)&&(v as number)>=0&&(v as number)<=100000;if(['PERCENTAGE','WITHHOLDING','CREDIT'].includes(String(item.method))&&!validRate(item.rateBps))throw new ConflictException(`Fiscal rule ${item.code} requires rateBps.`);if(item.method==='WITHHOLDING'&&!['LIABILITY','CREDIT'].includes(String(item.balanceTreatment)))throw new ConflictException(`Fiscal withholding rule ${item.code} must declare balanceTreatment.`);if(item.method==='SIMPLES_PROGRESSIVE'){
+    if(departmentCode==='FISCAL'){
+      if(Array.isArray(rules.rules)){
+        const entries=(rules.rules as FiscalRulePack['rules']).filter(r=>r?.match&&r.taxCode);
+        for(const code of new Set(entries.map(r=>r.taxCode))){
+          try{batchRounding(entries.filter(r=>r.taxCode===code));}
+          catch(error){throw new ConflictException((error as Error).message);}
+        }
+      }
+      if(rules.currency!=='BRL'||!Array.isArray(rules.rules)||rules.rules.length===0)throw new ConflictException('Fiscal rule pack requires currency BRL and at least one tax rule.');const codes=new Set<string>();for(const item of rules.rules as Array<Record<string,unknown>>){if(typeof item.code!=='string'||!item.code.trim()||codes.has(item.code)||typeof item.method!=='string')throw new ConflictException('Fiscal rules require unique non-empty codes and a method.');codes.add(item.code);try{validateSelector(item as any);validateReform(item as any);}catch(error){throw new ConflictException((error as Error).message);}if(!['PERCENTAGE','SIMPLES_PROGRESSIVE','IBS','CBS','SELECTIVE','ACTUAL_PROFIT','PRESUMPTIVE','MVA_ST','DIFAL','ANTICIPATION_PARTIAL','ANTICIPATION_TOTAL','WITHHOLDING','CREDIT'].includes(item.method))throw new ConflictException(`Unsupported fiscal method ${String(item.method)}.`);const validRate=(v:unknown)=>Number.isSafeInteger(v)&&(v as number)>=0&&(v as number)<=100000;if(['PERCENTAGE','WITHHOLDING','CREDIT'].includes(String(item.method))&&!validRate(item.rateBps))throw new ConflictException(`Fiscal rule ${item.code} requires rateBps.`);if(item.method==='WITHHOLDING'&&!['LIABILITY','CREDIT'].includes(String(item.balanceTreatment)))throw new ConflictException(`Fiscal withholding rule ${item.code} must declare balanceTreatment.`);if(item.method==='SIMPLES_PROGRESSIVE'){
       validateBands(item.bands,'Simples');
       if(item.factorR)validateBands((item.factorR as Record<string,unknown>).belowBands,'Simples abaixo do fator R');
     }if(item.method==='ACTUAL_PROFIT'&&(!item.taxCode||!validRate(item.rateBps)||!validRate(item.lossOffsetCapBps)||Number(item.lossOffsetCapBps)>10000))throw new ConflictException('Revise tributo, alíquota e limite de compensação do lucro real.');if(item.method==='PRESUMPTIVE'&&item.additionalRateBps!==undefined&&!validRate(item.additionalRateBps))throw new ConflictException(`Fiscal rule ${item.code} has invalid additionalRateBps.`);if(item.additionalThresholdCents!==undefined&&!/^\d+$/.test(String(item.additionalThresholdCents)))throw new ConflictException(`Fiscal rule ${item.code} has invalid additionalThresholdCents.`);if(item.method==='PRESUMPTIVE'&&(!validRate(item.presumptionRateBps)||!validRate(item.rateBps)))throw new ConflictException(`Fiscal rule ${item.code} requires presumptionRateBps and rateBps.`);if(item.method==='MVA_ST'&&(!validRate(item.mvaBps)||!validRate(item.internalRateBps)||!validRate(item.ownOperationRateBps)))throw new ConflictException(`Fiscal rule ${item.code} requires MVA, internal and own operation rates.`);if(['DIFAL','ANTICIPATION_PARTIAL','ANTICIPATION_TOTAL'].includes(String(item.method))&&(!validRate(item.internalRateBps)||!validRate(item.interstateRateBps)||!['GROSS','MVA_ADJUSTED'].includes(String(item.baseMode))))throw new ConflictException(`Fiscal rule ${item.code} requires internal/interstate rates and explicit baseMode.`);if(item.destinationShareBps!==undefined&&(!Number.isSafeInteger(item.destinationShareBps)||(item.destinationShareBps as number)<0||(item.destinationShareBps as number)>10000))throw new ConflictException(`Fiscal rule ${item.code} destinationShareBps must be between 0 and 10000.`);}}
@@ -372,24 +485,46 @@ export class EnginesService {
     if(departmentCode==='CORPORATE'){if(!Array.isArray(rules.requirements)||rules.requirements.length===0)throw new ConflictException('Corporate rule pack must contain at least one document requirement.');const codes=new Set<string>();for(const item of rules.requirements as Array<Record<string,unknown>>){if(typeof item.code!=='string'||!item.code.trim()||codes.has(item.code)||typeof item.description!=='string'||typeof item.required!=='boolean')throw new ConflictException('Corporate requirements need unique codes, descriptions and required flags.');codes.add(item.code);if(item.dueOffsetDays!==undefined&&(!Number.isSafeInteger(item.dueOffsetDays)||(item.dueOffsetDays as number)<0))throw new ConflictException(`Corporate requirement ${item.code} has invalid dueOffsetDays.`);}}
   }
   async calculateTrialBalance(input:{lines:Array<{accountCode:string;normalSide:'DEBIT'|'CREDIT';debitCents:string|number;creditCents:string|number}>}){return calculateTrialBalance(input.lines);}
-  async calculateStatement(userId:string,input:{establishmentId:string;competence:string;statementType:'BALANCE_SHEET'|'INCOME_STATEMENT'|'CASH_FLOW';periodStart?:string;mapping:Array<{lineCode:string;label:string;lineType:'DETAIL'|'SUBTOTAL';accountCodes?:string[];childLineCodes?:string[];sign?:1|-1}>;workItemId?:string}){
-    assertValidCompetence(input.competence);const year=input.competence.slice(0,4);const periodStart=input.periodStart??(input.statementType==='BALANCE_SHEET'?undefined:`${year}-01`);if(periodStart)assertValidCompetence(periodStart);if(periodStart&&periodStart>input.competence)throw new BadRequestException('periodStart cannot be after competence.');
-    const rows=await this.db.query<TrialBalanceLine>(`SELECT l.account_code AS "accountCode",c.normal_side AS "normalSide",l.debit_cents AS "debitCents",l.credit_cents AS "creditCents" FROM accounting.journal_lines l JOIN accounting.journal_entries e ON e.tenant_id=l.tenant_id AND e.id=l.journal_entry_id JOIN accounting.chart_of_accounts c ON c.tenant_id=l.tenant_id AND c.account_code=l.account_code WHERE l.tenant_id=$1 AND e.establishment_id=$2 AND e.competence<=$3 AND ($4::char(7) IS NULL OR e.competence>=$4) AND e.status='posted' ORDER BY l.account_code`,[this.tenant(),input.establishmentId,input.competence,periodStart??null]);const trial=calculateTrialBalance(rows.rows);if(!trial.balanced)throw new ConflictException('Posted ledger is not balanced; financial statement calculation blocked.');let result;
-    try {
-      result=buildFinancialStatement({statementType:input.statementType,competence:input.competence,
-        balances:trial.accounts.map(x=>({accountCode:x.accountCode,balanceCents:x.balanceCents})),mapping:input.mapping});
-    } catch(error){throw new BadRequestException((error as Error).message);}
+  async calculateStatement(userId:string,input:StatementInput){
+    await this.openBooks(input.establishmentId,input.competence);
+    const periodStart=input.periodStart||(input.statementType==='BALANCE_SHEET'?undefined:input.competence.slice(0,4)+'-01');
+    if(periodStart)assertValidCompetence(periodStart);
+    if(periodStart&&periodStart>input.competence)throw new BadRequestException('O período inicial deve anteceder ou coincidir com a competência.');
+    const payload={...input,establishmentId:input.establishmentId.toLowerCase(),periodStart:periodStart??'INCEPTION'};
+    const result=await statementSnapshot(this.db,payload);
     const requested=input.mapping.flatMap(line=>line.lineType==='DETAIL'?line.accountCodes??[]:[]);
     const known=await this.db.query<{code:string}>('SELECT account_code AS code FROM accounting.chart_of_accounts WHERE tenant_id=$1 AND account_code=ANY($2::text[])',[this.tenant(),requested]);
     const codes=new Set(known.rows.map(r=>r.code));
     const missing=requested.filter(code=>!codes.has(code));
     if(missing.length)throw new BadRequestException('Conta fora do plano deste escritório: '+missing.join(', '));
-    return this.persistExecution(userId,{departmentCode:'ACCOUNTING',engineCode:'ORBE-ACCOUNTING-1',workItemId:input.workItemId,competence:input.competence,payload:{...input,periodStart:periodStart??'INCEPTION'},result:{...result,periodStart:periodStart??'INCEPTION'},status:'requires_review'});
+    const versions=(await statementReviews(this.db,input)).filter(r=>r.type===input.statementType);
+    const pending=versions.filter(r=>r.status==='requires_review');
+    if(pending.some(r=>!r.stale))throw new ConflictException('Já existe demonstração aguardando revisão para o período.');
+    const saved=await this.persistExecution(userId,{departmentCode:'ACCOUNTING',engineCode:'ORBE-ACCOUNTING-1',
+      workItemId:input.workItemId,competence:input.competence,payload:{...payload,replacesExecutionIds:versions.map(r=>r.id)},
+      result:{...result,replacesExecutionIds:versions.map(r=>r.id)},status:'requires_review'});
+    await this.supersede(userId,pending.map(r=>r.id),saved.executionId);
+    return saved;
   }
+
+  private async supersede(userId:string,ids:string[],replacement:string){
+    if(!ids.length)return;
+    // Approved rows are immutable. The new execution carries the version link.
+    await this.db.query(`UPDATE engine.executions SET status='superseded'
+      WHERE tenant_id=$1 AND id=ANY($2::uuid[]) AND department_code='ACCOUNTING' AND status='requires_review'`,
+      [this.tenant(),ids]);
+    await this.audit('accounting.execution.superseded','engine_execution',replacement,{previous:ids});
+  }
+
   async calculateDepreciation(userId:string,input:{establishmentId:string;assetCode:string;costCents:string|number;residualCents:string|number;usefulLifeMonths:number;monthsInService:number;priorAccumulatedCents:string|number;competence:string;workItemId?:string}){
-    assertValidCompetence(input.competence);const result=calculateStraightLineDepreciation(input);return this.persistExecution(userId,{departmentCode:'ACCOUNTING',engineCode:'ORBE-ACCOUNTING-1',workItemId:input.workItemId,competence:input.competence,payload:input,result,status:'requires_review'});
+    assertValidCompetence(input.competence);await this.openBooks(input.establishmentId,input.competence);const result=calculateStraightLineDepreciation(input);return this.persistExecution(userId,{departmentCode:'ACCOUNTING',engineCode:'ORBE-ACCOUNTING-1',workItemId:input.workItemId,competence:input.competence,payload:input,result,status:'requires_review'});
   }
   async approveAccountingExecution(userId: string, executionId: string) {
+    const scope=await this.db.query<{establishmentId:string;competence:string}>(`SELECT input_payload->>'establishmentId' AS "establishmentId",competence
+      FROM engine.executions WHERE tenant_id=$1 AND id=$2 AND department_code='ACCOUNTING'`,[this.tenant(),executionId]);
+    const period=scope.rows[0];
+    if(!period?.establishmentId)throw new NotFoundException('Demonstração ou conciliação não encontrada.');
+    await this.openBooks(period.establishmentId,period.competence);
     const execution = await this.db.query<{
       status: string; author: string; statement: boolean; reconciled: boolean
     }>(`
@@ -410,6 +545,15 @@ export class EnginesService {
     if (row.status !== 'requires_review' || (!row.statement && !row.reconciled)) {
       throw new ConflictException('Only pending financial statements or completed reconciliations can be approved.');
     }
+    if(row.statement){
+      const reviews=await statementReviews(this.db,period);
+      const current=reviews.find(v=>v.id===executionId);
+      if(!current||current.stale)throw new ConflictException('Demonstração desatualizada. Gere uma nova versão.');
+      await this.supersede(userId,reviews.filter(v=>v.type===current.type&&v.status==='approved').map(v=>v.id),executionId);
+    }else{
+      const current=(await reconciliationReviews(this.db,period)).find(v=>v.id===executionId);
+      if(!current||current.stale)throw new ConflictException('Conciliação sem razão atual. Refaça a conferência da conta.');
+    }
     const updated = await this.db.query(
       `UPDATE engine.executions SET status='approved' WHERE tenant_id=$1 AND id=$2 RETURNING id,status`,
       [this.tenant(), executionId]
@@ -420,28 +564,50 @@ export class EnginesService {
     return requiredRow(updated);
   }
 
-  async reconcile(userId:string,input:{establishmentId:string;competence:string;bank:Array<{id:string;amountCents:string|number;date:string;reference?:string}>;ledger:Array<{id:string;amountCents:string|number;date:string;reference?:string}>;dateToleranceDays?:number;workItemId?:string}){
-    assertValidCompetence(input.competence);const period=await this.db.query(`SELECT id FROM accounting.period_closures WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3`,[this.tenant(),input.establishmentId,input.competence]);if(period.rowCount)throw new ConflictException('Accounting competence is closed.');const result=reconcileExact(input);const saved=await this.persistExecution(userId,{departmentCode:'ACCOUNTING',engineCode:'ORBE-ACCOUNTING-1',workItemId:input.workItemId,competence:input.competence,payload:input,result,status:'requires_review'});
-    await this.db.query(`INSERT INTO accounting.reconciliation_runs(tenant_id,establishment_id,competence,execution_id,result_payload,status,created_by) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7)`,[this.tenant(),input.establishmentId,input.competence,saved.executionId,JSON.stringify(result),result.status==='RECONCILED'?'reconciled':'requires_review',userId]);return saved;
+  async reconcile(userId:string,input:ReconciliationInput){
+    await this.openBooks(input.establishmentId,input.competence);
+    const result=await reconciliationSnapshot(this.db,input);
+    const active=await reconciliationReviews(this.db,input);
+    const previous=active.find(r=>r.id===input.replacesExecutionId);
+    if(input.replacesExecutionId&&(!previous||(previous.account&&previous.account!==input.accountCode)))
+      throw new ConflictException('Escolha uma conciliação ativa da mesma conta e competência.');
+    if(previous&&(!input.reason?.trim()||input.reason.length>1500))
+      throw new BadRequestException('Informe por que a tentativa anterior está sendo substituída.');
+    if(active.some(r=>r.account===input.accountCode&&r.id!==previous?.id))
+      throw new ConflictException('Já existe uma tentativa para essa conta. Use Substituir e informe o motivo.');
+    const saved=await this.persistExecution(userId,{departmentCode:'ACCOUNTING',engineCode:'ORBE-ACCOUNTING-1',
+      workItemId:input.workItemId,competence:input.competence,
+      payload:{...input,establishmentId:input.establishmentId.toLowerCase(),ledger:result.ledger},result,status:'requires_review'});
+    await this.db.query(`INSERT INTO accounting.reconciliation_runs(tenant_id,establishment_id,competence,execution_id,result_payload,status,created_by)
+      VALUES($1,$2,$3,$4,$5::jsonb,$6,$7)`,[this.tenant(),input.establishmentId,input.competence,saved.executionId,
+      JSON.stringify(result),result.status==='RECONCILED'?'reconciled':'requires_review',userId]);
+    if(previous)await this.supersede(userId,[previous.id],saved.executionId);
+    return saved;
   }
-  private async vacationContext(employerId:string,ids:string[],competence:string,mode:'MONTHLY'|'VACATION'){
-    const leaves=await this.db.query<{id:string;employeeId:string;status:string;days:number}>(`
-      SELECT lp.id,lp.employee_id AS "employeeId",lp.status,
+
+  private async vacationContext(employerId:string,ids:string[],competence:string,mode:'MONTHLY'|'VACATION',pack?:PayrollRulePack){
+    const leaves=await this.db.query<{id:string;employeeId:string;status:string;days:number;kind:string}>(`
+      SELECT lp.id,lp.employee_id AS "employeeId",lp.status,lp.leave_type AS kind,
         (least(lp.ends_on,(($3||'-01')::date + interval '1 month - 1 day')::date)
           - greatest(lp.starts_on,($3||'-01')::date) + 1)::int AS days
       FROM payroll.leave_periods lp JOIN payroll.employees e ON e.tenant_id=lp.tenant_id AND e.id=lp.employee_id
-      WHERE lp.tenant_id=$1 AND lp.employee_id=ANY($2::uuid[]) AND e.employer_id=$4 AND lp.leave_type='VACATION'
+      WHERE lp.tenant_id=$1 AND lp.employee_id=ANY($2::uuid[]) AND e.employer_id=$4 AND ($5='MONTHLY' OR lp.leave_type='VACATION')
         AND lp.status IN ('requested','approved') AND lp.starts_on < (($3||'-01')::date + interval '1 month')
         AND lp.ends_on >= ($3||'-01')::date ORDER BY lp.starts_on,lp.id FOR UPDATE OF lp`,
-      [this.tenant(),ids,competence,employerId]);
-    if(leaves.rows.some(l=>l.status==='requested'))throw new ConflictException('Revise os pedidos de férias pendentes na competência.');
+      [this.tenant(),ids,competence,employerId,mode]);
+    if(leaves.rows.some(l=>l.status==='requested'))throw new ConflictException('Revise os pedidos de férias ou afastamento pendentes na competência.');
     const runs=await this.db.query(`SELECT r.id,r.status,r.run_type,i.employee_id AS "employeeId",i.result_payload AS detail
       FROM payroll.runs r JOIN payroll.run_items i ON i.tenant_id=r.tenant_id AND i.payroll_run_id=r.id
       WHERE r.tenant_id=$1 AND r.employer_id=$2 AND i.employee_id=ANY($3::uuid[]) AND r.competence=$4
         AND r.status<>'cancelled' AND r.run_type IN ('MONTHLY','VACATION','TERMINATION')`,[this.tenant(),employerId,ids,competence]);
-    const covered=new Map<string,{days:number;ids:string[];paid?:VacationPaid}>();
+    const treatment=(kind:string)=>kind==='VACATION'?'VACATION':kind==='UNPAID'?'UNPAID':pack?.leaveTreatment?.[kind];
+    const unsupported=leaves.rows.find(l=>!['VACATION','PAID','UNPAID'].includes(treatment(l.kind)??''));
+    if(unsupported)throw new ConflictException('Afastamento '+unsupported.kind+' sem regra de remuneração configurada. Revise o vínculo antes de processar a mensal.');
+    const covered=new Map<string,{days:number;ids:string[];paid?:VacationPaid;absencePeriods:{id:string;kind:string;days:number;treatment:string}[];unpaid:{id:string;days:number}[]}>();
     for(const id of ids){
-      const listed=leaves.rows.filter(l=>l.employeeId===id);
+      const listed=leaves.rows.filter(l=>l.employeeId===id&&l.kind==='VACATION');
+      const absencePeriods=leaves.rows.filter(l=>l.employeeId===id).map(({id,days,kind})=>({id,days,kind,treatment:treatment(kind)!}));
+      const unpaid=absencePeriods.filter(l=>l.treatment==='UNPAID').map(({id,days})=>({id,days}));
       const days=listed.reduce((sum,l)=>sum+l.days,0);
       const previous=runs.rows.filter(row=>row.employeeId===id);
       if(mode==='VACATION' && previous.length)
@@ -454,14 +620,15 @@ export class EnginesService {
           try { paid=vacationPaid(previous[0].id,previous[0].detail); }
           catch(error){throw new ConflictException((error as Error).message);}
         }
-        if(days && paid?.days!==days)throw new ConflictException('Calcule e feche as férias aprovadas da competência antes de processar a mensal.');
+        if((paid?.days??0)!==days || (paid && listed.some(l=>!previous[0]?.detail?.leavePeriodIds?.includes(l.id))))throw new ConflictException('Calcule e feche as férias aprovadas da competência antes de processar a mensal.');
       }
-      covered.set(id,{days,ids:listed.map(l=>l.id),paid});
+      covered.set(id,{days,absencePeriods,unpaid,ids:listed.map(l=>l.id),paid});
     }
     return covered;
   }
   async calculatePayroll(userId:string,input:{employerId:string;competence:string;rulePackCode:string;runType:'MONTHLY'|'COMPLEMENTARY';originalRunId?:string;employees:Array<{employeeId:string;advancePaidCents?:string|number;correctedSalaryCents?:string|number;dependentCount?:number;events:Array<{rubricCode:string;quantityMilli?:number;unitRateCents?:string|number;valueCents?:string|number}>}>;includeApprovedTimeEntries?:boolean;workItemId?:string}){
-    await this.db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[this.tenant()+':payroll:'+input.employerId]);
+    await this.openEmployerBooks(input.employerId,input.competence);
+    await this.db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[this.tenant()+':payroll:'+input.employerId.toLowerCase()]);
     assertValidCompetence(input.competence);const closed=await this.db.query(`SELECT id FROM payroll.period_closures WHERE tenant_id=$1 AND employer_id=$2 AND competence=$3`,[this.tenant(),input.employerId,input.competence]);if(closed.rowCount)throw new ConflictException('Payroll competence is closed.');const version=await this.activeRule({rulePackCode:input.rulePackCode,departmentCode:'PAYROLL',competence:input.competence});
     const ids=input.employees.map(x=>x.employeeId);if(!ids.length||new Set(ids).size!==ids.length)throw new BadRequestException('Employees must be a non-empty list without duplicates.');
     if(!['MONTHLY','COMPLEMENTARY'].includes(input.runType))throw new BadRequestException('Use the dedicated thirteenth, vacation or termination calculation endpoints for non-monthly payroll events.');
@@ -501,7 +668,7 @@ export class EnginesService {
       return {...saved,payrollRun:requiredRow(run),referenceCompetence:original.competence};
     }
     const rows=await this.db.query(`SELECT id,admission_date AS "admissionDate",monthly_salary_cents AS "monthlySalaryCents",category_code AS "categoryCode" FROM payroll.employees WHERE tenant_id=$1 AND employer_id=$2 AND id=ANY($3::uuid[]) AND status IN ('active','leave')`,[this.tenant(),input.employerId,ids]);if(rows.rowCount!==ids.length)throw new ConflictException('One or more employees do not belong to this employer or are not active.');
-    const vacations=await this.vacationContext(input.employerId,ids,input.competence,'MONTHLY');
+    const vacations=await this.vacationContext(input.employerId,ids,input.competence,'MONTHLY',version.rulesJson as PayrollRulePack);
     const timeEntries=input.includeApprovedTimeEntries?await this.db.query(`SELECT id,employee_id AS "employeeId",rubric_code AS "rubricCode",quantity_milli AS "quantityMilli",unit_rate_cents AS "unitRateCents" FROM payroll.time_entries WHERE tenant_id=$1 AND employee_id=ANY($2::uuid[]) AND work_date >= ($3||'-01')::date AND work_date < (($3||'-01')::date + interval '1 month') AND status='approved' ORDER BY work_date,id FOR UPDATE`,[this.tenant(),ids,input.competence]):{rows:[],rowCount:0};
     const competenceStart=`${input.competence}-01`;const year=Number(input.competence.slice(0,4)),month=Number(input.competence.slice(5));const competenceEnd=new Date(Date.UTC(year,month,0)).toISOString().slice(0,10);
     const agreementRows=await this.db.query(`SELECT id,agreement_code AS "agreementCode",category_code AS "categoryCode",valid_from AS "validFrom",valid_to AS "validTo",rules_json AS rules FROM payroll.collective_agreements WHERE tenant_id=$1 AND employer_id=$2 AND status='active' AND valid_from<=$4::date AND valid_to>=$3::date ORDER BY agreement_code`,[this.tenant(),input.employerId,competenceStart,competenceEnd]);
@@ -519,7 +686,7 @@ export class EnginesService {
       const events=[...e.events,...(timeByEmployee.get(e.employeeId)??[])];
       if (events.some(event=>reserved.has(event.rubricCode))) throw new ConflictException('Rubricas coletivas são exclusivas da categoria e geradas automaticamente.');
       return { employeeId:e.employeeId,monthlySalaryCents:String(employee.monthlySalaryCents),
-        vacation:vacations.get(e.employeeId)?.paid,dependentCount:e.dependentCount,advancePaidCents:e.advancePaidCents,admissionDate:employee.admissionDate,events:[...events,...agreementEvents] };
+        absencePeriods:vacations.get(e.employeeId)?.absencePeriods,unpaid:vacations.get(e.employeeId)?.unpaid,vacation:vacations.get(e.employeeId)?.paid,dependentCount:e.dependentCount,advancePaidCents:e.advancePaidCents,admissionDate:employee.admissionDate,events:[...events,...agreementEvents] };
     });
     const engineInput={competence:input.competence,employees:effectiveEmployees};
     let result;
@@ -532,7 +699,8 @@ export class EnginesService {
     return {...saved,payrollRun:run.rows[0],consumedTimeEntries:(timeEntries.rows as any[]).length,ruleVersion:{id:version.id,code:version.code,versionNumber:version.versionNumber}};
   }
   async calculateSpecialPayroll(userId:string,input:{employerId:string;competence:string;rulePackCode:string;runType:'THIRTEENTH'|'VACATION'|'TERMINATION'|'PRO_LABORE';employees:Array<SettlementInput & {automaticDates?:boolean;excludedMonths?:string;countThroughDate?:string;terminationDate?:string;grossCents?:string|number;otherContributionBaseCents?:string|number;installment?:'ADVANCE'|'FINAL';fgtsFineBaseCents?:string|number;avos?:number;days?:number;workedDays?:number;thirteenthAvos?:number;vacationDays?:number;noticeDays?:number;averageVariableCents?:string|number;terminationCode?:string}>;workItemId?:string}){
-    await this.db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[this.tenant()+':payroll:'+input.employerId]);
+    await this.openEmployerBooks(input.employerId,input.competence);
+    await this.db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[this.tenant()+':payroll:'+input.employerId.toLowerCase()]);
     assertValidCompetence(input.competence);const closed=await this.db.query(`SELECT id FROM payroll.period_closures WHERE tenant_id=$1 AND employer_id=$2 AND competence=$3`,[this.tenant(),input.employerId,input.competence]);if(closed.rowCount)throw new ConflictException('Payroll competence is closed.');const version=await this.activeRule({rulePackCode:input.rulePackCode,departmentCode:'PAYROLL',competence:input.competence});const pack=version.rulesJson as Record<string,any>;
     const ids=input.employees.map(x=>x.employeeId);if(!ids.length||new Set(ids).size!==ids.length)throw new BadRequestException('Employees must be a non-empty list without duplicates.');
     const employees=await this.db.query(`SELECT id,admission_date::text AS "admissionDate",category_code AS "categoryCode",monthly_salary_cents AS "monthlySalaryCents" FROM payroll.employees WHERE tenant_id=$1 AND employer_id=$2 AND id=ANY($3::uuid[]) AND status IN ('active','leave') AND admission_date < (($4||'-01')::date + interval '1 month')`,[this.tenant(),input.employerId,ids,input.competence]);if(employees.rowCount!==ids.length)throw new ConflictException('One or more employees do not belong to this employer or are not eligible for the selected run.');
@@ -557,6 +725,9 @@ export class EnginesService {
       if(termination.rowCount)throw new ConflictException('Confira o 13º na rescisão já registrada.');
     }
     const coverage=input.runType==='VACATION'?await this.vacationContext(input.employerId,ids,input.competence,'VACATION'):undefined;
+    const simulation=coverage!==undefined && [...coverage.values()].some(c=>c.ids.length===0);
+    if(simulation && [...coverage!.values()].some(c=>c.ids.length>0))
+      throw new ConflictException('Separe as férias aprovadas das simulações sem período aprovado.');
     const advances=new Map<string,{runId:string;amount:string}>();
     if(input.runType==='THIRTEENTH'||input.runType==='TERMINATION'){
       const history=await this.db.query(`SELECT r.id,r.competence,r.status,i.employee_id AS "employeeId",
@@ -577,6 +748,10 @@ export class EnginesService {
       }
     }
     if(input.runType==='TERMINATION'){
+      const absence=await this.db.query(`SELECT 1 FROM payroll.leave_periods
+        WHERE tenant_id=$1 AND employee_id=ANY($2::uuid[]) AND status IN ('requested','approved')
+        AND ends_on>=($3||'-01')::date LIMIT 1`,[this.tenant(),ids,input.competence]);
+      if(absence.rowCount)throw new ConflictException('Revise os afastamentos ou férias que coincidem com a rescisão ou são posteriores a ela.');
       const duplicate=await this.db.query(`SELECT 1 FROM payroll.runs r JOIN payroll.run_items i ON i.tenant_id=r.tenant_id AND i.payroll_run_id=r.id
         WHERE r.tenant_id=$1 AND r.employer_id=$2 AND (r.run_type='TERMINATION' OR (r.run_type IN ('MONTHLY','VACATION') AND r.competence>=$4)) AND r.status<>'cancelled'
           AND i.employee_id=ANY($3::uuid[]) LIMIT 1`,[this.tenant(),input.employerId,ids,input.competence]);
@@ -592,7 +767,13 @@ export class EnginesService {
       const salary=collective.remunerationCents;
       if(input.runType==='THIRTEENTH'){
         const advance=advances.get(employee.employeeId);
-        const calendar=employee.automaticDates?eligibleMonths(staff.admissionDate,input.competence,employee.countThroughDate,employee.excludedMonths):undefined;
+        const projection=employee.installment==='ADVANCE' && eventRules.thirteenth?.advanceProjection==='YEAR_END';
+        const cutoff=employee.countThroughDate || (projection?input.competence.slice(0,4)+'-12-31':undefined);
+        const calendar=employee.automaticDates?{
+          ...eligibleMonths(staff.admissionDate,input.competence,cutoff,employee.excludedMonths),
+          policy:employee.countThroughDate?'EXPLICIT_DATE':projection?'YEAR_END':'COMPETENCE',
+          excludedMonths:employee.excludedMonths??''
+        }:undefined;
         return {collective,calendar,advanceRunId:advance?.runId??null,...thirteenthNet({...employee,avos:calendar?.avos??employee.avos!,
           advancePaidCents:advance?.amount??employee.advancePaidCents??0},salary,payrollPack,eventRules.thirteenth)};
       }
@@ -600,6 +781,7 @@ export class EnginesService {
         const leave=coverage!.get(employee.employeeId)!;
         if(leave.days && employee.days && employee.days!==leave.days)
           throw new ConflictException('O período aprovado tem '+leave.days+' dias na competência. Ajuste a quantidade.');
+        if(!leave.days && !employee.days)throw new ConflictException('Sem férias aprovadas. Informe os dias para simular ou aprove o período antes de calcular.');
         const days=leave.days||employee.days!;
         const lastDay=new Date(Date.UTC(Number(input.competence.slice(0,4)),Number(input.competence.slice(5)),0)).getUTCDate();
         const eligible=staff.admissionDate.slice(0,7)===input.competence?lastDay-Number(staff.admissionDate.slice(-2))+1:lastDay;
@@ -628,6 +810,9 @@ export class EnginesService {
       throw new BadRequestException(error instanceof Error?error.message:'Invalid special payroll data.');
     }
     const totalGross=results.reduce((s,x)=>s+BigInt(x.totalEarningsCents),0n),totalDeductions=results.reduce((s,x)=>s+BigInt(x.totalDeductionsCents),0n),totalNet=results.reduce((s,x)=>s+BigInt(x.netCents),0n);const payload={...input};const output={engineCode:'ORBE-PAYROLL-1',runType:input.runType,competence:input.competence,employees:results,totalEmployerChargesCents:results.reduce((s,x)=>s+BigInt(x.totalEmployerChargesCents),0n).toString(),totalGrossCents:totalGross.toString(),totalDeductionsCents:totalDeductions.toString(),totalNetCents:totalNet.toString(),status:'CALCULATED',requiresTechnicalReview:true,requiresEmployerApproval:true};
+    if(simulation)return {status:'preview',simulation:true,
+      message:'Simulação de férias sem concessão aprovada. Nenhuma folha foi gravada.',
+      result:{...output,status:'PREVIEW',requiresTechnicalReview:false,requiresEmployerApproval:false}};
     const saved=await this.persistExecution(userId,{departmentCode:'PAYROLL',engineCode:'ORBE-PAYROLL-1',ruleVersionId:version.id,workItemId:input.workItemId,competence:input.competence,payload,result:output,status:'requires_review'});const run=await this.db.query(`INSERT INTO payroll.runs(tenant_id,employer_id,competence,run_type,execution_id,status,total_gross_cents,total_deductions_cents,total_net_cents,created_by) VALUES($1,$2,$3,$4,$5,'requires_review',$6,$7,$8,$9) RETURNING id,status`,[this.tenant(),input.employerId,input.competence,input.runType,saved.executionId,totalGross.toString(),totalDeductions.toString(),totalNet.toString(),userId]);
     for(const item of results){await this.db.query(`INSERT INTO payroll.run_items(tenant_id,payroll_run_id,employee_id,result_payload,gross_cents,deductions_cents,net_cents) VALUES($1,$2,$3,$4::jsonb,$5,$6,$7)`,[this.tenant(),requiredRow(run).id,item.employeeId,JSON.stringify(item),item.totalEarningsCents,item.totalDeductionsCents,item.netCents]);}return {...saved,payrollRun:run.rows[0],ruleVersion:{id:version.id,code:version.code,versionNumber:version.versionNumber}};
   }
@@ -706,6 +891,7 @@ export class EnginesService {
     await this.db.query(`UPDATE corporate.cases SET checklist_payload=$3::jsonb,status=$4 WHERE tenant_id=$1 AND id=$2`,[this.tenant(),caseId,JSON.stringify(next),status]);await this.db.query(`INSERT INTO corporate.case_events(tenant_id,case_id,event_type,description,actor_user_id,metadata) VALUES($1,$2,$3,$4,$5,$6::jsonb)`,[this.tenant(),caseId,`document.${decision}`,notes??`Documento ${decision}.`,userId,JSON.stringify({documentId,requirementCode:requiredRow(link).requirementCode,blockers})]);await this.audit(`corporate.document.${decision}`,'corporate_case',caseId,{documentId,blockers});return {caseId,documentId,decision,status,blockers};
   }
   async createFiscalDocumentBatch(userId:string,input:{establishmentId:string;competence:string;sourceCode?:'PORTAL'|'MANUAL'|'INTEGRATION'|'MIGRATION';documents:FiscalDocumentInput[]}){
+    await this.openBooks(input.establishmentId,input.competence);
     const documents=validateFiscalDocumentBatch(input.competence,input.documents);const closed=await this.db.query(`SELECT id FROM tax.period_closures WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3`,[this.tenant(),input.establishmentId,input.competence]);if(closed.rowCount)throw new ConflictException('Fiscal competence is closed.');
     const establishment=await this.db.query(`SELECT id FROM core.establishments WHERE tenant_id=$1 AND id=$2 AND status='active'`,[this.tenant(),input.establishmentId]);if(!establishment.rowCount)throw new NotFoundException('Active establishment not found.');
     const sourceIds=[...new Set(documents.map(x=>x.sourceDocumentId))];const sourceDocs=await this.db.query(`SELECT id FROM docs.documents WHERE tenant_id=$1 AND id=ANY($2::uuid[]) AND status='active'`,[this.tenant(),sourceIds]);if(sourceDocs.rowCount!==sourceIds.length)throw new NotFoundException('One or more source documents are missing, inactive or belong to another tenant.');
@@ -715,16 +901,63 @@ export class EnginesService {
   }
   async listFiscalBatches(input:{establishmentId?:string;competence?:string}){const r=await this.db.query(`SELECT b.id,b.establishment_id AS "establishmentId",b.competence,b.source_code AS "sourceCode",b.status,b.received_count AS "receivedCount",b.accepted_count AS "acceptedCount",b.rejected_count AS "rejectedCount",b.created_at AS "createdAt" FROM tax.fiscal_document_batches b WHERE b.tenant_id=$1 AND ($2::uuid IS NULL OR b.establishment_id=$2) AND ($3::text IS NULL OR b.competence=$3) ORDER BY b.created_at DESC LIMIT 200`,[this.tenant(),input.establishmentId??null,input.competence??null]);return r.rows;}
   async listFiscalDocuments(input:{establishmentId?:string;competence?:string;batchId?:string}){const r=await this.db.query(`SELECT id,batch_id AS "batchId",establishment_id AS "establishmentId",source_document_id AS "sourceDocumentId",document_type AS "documentType",document_key AS "documentKey",document_number AS "documentNumber",series,issued_at AS "issuedAt",competence,issuer_cnpj AS "issuerCnpj",recipient_cnpj AS "recipientCnpj",gross_amount_cents AS "grossAmountCents",tax_amount_cents AS "taxAmountCents",status,validation_message AS "validationMessage",created_at AS "createdAt" FROM tax.fiscal_documents WHERE tenant_id=$1 AND ($2::uuid IS NULL OR establishment_id=$2) AND ($3::text IS NULL OR competence=$3) AND ($4::uuid IS NULL OR batch_id=$4) ORDER BY issued_at DESC,created_at DESC LIMIT 500`,[this.tenant(),input.establishmentId??null,input.competence??null,input.batchId??null]);return r.rows;}
-  async reviewFiscalDocument(userId:string,id:string,decision:'validated'|'rejected',message?:string){if(!['validated','rejected'].includes(decision))throw new BadRequestException('Invalid fiscal document review decision.');const doc=await this.db.query(`SELECT d.id,d.batch_id AS "batchId",d.status,b.establishment_id AS "establishmentId",b.competence FROM tax.fiscal_documents d JOIN tax.fiscal_document_batches b ON b.tenant_id=d.tenant_id AND b.id=d.batch_id WHERE d.tenant_id=$1 AND d.id=$2 FOR UPDATE OF d`,[this.tenant(),id]);if(!doc.rowCount)throw new NotFoundException('Fiscal document not found.');if(requiredRow(doc).status!=='received')throw new ConflictException('Only received fiscal documents can be validated or rejected.');const closed=await this.db.query(`SELECT id FROM tax.period_closures WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3`,[this.tenant(),requiredRow(doc).establishmentId,requiredRow(doc).competence]);if(closed.rowCount)throw new ConflictException('Fiscal competence is closed.');if(decision==='rejected'&&!message?.trim())throw new BadRequestException('A rejection reason is required.');await this.db.query(`UPDATE tax.fiscal_documents SET status=$3,validation_message=$4 WHERE tenant_id=$1 AND id=$2`,[this.tenant(),id,decision,message??null]);const counts=await this.db.query(`SELECT count(*)::int AS total,count(*) FILTER(WHERE status='validated')::int AS valid,count(*) FILTER(WHERE status='rejected')::int AS rejected,count(*) FILTER(WHERE status='received')::int AS pending FROM tax.fiscal_documents WHERE tenant_id=$1 AND batch_id=$2`,[this.tenant(),requiredRow(doc).batchId]);const c=requiredRow(counts);const batchStatus=Number(c.pending)>0?'received':Number(c.rejected)>0?(Number(c.valid)>0?'partially_rejected':'rejected'):'validated';await this.db.query(`UPDATE tax.fiscal_document_batches SET status=$3,accepted_count=$4,rejected_count=$5 WHERE tenant_id=$1 AND id=$2`,[this.tenant(),requiredRow(doc).batchId,batchStatus,c.valid,c.rejected]);await this.audit(`fiscal.document.${decision}`,'fiscal_document',id,{batchId:requiredRow(doc).batchId,message:message??null});return {id,decision,batchStatus,counts:c};}
-  async createTaxObligation(userId:string,input:{establishmentId:string;competence:string;obligationCode:string;jurisdictionType:'FEDERAL'|'STATE'|'MUNICIPAL'|'OTHER';dueDate:string}){assertValidCompetence(input.competence);if(!input.obligationCode?.trim()||!this.validDate(input.dueDate))throw new BadRequestException('Obligation code and a real due date are required.');const establishment=await this.db.query(`SELECT id FROM core.establishments WHERE tenant_id=$1 AND id=$2 AND status='active'`,[this.tenant(),input.establishmentId]);if(!establishment.rowCount)throw new NotFoundException('Active establishment not found.');const closed=await this.db.query(`SELECT id FROM tax.period_closures WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3`,[this.tenant(),input.establishmentId,input.competence]);if(closed.rowCount)throw new ConflictException('Fiscal competence is closed.');const r=await this.db.query(`INSERT INTO tax.obligations(tenant_id,establishment_id,competence,obligation_code,jurisdiction_type,due_date,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,establishment_id AS "establishmentId",competence,obligation_code AS "obligationCode",jurisdiction_type AS "jurisdictionType",due_date AS "dueDate",status`,[this.tenant(),input.establishmentId,input.competence,input.obligationCode.trim().toUpperCase(),input.jurisdictionType,input.dueDate,userId]);await this.audit('fiscal.obligation.created','tax_obligation',requiredRow(r).id,{});return r.rows[0];}
+  async reviewFiscalDocument(userId:string,id:string,decision:'validated'|'rejected',message?:string){if(!['validated','rejected'].includes(decision))throw new BadRequestException('Invalid fiscal document review decision.');
+    const scope=await this.db.query('SELECT establishment_id,competence FROM tax.fiscal_documents WHERE tenant_id=$1 AND id=$2',[this.tenant(),id]);
+    if(!scope.rowCount)throw new NotFoundException('Fiscal document not found.');
+    await this.openBooks(requiredRow(scope).establishment_id,requiredRow(scope).competence);
+    const doc=await this.db.query(`SELECT d.id,d.batch_id AS "batchId",d.status,b.establishment_id AS "establishmentId",b.competence FROM tax.fiscal_documents d JOIN tax.fiscal_document_batches b ON b.tenant_id=d.tenant_id AND b.id=d.batch_id WHERE d.tenant_id=$1 AND d.id=$2 FOR UPDATE OF d`,[this.tenant(),id]);if(!doc.rowCount)throw new NotFoundException('Fiscal document not found.');if(requiredRow(doc).status!=='received')throw new ConflictException('Only received fiscal documents can be validated or rejected.');const closed=await this.db.query(`SELECT id FROM tax.period_closures WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3`,[this.tenant(),requiredRow(doc).establishmentId,requiredRow(doc).competence]);if(closed.rowCount)throw new ConflictException('Fiscal competence is closed.');if(decision==='rejected'&&!message?.trim())throw new BadRequestException('A rejection reason is required.');await this.db.query(`UPDATE tax.fiscal_documents SET status=$3,validation_message=$4 WHERE tenant_id=$1 AND id=$2`,[this.tenant(),id,decision,message??null]);const counts=await this.db.query(`SELECT count(*)::int AS total,count(*) FILTER(WHERE status='validated')::int AS valid,count(*) FILTER(WHERE status='rejected')::int AS rejected,count(*) FILTER(WHERE status='received')::int AS pending FROM tax.fiscal_documents WHERE tenant_id=$1 AND batch_id=$2`,[this.tenant(),requiredRow(doc).batchId]);const c=requiredRow(counts);const batchStatus=Number(c.pending)>0?'received':Number(c.rejected)>0?(Number(c.valid)>0?'partially_rejected':'rejected'):'validated';await this.db.query(`UPDATE tax.fiscal_document_batches SET status=$3,accepted_count=$4,rejected_count=$5 WHERE tenant_id=$1 AND id=$2`,[this.tenant(),requiredRow(doc).batchId,batchStatus,c.valid,c.rejected]);await this.audit(`fiscal.document.${decision}`,'fiscal_document',id,{batchId:requiredRow(doc).batchId,message:message??null});return {id,decision,batchStatus,counts:c};}
+  async createTaxObligation(userId:string,input:{establishmentId:string;competence:string;obligationCode:string;jurisdictionType:'FEDERAL'|'STATE'|'MUNICIPAL'|'OTHER';dueDate:string}){await this.openBooks(input.establishmentId,input.competence);assertValidCompetence(input.competence);if(!input.obligationCode?.trim()||!this.validDate(input.dueDate))throw new BadRequestException('Obligation code and a real due date are required.');const establishment=await this.db.query(`SELECT id FROM core.establishments WHERE tenant_id=$1 AND id=$2 AND status='active'`,[this.tenant(),input.establishmentId]);if(!establishment.rowCount)throw new NotFoundException('Active establishment not found.');const closed=await this.db.query(`SELECT id FROM tax.period_closures WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3`,[this.tenant(),input.establishmentId,input.competence]);if(closed.rowCount)throw new ConflictException('Fiscal competence is closed.');const r=await this.db.query(`INSERT INTO tax.obligations(tenant_id,establishment_id,competence,obligation_code,jurisdiction_type,due_date,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,establishment_id AS "establishmentId",competence,obligation_code AS "obligationCode",jurisdiction_type AS "jurisdictionType",due_date AS "dueDate",status`,[this.tenant(),input.establishmentId,input.competence,input.obligationCode.trim().toUpperCase(),input.jurisdictionType,input.dueDate,userId]);await this.audit('fiscal.obligation.created','tax_obligation',requiredRow(r).id,{});return r.rows[0];}
   async listTaxObligations(input:{establishmentId?:string;competence?:string;status?:string}){const r=await this.db.query(`SELECT id,establishment_id AS "establishmentId",competence,obligation_code AS "obligationCode",jurisdiction_type AS "jurisdictionType",due_date AS "dueDate",status,external_protocol AS "externalProtocol",prepared_document_id AS "preparedDocumentId",receipt_document_id AS "receiptDocumentId" FROM tax.obligations WHERE tenant_id=$1 AND ($2::uuid IS NULL OR establishment_id=$2) AND ($3::text IS NULL OR competence=$3) AND ($4::text IS NULL OR status=$4) ORDER BY due_date,id LIMIT 500`,[this.tenant(),input.establishmentId??null,input.competence??null,input.status??null]);return r.rows;}
   async transitionTaxObligation(userId:string,id:string,input:{status:'in_progress'|'prepared'|'reviewed'|'approved'|'transmitted'|'cancelled';preparedDocumentId?:string;receiptDocumentId?:string;externalProtocol?:string}){const row=await this.db.query(`SELECT id,status,created_by AS "createdBy",reviewed_by AS "reviewedBy",approved_by AS "approvedBy",establishment_id AS "establishmentId",competence FROM tax.obligations WHERE tenant_id=$1 AND id=$2 FOR UPDATE`,[this.tenant(),id]);if(!row.rowCount)throw new NotFoundException('Tax obligation not found.');const current=String(requiredRow(row).status);const closedPeriod=await this.db.query(`SELECT id FROM tax.period_closures WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3`,[this.tenant(),requiredRow(row).establishmentId,requiredRow(row).competence]);if(closedPeriod.rowCount&&!(current==='approved'&&input.status==='transmitted'))throw new ConflictException('Fiscal competence is closed.');if(input.preparedDocumentId&&input.status!=='prepared')throw new BadRequestException('Prepared evidence can only be linked during preparation.');if((input.receiptDocumentId||input.externalProtocol)&&input.status!=='transmitted')throw new BadRequestException('A receipt and protocol belong to the transmission step.');const allowed:Record<string,string[]>={pending:['in_progress','cancelled'],in_progress:['prepared','cancelled'],prepared:['reviewed','in_progress','cancelled'],reviewed:['approved','in_progress'],approved:['transmitted'],overdue:['in_progress','cancelled']};if(!allowed[current]?.includes(input.status))throw new ConflictException(`Invalid tax obligation transition ${current} -> ${input.status}.`);if(input.status==='prepared'&&!input.preparedDocumentId)throw new BadRequestException('A prepared document is required for the prepared state.');if(input.status==='transmitted'&&(!input.externalProtocol?.trim()||!input.receiptDocumentId))throw new BadRequestException('Official transmission requires an external protocol and a receipt document reference.');if(input.status==='reviewed'&&requiredRow(row).createdBy===userId)throw new ForbiddenException('The preparer cannot review their own obligation.');if(input.status==='approved'&&(requiredRow(row).reviewedBy===userId||requiredRow(row).createdBy===userId))throw new ForbiddenException('The preparer and reviewer cannot approve the same obligation.');if(input.status==='transmitted'&&requiredRow(row).approvedBy===userId)throw new ForbiddenException('The approver cannot transmit the same obligation.');const docIds=[input.preparedDocumentId,input.receiptDocumentId].filter(Boolean);if(docIds.length){const docs=await this.db.query(`SELECT id FROM docs.documents WHERE tenant_id=$1 AND id=ANY($2::uuid[]) AND status='active'`,[this.tenant(),docIds]);if(docs.rowCount!==new Set(docIds).size)throw new NotFoundException('Prepared or receipt document does not exist in this tenant.');}const r=await this.db.query(`UPDATE tax.obligations SET status=$3,prepared_document_id=COALESCE($4,prepared_document_id),receipt_document_id=COALESCE($5,receipt_document_id),external_protocol=COALESCE($6,external_protocol),reviewed_by=CASE WHEN $3='reviewed' THEN $7 ELSE reviewed_by END,approved_by=CASE WHEN $3='approved' THEN $7 ELSE approved_by END,transmitted_by=CASE WHEN $3='transmitted' THEN $7 ELSE transmitted_by END,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING id,status,external_protocol AS "externalProtocol"`,[this.tenant(),id,input.status,input.preparedDocumentId??null,input.receiptDocumentId??null,input.externalProtocol??null,userId]);await this.audit('fiscal.obligation.transitioned','tax_obligation',id,{from:current,to:input.status});return r.rows[0];}
+  async fiscalGaps(establishmentId:string,competence:string){
+    const records=await this.db.query<{id:string;invalid:boolean;covered:string[];rules:FiscalRulePack['rules']|null;docs:BatchDocument[];regime:string}>(`
+      SELECT b.id,
+        b.status NOT IN ('validated','partially_rejected') OR count(d.id)<>b.received_count
+          OR count(g.id) FILTER(WHERE d.status='validated')<>b.received_count-b.rejected_count
+          OR bool_or(d.status<>'validated' AND (d.status<>'rejected' OR nullif(trim(d.validation_message),'') IS NULL)) AS invalid,
+        jsonb_agg(jsonb_build_object('id',d.id,'status',d.status,'gross',d.gross_amount_cents::text,'payload',d.normalized_payload)) FILTER(WHERE d.status='validated') AS docs,
+        coalesce(c.codes,ARRAY[]::text[]) AS covered,c.rules,c.regime
+      FROM tax.fiscal_document_batches b
+      JOIN tax.fiscal_documents d ON d.tenant_id=b.tenant_id AND d.batch_id=b.id
+      LEFT JOIN docs.documents g ON g.tenant_id=d.tenant_id AND g.id=d.source_document_id
+        AND g.status='active' AND g.scan_status='clean' AND lower(g.sha256)=lower(d.content_hash)
+      LEFT JOIN LATERAL (
+        SELECT array_agg(x.result_payload->>'taxCode') AS codes,
+          (jsonb_agg(v.rules_json->'rules' ORDER BY x.created_at))->0 AS rules,min(a.regime_code) AS regime
+        FROM tax.assessments a JOIN engine.executions x ON x.tenant_id=a.tenant_id AND x.id=a.execution_id
+        JOIN engine.rule_versions v ON v.tenant_id=x.tenant_id AND v.id=x.rule_version_id
+        WHERE a.tenant_id=b.tenant_id AND a.establishment_id=b.establishment_id AND a.competence=b.competence
+          AND a.status IN ('approved','transmitted') AND x.input_payload->>'useBatchItems'='true'
+          AND (a.document_batch_id=b.id OR x.input_payload->'coveredBatchIds' ? b.id::text)
+      ) c ON true
+      WHERE b.tenant_id=$1 AND b.establishment_id=$2 AND b.competence=$3 AND b.status<>'rejected'
+      GROUP BY b.id,b.status,b.received_count,b.rejected_count,c.codes,c.rules,c.regime ORDER BY b.id`,[this.tenant(),establishmentId,competence]);
+    const gaps:string[]=[];
+    for(const batch of records.rows){
+      const label='Lote '+batch.id.slice(0,8);
+      if(batch.invalid){gaps.push(label+' com documentos pendentes ou inválidos no GED');continue;}
+      if(!batch.covered.length){gaps.push(label+' sem apuração aprovada');continue;}
+      const lines=batchItems(batch.docs,{});
+      const missing=new Set<string>();
+      for(const rule of batch.rules??[]){
+        if(!rule.taxCode||!rule.match||batch.covered.includes(rule.taxCode))continue;
+        if(lines.some(line=>Object.entries(rule.match!).every(([key,v])=>
+          (key==='regimeCode'?batch.regime:line.metadata?.[key])===v)))missing.add(rule.taxCode);
+      }
+      if(missing.size)gaps.push(label+' sem apuração de '+[...missing].join(', '));
+    }
+    return gaps;
+  }
+
   async closeFiscalPeriod(userId:string,input:{establishmentId:string;competence:string}){
-    await this.db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[this.tenant()+':fiscal:'+input.establishmentId]);
+    await this.openBooks(input.establishmentId,input.competence);
+    await this.db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[this.tenant()+':fiscal:'+input.establishmentId.toLowerCase()]);
     assertValidCompetence(input.competence);
+    const gaps=await this.fiscalGaps(input.establishmentId,input.competence);
+    if(gaps.length)throw new ConflictException(gaps.join('. ')+'. Revise os documentos e apure os lotes antes de fechar.');
     const blockers = await this.db.query<{ documents:number; assessments:number; obligations:number }>(
       `SELECT
-        (SELECT count(*) FROM tax.fiscal_documents WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3 AND status NOT IN ('validated','posted'))::int AS documents,
+        (SELECT count(*) FROM tax.fiscal_documents WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3 AND status NOT IN ('validated','posted') AND NOT (status='rejected' AND nullif(trim(validation_message),'') IS NOT NULL))::int AS documents,
         (SELECT count(*) FROM tax.assessments WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3 AND status NOT IN ('approved','transmitted','cancelled'))::int AS assessments,
         (SELECT count(*) FROM tax.obligations WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3 AND status NOT IN ('approved','transmitted','cancelled'))::int AS obligations`,
       [this.tenant(),input.establishmentId,input.competence]
@@ -742,15 +975,24 @@ export class EnginesService {
   }
   async closeAccountingPeriod(userId:string,input:{establishmentId:string;competence:string}){
     assertValidCompetence(input.competence);
+    await this.openBooks(input.establishmentId,input.competence);
+    const pending=await pendingSources(this.db,input);
+    if(pending.fiscal||pending.payroll)throw new ConflictException('Antes do Contábil, confira e feche '+
+      [pending.fiscal?'o Fiscal':'',pending.payroll?'a folha de Pessoal':''].filter(Boolean).join(' e ')+'.');
+    const reports=await statementReviews(this.db,input);
+    if(reports.some(r=>r.stale))throw new ConflictException('Demonstração desatualizada. Gere e aprove nova versão antes do fechamento.');
+    if((await reconciliationReviews(this.db,input)).some(r=>r.stale))
+      throw new ConflictException('Conciliação sem correspondência com o razão atual. Substitua e revise antes do fechamento.');
     const blockers = await this.db.query<{ journals:number; reconciliations:number; pendingDepreciations:number; unpostedDepreciations:number; unpostedFiscalAssessments:number; unpostedPayrollRuns:number; pendingExecutions:number; debits:string; credits:string }>(
       `SELECT
         (SELECT count(*) FROM accounting.journal_entries WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3 AND status NOT IN ('posted','reversed'))::int AS journals,
-        (SELECT count(*) FROM accounting.reconciliation_runs WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3 AND status='requires_review')::int AS reconciliations,
+        (SELECT count(*) FROM accounting.reconciliation_runs r JOIN engine.executions x ON x.tenant_id=r.tenant_id AND x.id=r.execution_id
+          WHERE r.tenant_id=$1 AND r.establishment_id=$2 AND r.competence=$3 AND r.status='requires_review' AND x.status<>'superseded')::int AS reconciliations,
         (SELECT count(*) FROM accounting.depreciation_runs dr JOIN accounting.fixed_assets fa ON fa.tenant_id=dr.tenant_id AND fa.id=dr.asset_id WHERE dr.tenant_id=$1 AND fa.establishment_id=$2 AND dr.competence=$3 AND dr.status IN ('legacy_applied','requires_review'))::int AS "pendingDepreciations",
         (SELECT count(*) FROM accounting.depreciation_runs dr JOIN accounting.fixed_assets fa ON fa.tenant_id=dr.tenant_id AND fa.id=dr.asset_id WHERE dr.tenant_id=$1 AND fa.establishment_id=$2 AND dr.competence=$3 AND dr.status='approved' AND dr.depreciation_cents>0 AND NOT EXISTS(SELECT 1 FROM accounting.source_postings sp JOIN accounting.journal_entries je ON je.tenant_id=sp.tenant_id AND je.id=sp.journal_entry_id WHERE sp.tenant_id=dr.tenant_id AND sp.source_type='DEPRECIATION_RUN' AND sp.source_id=dr.id AND je.status='posted'))::int AS "unpostedDepreciations",
         (SELECT count(*) FROM tax.assessments a JOIN engine.executions ex ON ex.tenant_id=a.tenant_id AND ex.id=a.execution_id WHERE a.tenant_id=$1 AND a.establishment_id=$2 AND a.competence=$3 AND a.status='approved' AND COALESCE((ex.result_payload->>'netTaxCents')::bigint,a.total_tax_cents)<>0 AND NOT EXISTS(SELECT 1 FROM accounting.source_postings sp JOIN accounting.journal_entries je ON je.tenant_id=sp.tenant_id AND je.id=sp.journal_entry_id WHERE sp.tenant_id=a.tenant_id AND sp.source_type='FISCAL_ASSESSMENT' AND sp.source_id=a.id AND je.status='posted'))::int AS "unpostedFiscalAssessments",
         (SELECT count(*) FROM payroll.runs pr JOIN payroll.employers pe ON pe.tenant_id=pr.tenant_id AND pe.id=pr.employer_id JOIN engine.executions ex ON ex.tenant_id=pr.tenant_id AND ex.id=pr.execution_id WHERE pr.tenant_id=$1 AND pe.establishment_id=$2 AND pr.competence=$3 AND pr.status='closed' AND (pr.total_gross_cents+pr.total_deductions_cents+COALESCE((ex.result_payload->>'totalEmployerChargesCents')::bigint,0))>0 AND NOT EXISTS(SELECT 1 FROM accounting.source_postings sp JOIN accounting.journal_entries je ON je.tenant_id=sp.tenant_id AND je.id=sp.journal_entry_id WHERE sp.tenant_id=pr.tenant_id AND sp.source_type='PAYROLL_RUN' AND sp.source_id=pr.id AND je.status='posted'))::int AS "unpostedPayrollRuns",
-        (SELECT count(*) FROM engine.executions x WHERE x.tenant_id=$1 AND x.department_code='ACCOUNTING' AND x.competence=$3 AND x.status='requires_review' AND (x.input_payload->>'establishmentId'=$2::text OR x.work_item_id IN (SELECT id FROM ops.work_items WHERE tenant_id=$1 AND establishment_id=$2) OR EXISTS (SELECT 1 FROM accounting.depreciation_runs dr JOIN accounting.fixed_assets fa ON fa.tenant_id=dr.tenant_id AND fa.id=dr.asset_id WHERE dr.tenant_id=x.tenant_id AND dr.execution_id=x.id AND fa.establishment_id=$2)))::int AS "pendingExecutions",
+        (SELECT count(*) FROM engine.executions x WHERE x.tenant_id=$1 AND x.department_code='ACCOUNTING' AND x.competence=$3 AND x.status='requires_review' AND (lower(x.input_payload->>'establishmentId')=$2::uuid::text OR x.work_item_id IN (SELECT id FROM ops.work_items WHERE tenant_id=$1 AND establishment_id=$2) OR EXISTS (SELECT 1 FROM accounting.depreciation_runs dr JOIN accounting.fixed_assets fa ON fa.tenant_id=dr.tenant_id AND fa.id=dr.asset_id WHERE dr.tenant_id=x.tenant_id AND dr.execution_id=x.id AND fa.establishment_id=$2)))::int AS "pendingExecutions",
         (SELECT COALESCE(sum(l.debit_cents),0)::text FROM accounting.journal_lines l JOIN accounting.journal_entries e ON e.tenant_id=l.tenant_id AND e.id=l.journal_entry_id WHERE l.tenant_id=$1 AND e.establishment_id=$2 AND e.competence=$3 AND e.status='posted') AS debits,
         (SELECT COALESCE(sum(l.credit_cents),0)::text FROM accounting.journal_lines l JOIN accounting.journal_entries e ON e.tenant_id=l.tenant_id AND e.id=l.journal_entry_id WHERE l.tenant_id=$1 AND e.establishment_id=$2 AND e.competence=$3 AND e.status='posted') AS credits`,
       [this.tenant(),input.establishmentId,input.competence]
@@ -782,28 +1024,49 @@ export class EnginesService {
     const {granted,settled}=requiredRow(source);
     if((BigInt(granted)||BigInt(settled))&&!input.advanceAccount?.trim())throw new BadRequestException('Informe a conta de adiantamentos.');
     const lines=buildPayrollJournalLines({...input,advanceGrantedCents:granted,advanceSettledCents:settled,grossCents:requiredRow(source).grossCents,deductionsCents:requiredRow(source).deductionsCents,netCents:requiredRow(source).netCents,employerChargesCents:requiredRow(source).employerChargesCents??'0'});const result=await this.validateJournal(userId,{competence:requiredRow(source).competence,entryDate:input.entryDate,description:`Integração da folha — processamento ${id}`,establishmentId:requiredRow(source).establishmentId,lines});await this.db.query(`UPDATE accounting.journal_entries SET source_type='PAYROLL_RUN',source_reference=$3 WHERE tenant_id=$1 AND id=$2`,[this.tenant(),result.journalEntry.id,id]);await this.db.query(`INSERT INTO accounting.source_postings(tenant_id,source_type,source_id,journal_entry_id,created_by) VALUES($1,'PAYROLL_RUN',$2,$3,$4)`,[this.tenant(),id,result.journalEntry.id,userId]);await this.audit('accounting.source_posting.created','source_posting',result.journalEntry.id,{sourceType:'PAYROLL_RUN',sourceId:id});return {...result,sourceType:'PAYROLL_RUN',sourceId:id};}
-  async createTimeEntry(userId:string,employeeId:string,input:{workDate:string;rubricCode:string;quantityMilli:number;unitRateCents?:string|number;sourceDocumentId?:string;notes?:string}){validateTimeEntry(input);const employee=await this.db.query(`SELECT id,employer_id AS "employerId" FROM payroll.employees WHERE tenant_id=$1 AND id=$2 AND status IN ('active','leave')`,[this.tenant(),employeeId]);if(!employee.rowCount)throw new NotFoundException('Active employee not found.');const competence=input.workDate.slice(0,7);const closed=await this.db.query(`SELECT id FROM payroll.period_closures WHERE tenant_id=$1 AND employer_id=$2 AND competence=$3`,[this.tenant(),requiredRow(employee).employerId,competence]);if(closed.rowCount)throw new ConflictException('Payroll competence is closed.');if(input.sourceDocumentId){const doc=await this.db.query(`SELECT id FROM docs.documents WHERE tenant_id=$1 AND id=$2 AND status='active'`,[this.tenant(),input.sourceDocumentId]);if(!doc.rowCount)throw new NotFoundException('Source document not found.');}const r=await this.db.query(`INSERT INTO payroll.time_entries(tenant_id,employee_id,work_date,rubric_code,quantity_milli,unit_rate_cents,source_document_id,notes,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,employee_id AS "employeeId",work_date AS "workDate",rubric_code AS "rubricCode",quantity_milli AS "quantityMilli",unit_rate_cents AS "unitRateCents",status`,[this.tenant(),employeeId,input.workDate,input.rubricCode,input.quantityMilli,input.unitRateCents??null,input.sourceDocumentId??null,input.notes??null,userId]);await this.audit('payroll.time_entry.created','payroll_time_entry',requiredRow(r).id,{});return r.rows[0];}
+  async createTimeEntry(userId:string,employeeId:string,input:{workDate:string;rubricCode:string;quantityMilli:number;unitRateCents?:string|number;sourceDocumentId?:string;notes?:string}){validateTimeEntry(input);const employee=await this.db.query(`SELECT id,employer_id AS "employerId" FROM payroll.employees WHERE tenant_id=$1 AND id=$2 AND status IN ('active','leave')`,[this.tenant(),employeeId]);if(!employee.rowCount)throw new NotFoundException('Active employee not found.');const competence=input.workDate.slice(0,7);
+    await this.openEmployerBooks(requiredRow(employee).employerId,competence);
+    const closed=await this.db.query(`SELECT id FROM payroll.period_closures WHERE tenant_id=$1 AND employer_id=$2 AND competence=$3`,[this.tenant(),requiredRow(employee).employerId,competence]);if(closed.rowCount)throw new ConflictException('Payroll competence is closed.');if(input.sourceDocumentId){const doc=await this.db.query(`SELECT id FROM docs.documents WHERE tenant_id=$1 AND id=$2 AND status='active'`,[this.tenant(),input.sourceDocumentId]);if(!doc.rowCount)throw new NotFoundException('Source document not found.');}const r=await this.db.query(`INSERT INTO payroll.time_entries(tenant_id,employee_id,work_date,rubric_code,quantity_milli,unit_rate_cents,source_document_id,notes,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,employee_id AS "employeeId",work_date AS "workDate",rubric_code AS "rubricCode",quantity_milli AS "quantityMilli",unit_rate_cents AS "unitRateCents",status`,[this.tenant(),employeeId,input.workDate,input.rubricCode,input.quantityMilli,input.unitRateCents??null,input.sourceDocumentId??null,input.notes??null,userId]);await this.audit('payroll.time_entry.created','payroll_time_entry',requiredRow(r).id,{});return r.rows[0];}
   async listTimeEntries(input:{employeeId?:string;employerId?:string;competence?:string;status?:string}){const r=await this.db.query(`SELECT te.id,te.employee_id AS "employeeId",e.employer_id AS "employerId",te.work_date AS "workDate",te.rubric_code AS "rubricCode",te.quantity_milli AS "quantityMilli",te.unit_rate_cents AS "unitRateCents",te.status,te.payroll_run_id AS "payrollRunId",te.created_at AS "createdAt" FROM payroll.time_entries te JOIN payroll.employees e ON e.tenant_id=te.tenant_id AND e.id=te.employee_id WHERE te.tenant_id=$1 AND ($2::uuid IS NULL OR te.employee_id=$2) AND ($3::uuid IS NULL OR e.employer_id=$3) AND ($4::text IS NULL OR to_char(te.work_date,'YYYY-MM')=$4) AND ($5::text IS NULL OR te.status=$5) ORDER BY te.work_date DESC,te.id LIMIT 500`,[this.tenant(),input.employeeId??null,input.employerId??null,input.competence??null,input.status??null]);return r.rows;}
   async approveTimeEntry(userId:string,id:string,decision:'approved'|'rejected'){if(!['approved','rejected'].includes(decision))throw new BadRequestException('Invalid payroll review decision.');const r=await this.db.query(`SELECT te.id,te.created_by AS "createdBy",te.status,e.employer_id AS "employerId",te.work_date AS "workDate" FROM payroll.time_entries te JOIN payroll.employees e ON e.tenant_id=te.tenant_id AND e.id=te.employee_id WHERE te.tenant_id=$1 AND te.id=$2 FOR UPDATE`,[this.tenant(),id]);if(!r.rowCount)throw new NotFoundException('Time entry not found.');if(requiredRow(r).status!=='pending')throw new ConflictException('Only pending time entries can be reviewed.');if(requiredRow(r).createdBy===userId)throw new ForbiddenException('The creator cannot approve their own time entry.');const closed=await this.db.query(`SELECT id FROM payroll.period_closures WHERE tenant_id=$1 AND employer_id=$2 AND competence=$3`,[this.tenant(),requiredRow(r).employerId,String(requiredRow(r).workDate).slice(0,7)]);if(closed.rowCount)throw new ConflictException('Payroll competence is closed.');const updated=await this.db.query(`UPDATE payroll.time_entries SET status=$3,approved_by=CASE WHEN $3='approved' THEN $4::uuid ELSE NULL END,reviewed_by=$4,approved_at=CASE WHEN $3='approved' THEN now() ELSE NULL END WHERE tenant_id=$1 AND id=$2 RETURNING id,status,approved_by AS "approvedBy",reviewed_by AS "reviewedBy"`,[this.tenant(),id,decision,userId]);await this.audit(`payroll.time_entry.${decision}`,'payroll_time_entry',id,{});return updated.rows[0];}
-  async createLeavePeriod(userId:string,employeeId:string,input:{leaveType:'VACATION'|'SICK_LEAVE'|'MATERNITY'|'PATERNITY'|'UNPAID'|'OTHER';startsOn:string;endsOn:string;requestedDays:number;sourceDocumentId?:string}){if(!this.validDate(input.startsOn)||!this.validDate(input.endsOn)||input.endsOn<input.startsOn||!Number.isSafeInteger(input.requestedDays)||input.requestedDays<1)throw new BadRequestException('Leave period requires valid dates and a positive requestedDays.');const employee=await this.db.query(`SELECT id,admission_date::text AS "admissionDate",employer_id AS "employerId" FROM payroll.employees WHERE tenant_id=$1 AND id=$2`,[this.tenant(),employeeId]);if(!employee.rowCount)throw new NotFoundException('Employee not found.');
+  async createLeavePeriod(userId:string,employeeId:string,input:{leaveType:'VACATION'|'SICK_LEAVE'|'MATERNITY'|'PATERNITY'|'UNPAID'|'OTHER';startsOn:string;endsOn:string;requestedDays:number;sourceDocumentId?:string}){if(!['VACATION','UNPAID','SICK_LEAVE','MATERNITY','PATERNITY','OTHER'].includes(input.leaveType)||!this.validDate(input.startsOn)||!this.validDate(input.endsOn)||input.endsOn<input.startsOn||!Number.isSafeInteger(input.requestedDays)||input.requestedDays<1)throw new BadRequestException('Leave period requires valid dates and a positive requestedDays.');const employee=await this.db.query(`SELECT id,admission_date::text AS "admissionDate",employer_id AS "employerId" FROM payroll.employees WHERE tenant_id=$1 AND id=$2`,[this.tenant(),employeeId]);if(!employee.rowCount)throw new NotFoundException('Employee not found.');
     const employer=requiredRow(employee);
+    const first=input.startsOn.slice(0,7);
+    await this.openEmployerBooks(employer.employerId,first);
+    const overlapsBooks=await this.db.query(`SELECT 1 FROM accounting.period_closures c
+      JOIN payroll.employers e ON e.tenant_id=c.tenant_id AND e.establishment_id=c.establishment_id
+      WHERE c.tenant_id=$1 AND e.id=$2 AND c.competence>$3 AND c.competence<=$4 LIMIT 1`,
+      [this.tenant(),employer.employerId,first,input.endsOn.slice(0,7)]);
+    if(overlapsBooks.rowCount)throw new ConflictException('O afastamento alcança uma competência contábil já fechada.');
     if(input.startsOn<employer.admissionDate)throw new BadRequestException('Afastamento anterior à admissão.');
     await this.db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[this.tenant()+':payroll:'+employer.employerId]);
-    if(input.leaveType==='VACATION'){
+    {
       if(input.requestedDays!==1+(Date.parse(input.endsOn)-Date.parse(input.startsOn))/86400000)
-        throw new BadRequestException('A duração das férias deve corresponder ao intervalo inclusive.');
+        throw new BadRequestException('A duração do afastamento deve corresponder ao intervalo inclusive.');
       const used=await this.db.query(`SELECT 1 FROM payroll.run_items i JOIN payroll.runs r
         ON r.tenant_id=i.tenant_id AND r.id=i.payroll_run_id WHERE i.tenant_id=$1 AND i.employee_id=$2
-        AND r.run_type IN ('MONTHLY','VACATION') AND r.status<>'cancelled'
-        AND r.competence BETWEEN $3 AND $4 LIMIT 1`,[this.tenant(),employeeId,input.startsOn.slice(0,7),input.endsOn.slice(0,7)]);
+        AND (r.run_type IN ('MONTHLY','TERMINATION') OR ($5='VACATION' AND r.run_type='VACATION')) AND r.status<>'cancelled'
+        AND r.competence BETWEEN $3 AND $4 LIMIT 1`,[this.tenant(),employeeId,input.startsOn.slice(0,7),input.endsOn.slice(0,7),input.leaveType]);
       if(used.rowCount)throw new ConflictException('Já existe cálculo de folha ou férias para o período solicitado.');
     }
     const closed=await this.db.query(`SELECT id FROM payroll.period_closures WHERE tenant_id=$1 AND employer_id=$2 AND daterange((competence||'-01')::date,((competence||'-01')::date+interval '1 month - 1 day')::date,'[]') && daterange($3::date,$4::date,'[]') LIMIT 1`,[this.tenant(),requiredRow(employee).employerId,input.startsOn,input.endsOn]);if(closed.rowCount)throw new ConflictException('The requested leave period overlaps a closed payroll competence.');if(input.sourceDocumentId){const doc=await this.db.query(`SELECT id FROM docs.documents WHERE tenant_id=$1 AND id=$2 AND status='active'`,[this.tenant(),input.sourceDocumentId]);if(!doc.rowCount)throw new NotFoundException('Source document not found.');}const overlap=await this.db.query(`SELECT id FROM payroll.leave_periods WHERE tenant_id=$1 AND employee_id=$2 AND status IN ('requested','approved') AND daterange(starts_on,ends_on,'[]') && daterange($3::date,$4::date,'[]') LIMIT 1`,[this.tenant(),employeeId,input.startsOn,input.endsOn]);if(overlap.rowCount)throw new ConflictException('The employee already has an overlapping requested or approved leave period.');const r=await this.db.query(`INSERT INTO payroll.leave_periods(tenant_id,employee_id,leave_type,starts_on,ends_on,requested_days,source_document_id,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,employee_id AS "employeeId",leave_type AS "leaveType",starts_on AS "startsOn",ends_on AS "endsOn",requested_days AS "requestedDays",status`,[this.tenant(),employeeId,input.leaveType,input.startsOn,input.endsOn,input.requestedDays,input.sourceDocumentId??null,userId]);await this.audit('payroll.leave_period.created','payroll_leave_period',requiredRow(r).id,{});return r.rows[0];}
   async reviewLeavePeriod(userId:string,id:string,decision:'approved'|'rejected'){if(!['approved','rejected'].includes(decision))throw new BadRequestException('Invalid payroll review decision.');const r=await this.db.query(`SELECT lp.id,lp.created_by AS "createdBy",lp.employee_id AS "employeeId",e.employer_id AS "employerId",lp.starts_on AS "startsOn",lp.ends_on AS "endsOn",lp.status FROM payroll.leave_periods lp JOIN payroll.employees e ON e.tenant_id=lp.tenant_id AND e.id=lp.employee_id WHERE lp.tenant_id=$1 AND lp.id=$2 FOR UPDATE OF lp`,[this.tenant(),id]);if(!r.rowCount)throw new NotFoundException('Leave period not found.');if(requiredRow(r).status!=='requested')throw new ConflictException('Only requested leave periods can be reviewed.');if(requiredRow(r).createdBy===userId)throw new ForbiddenException('The requester cannot approve their own leave period.');const closed=await this.db.query(`SELECT id FROM payroll.period_closures WHERE tenant_id=$1 AND employer_id=$2 AND daterange((competence||'-01')::date,((competence||'-01')::date+interval '1 month - 1 day')::date,'[]') && daterange($3::date,$4::date,'[]') LIMIT 1`,[this.tenant(),requiredRow(r).employerId,requiredRow(r).startsOn,requiredRow(r).endsOn]);if(closed.rowCount)throw new ConflictException('The leave period overlaps a closed payroll competence.');if(decision==='approved'){const overlap=await this.db.query(`SELECT id FROM payroll.leave_periods WHERE tenant_id=$1 AND employee_id=$2 AND id<>$3 AND status='approved' AND daterange(starts_on,ends_on,'[]') && daterange($4::date,$5::date,'[]') LIMIT 1`,[this.tenant(),requiredRow(r).employeeId,id,requiredRow(r).startsOn,requiredRow(r).endsOn]);if(overlap.rowCount)throw new ConflictException('Another approved leave period overlaps this request.');}const updated=await this.db.query(`UPDATE payroll.leave_periods SET status=$3,reviewed_by=$4,reviewed_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING id,status,reviewed_by AS "reviewedBy"`,[this.tenant(),id,decision,userId]);await this.audit(`payroll.leave_period.${decision}`,'payroll_leave_period',id,{});return updated.rows[0];}
   async listLeavePeriods(input:{employeeId?:string;employerId?:string;status?:string}){const r=await this.db.query(`SELECT lp.id,lp.employee_id AS "employeeId",e.employer_id AS "employerId",lp.leave_type AS "leaveType",lp.starts_on AS "startsOn",lp.ends_on AS "endsOn",lp.requested_days AS "requestedDays",lp.status,lp.source_document_id AS "sourceDocumentId",lp.reviewed_by AS "reviewedBy",lp.created_at AS "createdAt" FROM payroll.leave_periods lp JOIN payroll.employees e ON e.tenant_id=lp.tenant_id AND e.id=lp.employee_id WHERE lp.tenant_id=$1 AND ($2::uuid IS NULL OR lp.employee_id=$2) AND ($3::uuid IS NULL OR e.employer_id=$3) AND ($4::text IS NULL OR lp.status=$4) ORDER BY lp.starts_on DESC,lp.id LIMIT 500`,[this.tenant(),input.employeeId??null,input.employerId??null,input.status??null]);return r.rows;}
   async closePayrollPeriod(userId:string,input:{employerId:string;competence:string}){
-    await this.db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[this.tenant()+':payroll:'+input.employerId]);
+    await this.openEmployerBooks(input.employerId,input.competence);
+    await this.db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[this.tenant()+':payroll:'+input.employerId.toLowerCase()]);
     assertValidCompetence(input.competence);
+    const missing=await this.db.query(`SELECT e.employee_code AS code,l.leave_type AS kind FROM payroll.leave_periods l
+      JOIN payroll.employees e ON e.tenant_id=l.tenant_id AND e.id=l.employee_id
+      WHERE l.tenant_id=$1 AND e.employer_id=$2 AND l.status='approved'
+        AND l.starts_on < (($3||'-01')::date + interval '1 month') AND l.ends_on>=($3||'-01')::date
+        AND NOT EXISTS (
+          SELECT 1 FROM payroll.runs r JOIN payroll.run_items i ON i.tenant_id=r.tenant_id AND i.payroll_run_id=r.id
+          WHERE r.tenant_id=l.tenant_id AND r.employer_id=e.employer_id AND i.employee_id=e.id
+            AND r.status='closed' AND r.competence=$3 AND r.run_type='MONTHLY'
+            AND i.result_payload->'absencePeriods' @> jsonb_build_array(jsonb_build_object('id',l.id,'kind',l.leave_type))
+        ) LIMIT 1`,[this.tenant(),input.employerId,input.competence]);
+    if(missing.rowCount)throw new ConflictException('Afastamento sem memória na folha mensal de '+missing.rows[0]!.code+'. Confira o cálculo antes de fechar.');
     const blockers = await this.db.query<{ runs:number; time_entries:number; leaves:number; employmentEvents:number; salaryAdjustments:number; employeesWithoutClosedRun:number }>(
       `SELECT
         (SELECT count(*) FROM payroll.runs WHERE tenant_id=$1 AND employer_id=$2 AND competence=$3 AND status NOT IN ('closed','cancelled'))::int AS runs,

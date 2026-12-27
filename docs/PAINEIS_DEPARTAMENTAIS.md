@@ -4,9 +4,13 @@ Consulte também o [mapa de menus, integrações e acesso ao portal](MENUS_E_POR
 
 ## Como navegar
 
+O início oferece os quatro departamentos. O [Societário](http://localhost:3000/departments/operations?view=corporateValidate) abre os processos de legalização. Os outros três abrem painéis por empresa e competência. No computador, escolha a rotina à esquerda. No celular, use a lista **Rotinas de** abaixo da competência. **Módulos** abre a navegação geral sem ocupar a área de trabalho do painel.
+
+Cada rotina tem endereço próprio. Por exemplo, [Pessoal → Férias e afastamentos](http://localhost:3000/departments/operations?module=payroll&routine=vacations). O link identifica a rotina. Confira a empresa e o mês selecionados antes de agir. Em **Fechamento do mês**, cada atalho abre a revisão e exige ação explícita para concluir um fechamento.
+
 Para conhecer os dois cadastros de teste e ver os valores por competência, consulte o [roteiro de conferência dos controles](HOMOLOGACAO_2026.md#onde-consultar-os-controles-gravados). Os atalhos **Meses com movimento** seguem a empresa e o módulo selecionados.
 
-Na página inicial, escolha [Pessoal](http://localhost:3000/departments/operations?module=payroll), [Contábil](http://localhost:3000/departments/operations?module=accounting) ou [Fiscal](http://localhost:3000/departments/operations?module=fiscal). O topo reúne empresa, competência e troca de módulo. Em telas pequenas, use a lista **Rotinas** ou deslize a faixa de atalhos.
+Na página inicial, escolha [Pessoal](http://localhost:3000/departments/operations?module=payroll), [Contábil](http://localhost:3000/departments/operations?module=accounting) ou [Fiscal](http://localhost:3000/departments/operations?module=fiscal). O topo reúne empresa, competência e troca de módulo. Em telas pequenas, escolha a rotina na lista do departamento.
 
 - **Visão geral** reúne indicadores clicáveis. Cada indicador abre a rotina correspondente.
 - **Todas as empresas** também fica no seletor de empresas. Compara os estabelecimentos ativos do escritório na mesma competência. Use **Abrir** na linha para consultar uma empresa.

@@ -1,11 +1,15 @@
 'use client';
+import { displayLabel } from '@/lib/display-labels';
+import { Records } from '@/components/record-list';
+import { PageHeading, ModuleTabs, useView } from '@/components/workspace';
+import { modules, views } from '@/lib/navigation';
+
 import {ServiceInbox} from '../../../components/service-inbox';
-import { withInitialView } from '../../../lib/initial-selection';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useAuth } from '../../providers';
 import { apiRequest } from '../../../lib/api';
 type Tenant={tenantId:string;slug:string;legalName:string;status:string}; type Row=Record<string,unknown>;
-const tabs=['Parceiros','CRM','Contratos','Onboarding','Carteira','Usuários','Configurações'] as const; type Tab=(typeof tabs)[number];
+type Tab=keyof typeof views.admin;
 const operations:Record<Tab,[{value:string;label:string}, ...{value:string;label:string}[]]>={
  Parceiros:[{value:'create',label:'Criar parceiro'},{value:'update',label:'Alterar cadastro'},{value:'status',label:'Alterar status'},{value:'limits',label:'Definir limites'},{value:'support',label:'Conceder suporte temporário'},{value:'revokeSupport',label:'Revogar suporte'}],
  CRM:[{value:'lead',label:'Cadastrar lead'},{value:'opportunity',label:'Criar oportunidade'},{value:'contact',label:'Cadastrar contato'},{value:'activity',label:'Registrar atividade'},{value:'proposal',label:'Criar proposta'},{value:'diagnostic',label:'Criar diagnóstico'},{value:'convert',label:'Converter oportunidade ganha'}],
@@ -46,15 +50,16 @@ function fieldType(field:string){
  if(['maxUsers','maxClientAccounts','maxEstablishments','maxStorageBytes','probability','estimatedMonthlyValue','monthlyValue','unitPrice','contractedQuantity','version','totalRows','validRows','invalidRows','employeeCount'].includes(field))return 'number';
  return field==='email'?'email':'text';
 }
-export default withInitialView<Tab>(tabs, 'Parceiros', FoundationAdminPage);
-function FoundationAdminPage({initialView}:{initialView:Tab}){
+export default function FoundationAdminPage(){
  const [establishments,setEstablishments]=useState<Row[]>([]);
  const [owner,setOwner]=useState('');const revision=useRef(0);
- const auth=useAuth();const [tab,setTab]=useState<Tab>(initialView);const [tenantId,setTenantId]=useState('');const [memberships,setMemberships]=useState<Tenant[]>([]);const [rows,setRows]=useState<Row[]>([]);const [isAdmin,setAdmin]=useState(false);const [platformTenants,setPlatformTenants]=useState<Row[]>([]);const [form,setForm]=useState<Record<string,string>>({operation:operations[tab][0].value});const [message,setMessage]=useState('');const [error,setError]=useState('');const [busy,setBusy]=useState(false);
+ const auth=useAuth();const [tab,setTab]=useView('admin');
+ const [formTab,setFormTab]=useState(tab);
+ const [tenantId,setTenantId]=useState('');const [memberships,setMemberships]=useState<Tenant[]>([]);const [rows,setRows]=useState<Row[]>([]);const [isAdmin,setAdmin]=useState(false);const [platformTenants,setPlatformTenants]=useState<Row[]>([]);const [form,setForm]=useState<Record<string,string>>({operation:operations[tab][0].value});const [message,setMessage]=useState('');const [error,setError]=useState('');const [busy,setBusy]=useState(false);
  const call=async<T,>(path:string,method='GET',body?:unknown,global=false)=>apiRequest<T>(path,await auth.getAccessToken(),{tenantId:global?undefined:tenantId,method,body});
  useEffect(()=>{if(!auth.authenticated)return;void(async()=>{try{const me=await call<{memberships:Tenant[];user:{id:string}}>('/me','GET',undefined,true);setOwner(me.user.id);setMemberships(me.memberships);setForm(f=>({...f,ownerUserId:me.user.id}));const saved=localStorage.getItem('orbe.activeTenant');setTenantId(me.memberships.find(x=>x.tenantId===saved)?.tenantId??me.memberships[0]?.tenantId??'');try{setPlatformTenants(partnerRows(await call<Row[]>('/admin/platform/tenants','GET',undefined,true)));setAdmin(true);}catch{setAdmin(false);}}catch(e){setError(e instanceof Error?e.message:'Falha ao carregar identidade.');}})();},[auth.authenticated]);
  useEffect(()=>{if(tenantId)localStorage.setItem('orbe.activeTenant',tenantId);},[tenantId]);
- async function refresh(){const seq=++revision.current;if(!tenantId||tab==='Parceiros')return;const path:Record<Tab,string>={Parceiros:'',CRM:'/tenants/current/crm/leads',Contratos:'/tenants/current/contracts',Onboarding:'/tenants/current/onboarding/projects',Carteira:'/tenants/current/client-accounts',Usuários:'/tenants/current/memberships',Configurações:'/tenants/current/settings'};setBusy(true);try{const data=await call<any>(path[tab]);if(seq!==revision.current)return;setRows(Array.isArray(data)?data:(data?[data]:[]));
+ async function refresh(){const seq=++revision.current;if(!tenantId||tab==='Parceiros'){setBusy(false);return;}const path:Record<Tab,string>={Parceiros:'',CRM:'/tenants/current/crm/leads',Contratos:'/tenants/current/contracts',Onboarding:'/tenants/current/onboarding/projects',Carteira:'/tenants/current/client-accounts',Usuários:'/tenants/current/memberships',Configurações:'/tenants/current/settings'};setBusy(true);try{const data=await call<any>(path[tab]);if(seq!==revision.current)return;setRows(Array.isArray(data)?data:(data?[data]:[]));
  if(tab==='Carteira'||tab==='Contratos'){
    const cnpjs=await call<Row[]>('/tenants/current/establishments');
    if(seq===revision.current)setEstablishments(cnpjs);
@@ -115,7 +120,12 @@ function FoundationAdminPage({initialView}:{initialView:Tab}){
   }
   if(!op.startsWith('update'))setForm({operation:op,...(op==='create'?{ownerUserId:owner}:{})});await refresh();
  }catch(e){setError(e instanceof Error?e.message:'Não foi possível concluir.');}finally{setBusy(false);}}
- if(!auth.authenticated)return <main className="foundation-shell"><h1>ORBE ERP · Fundação e Administração</h1><p>Entre para acessar os módulos administrativos.</p><button onClick={()=>void auth.login()}>Entrar</button></main>;
+ if(formTab!==tab){
+   setFormTab(tab);setRows([]);setEstablishments([]);setError('');setMessage('');
+   const operation=operations[tab][0].value;
+   setForm(operation==='create'?{operation,ownerUserId:owner}:{operation});
+ }
+ if(!auth.authenticated)return <main className="foundation-shell"><h1>{modules.admin.title}</h1><p>Entre para acessar os módulos administrativos.</p><button onClick={()=>void auth.login()}>Entrar</button></main>;
  const op=form.operation||operations[tab][0].value;
  const pickerLabels:Record<string,string>={account:'Nova conta',establishment:tab==='Carteira'?'Novo estabelecimento':'Vincular CNPJ',create:'Novo parceiro',tax:'Perfil fiscal',accounting:'Perfil contábil',payroll:'Perfil de pessoal',settings:'Identidade visual'};
  const title=operations[tab].find(x=>x.value===op)?.label??'Salvar';
@@ -145,12 +155,12 @@ function FoundationAdminPage({initialView}:{initialView:Tab}){
    if(f==='status'&&tab==='Parceiros')return ['active','suspended','closed'];
    if(f==='status'&&tab==='Carteira')return ['active','inactive','onboarding','offboarding'];
  }
- return <main className="foundation-shell"><header className="foundation-header"><div><div className="foundation-eyebrow">ORBE / ADMINISTRAÇÃO</div><h1>Fundação e Administração</h1><p>Gestão central de parceiros, identidade, comercial, contratos, implantação e carteira.</p></div><button onClick={()=>void auth.logout()}>Sair</button></header>
- <div className="foundation-toolbar"><label>Escritório ativo<select value={tenantId} disabled={busy} onChange={e=>{setTenantId(e.target.value);setRows([]);setEstablishments([]);start(op);}}><option value="">Selecione</option>{memberships.map(m=><option key={m.tenantId} value={m.tenantId}>{m.legalName} · {m.slug}</option>)}</select></label><span>{memberships.length} vínculo(s)</span></div>
- <nav className="foundation-tabs" aria-label="Administração">{tabs.map(t=><button key={t} aria-pressed={tab===t} disabled={busy} className={tab===t?'selected':''} onClick={()=>{setTab(t);setRows([]);setMessage('');setError('');setEstablishments([]);start(operations[t][0].value);}}>{t}</button>)}</nav>
+ return <main className="foundation-shell"><PageHeading id="admin"/>
+ <div className="foundation-toolbar"><label>Escritório<select value={tenantId} disabled={busy} onChange={e=>{setTenantId(e.target.value);setRows([]);setEstablishments([]);start(op);}}><option value="">Selecione</option>{memberships.map(m=><option key={m.tenantId} value={m.tenantId}>{m.legalName} · {m.slug}</option>)}</select></label><span>Escritórios disponíveis · {memberships.length}</span></div>
+ <ModuleTabs id="admin" active={tab} select={setTab} disabled={busy}/>
  {error&&<div role="alert" className="foundation-alert error">{error}</div>}{message&&<div role="status" className="foundation-alert success">{message}</div>}
  {isAdmin&&tab==='CRM'&&<ServiceInbox/>}
- <section className="foundation-panel"><h2>{tab}</h2>
+ <section className="foundation-panel"><h2>{views.admin[tab]}</h2>
  <div className="operation-picker" role="group" aria-label="Ações disponíveis">{operations[tab].map(x=>
    <button type="button" key={x.value} aria-pressed={op===x.value} disabled={busy} onClick={()=>start(x.value)}>{pickerLabels[x.value]??x.label}</button>)}</div>
  <form onSubmit={submit} className="foundation-form" aria-label={title}>
@@ -183,9 +193,17 @@ function FoundationAdminPage({initialView}:{initialView:Tab}){
    </div>
  </form>
  <h3>{tab==='Carteira'?'Contas de clientes':'Registros'}</h3>
- <Rows rows={tab==='Parceiros'?platformTenants:rows} onEdit={tab==='Carteira'||tab==='Parceiros'?row=>edit(tab==='Carteira'?'updateAccount':'update',row):undefined}/>
- {tab==='Carteira'&&<><h3>Estabelecimentos</h3><Rows rows={establishments} onEdit={row=>edit('updateEstablishment',row)}/></>}
+ <Rows key={tab+tenantId} name={tab==='Carteira'?'Contas de clientes':views.admin[tab]} rows={tab==='Parceiros'?platformTenants:rows} onEdit={tab==='Carteira'||tab==='Parceiros'?row=>edit(tab==='Carteira'?'updateAccount':'update',row):undefined}/>
+ {tab==='Carteira'&&<><h3>Estabelecimentos</h3><Rows name="Estabelecimentos" key={tenantId} rows={establishments} onEdit={row=>edit('updateEstablishment',row)}/></>}
  </section>
- <footer className="foundation-footer">ORBE ERP · Foundation & Administration · v0.3</footer></main>;
+ </main>;
 }
-function Rows({rows,onEdit}:{rows:Row[];onEdit?:(row:Row)=>void}){if(!rows.length)return <p className="foundation-muted">Nenhum registro para exibir.</p>;const cols=Object.keys(rows[0] ?? {}).filter(k=>!onEdit||!['id','clientAccountId'].includes(k)).slice(0,8);return <div className="foundation-table-wrap"><table><thead><tr>{onEdit&&<th>Ações</th>}{cols.map(k=><th key={k}>{names[k]??k}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={String(r.id??r.tenant_id??i)}>{onEdit&&<td><button className="edit-record" onClick={()=>onEdit(r)}>Alterar</button></td>}{cols.map(k=><td key={k}>{typeof r[k]==='object'?(r[k]===null?'—':JSON.stringify(r[k])):labels[String(r[k])]??String(r[k]??'—')}</td>)}</tr>)}</tbody></table></div>}
+function Rows({rows,onEdit,name}:{rows:Row[];onEdit?:(row:Row)=>void;name:string}){
+  const keys=Object.keys(rows[0]??{}).filter(k=>!onEdit||!['id','clientAccountId'].includes(k)).slice(0,8);
+  return <Records name={name} rows={rows} keys={keys} heading={key=>names[key]??displayLabel(key)}
+    format={(key,row)=>{
+      const value=row[key];
+      return value==null?'—':typeof value==='object'?JSON.stringify(value):labels[String(value)]??String(value);
+    }}
+    actions={onEdit?row=><button type="button" className="edit-record" onClick={()=>onEdit(row)}>Alterar</button>:undefined}/>;
+}

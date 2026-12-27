@@ -5,6 +5,7 @@ import { assertNonNegative, asCents, mulBps, roundRatio, progressiveTax, toBigIn
 export type FiscalMethod = 'PERCENTAGE' | 'SIMPLES_PROGRESSIVE' | 'IBS' | 'CBS' | 'SELECTIVE' | 'ACTUAL_PROFIT' | 'PRESUMPTIVE' | 'MVA_ST' | 'DIFAL' | 'ANTICIPATION_PARTIAL' | 'ANTICIPATION_TOTAL' | 'WITHHOLDING' | 'CREDIT';
 export interface FiscalRule extends FiscalMatch, ReformParameters {
   taxCode?: string;
+  roundingScope?: 'PERIOD'|'BATCH';
   code: string; method: FiscalMethod; description?: string;
   rateBps?: number; presumptionRateBps?: number; additionalRateBps?: number; additionalThresholdCents?: Cents;
   mvaBps?: number; internalRateBps?: number; interstateRateBps?: number; ownOperationRateBps?: number; fcpRateBps?: number;
@@ -49,7 +50,8 @@ function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<s
     case 'CREDIT': {
       const rate = requiredRate(rule.rateBps, 'rateBps');
       if (rule.method === 'WITHHOLDING' && !['LIABILITY','CREDIT'].includes(String(rule.balanceTreatment))) throw new Error('WITHHOLDING rules must explicitly declare balanceTreatment as LIABILITY or CREDIT.');
-      tax = mulBps(base, rate); components.rateBps = rate; components.baseCents = asCents(base);
+      tax = rule.roundingScope==='PERIOD' ? allocate('percentage',base,n=>mulBps(n,rate)) : mulBps(base, rate);
+      components.rateBps = rate; components.baseCents = asCents(base);
       if (rule.method === 'WITHHOLDING') components.balanceTreatment = rule.balanceTreatment!;
       break;
     }
@@ -195,7 +197,18 @@ function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<s
   return { lineId:item.lineId,ruleCode:rule.code,method:rule.method,balanceTreatment,baseCents:asCents(base),taxCents:asCents(tax),components,formula:rule.description??rule.method };
 }
 
-export function calculateFiscal(input: FiscalInput, pack: FiscalRulePack) {
+export function batchRounding(rules:FiscalRule[]) {
+  const scopes=new Set(rules.map(r=>r.roundingScope??(r.method==='SIMPLES_PROGRESSIVE'?'PERIOD':'BATCH')));
+  const scope=[...scopes][0];
+  if(scopes.size!==1||!scope||!['PERIOD','BATCH'].includes(scope))
+    throw new Error('Defina um único critério de arredondamento por tributo.');
+  if(scope==='PERIOD'&&rules.some(r=>!['SIMPLES_PROGRESSIVE','PERCENTAGE','WITHHOLDING','CREDIT'].includes(r.method)))
+    throw new Error('Este método de cálculo não permite arredondamento acumulado por competência.');
+  return scope;
+}
+
+// Reuse prior bases for progressive rounding without charging their tax twice.
+export function calculateFiscal(input: FiscalInput, pack: FiscalRulePack, prior:FiscalItemInput[]=[]) {
   assertValidCompetence(input.competence);if(!input.regimeCode||!input.jurisdiction.code)throw new Error('Fiscal regime and jurisdiction are required.');
   if (pack.schemaVersion !== 1 || pack.currency !== 'BRL') throw new Error('Unsupported fiscal rule-pack schema or currency.');
   if (!input.items.length) throw new Error('At least one fiscal item is required.');
@@ -207,7 +220,7 @@ export function calculateFiscal(input: FiscalInput, pack: FiscalRulePack) {
   let revenue:bigint|undefined, payroll:bigint|undefined;
   const additive = new Map<string,string>();
   const taxes = new Set<string>();
-  const resolved=input.items.map(item=>({item,rule:selectRule(pack.rules,{...item.metadata,regimeCode:input.regimeCode},item.ruleCode)}));
+  const resolved=[...prior,...input.items].map(item=>({item,rule:selectRule(pack.rules,{...item.metadata,regimeCode:input.regimeCode},item.ruleCode)}));
   const presumed=resolved.filter(({rule})=>rule.method==='PRESUMPTIVE');
   if(resolved.some(({rule})=>rule.method==='ACTUAL_PROFIT') && resolved.filter(({rule})=>!['CREDIT','WITHHOLDING'].includes(rule.method)).length!==1)
     throw new Error('Informe um único resultado contábil agregado por apuração de lucro real.');
@@ -239,7 +252,7 @@ export function calculateFiscal(input: FiscalInput, pack: FiscalRulePack) {
       additive.set(key,signature);
     }
     return calculateItem(item,rule,cumulative,periodRevenue);
-  });
+  }).slice(prior.length);
   // Tax credits are kept separate from gross tax liabilities. This preserves the legal
   // distinction between tax due and credit balances and avoids persisting negative tax totals.
   const total = lines.filter(line => line.balanceTreatment === 'LIABILITY').reduce((sum,line)=>sum+BigInt(line.taxCents),0n);

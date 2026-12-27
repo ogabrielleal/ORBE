@@ -216,8 +216,11 @@
 @media(max-width:640px){
  .mobileNav{display:grid;gap:5px;margin-bottom:10px;color:#305067;font-size:13px;font-weight:700}
  .mobileNav select{border-radius:8px;min-width:0;max-width:100%;width:100%;background:#103654;color:white;min-height:44px;padding:10px;font:600 16px 'DM Sans',sans-serif}
- .sidebar{margin-bottom:12px}
- .sidebar button[aria-current]{color:#005b60;background:#d5efee}
+ .shell .sidebar{margin-bottom:12px;padding:0;border:0;background:none;box-shadow:none}
+ .sidebar button{display:none}
+ .shell .sidebar a{background:none;white-space:normal;padding:6px 0}
+ .heading nav{display:grid;grid-template-columns:1fr 1fr}
+ .heading a{min-height:42px;display:grid;place-items:center}
  .content .command button:first-child{flex-basis:130px}
 }
 @media print{.mobileNav{display:none}}
@@ -227,3 +230,10 @@
 .periods button{font:inherit;font-weight:650;color:var(--green);background:white;cursor:pointer;padding:7px 13px;border-radius:8px;border:1px solid #b9d2d7}
 .periods button:hover,.periods button[aria-pressed=true]{color:white;background:var(--green);border-color:var(--green)}
 @media print{.periods{display:none}}
+
+.reviewRow{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.reviewRow span{flex:1 1 240px}
+.reviewRow button{padding:8px 12px;border:1px solid var(--line);border-radius:7px;background:#f4f8fb;color:#174260;cursor:pointer}
+.box:empty{display:none}
+.box details{padding:10px 0;line-height:1.5;border-bottom:1px solid var(--line)}
+.box summary{cursor:pointer}

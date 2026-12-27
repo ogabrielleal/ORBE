@@ -6,7 +6,7 @@ import { useAuth } from './auth-provider';
 
 type Membership = { tenantId:string; legalName:string };
 
-export function ProductionWorkspace({ children }: { children: (tenant: string) => ReactNode }) {
+export function ProductionWorkspace({children, switchDisabled=false, confirmSwitch}: {children:(tenant:string)=>ReactNode;switchDisabled?:boolean;confirmSwitch?:()=>boolean}) {
   const auth = useAuth();
   const [members, setMembers] = useState<Membership[] | null>(null);
   const [tenant, setTenant] = useState('');
@@ -36,7 +36,7 @@ export function ProductionWorkspace({ children }: { children: (tenant: string) =
   return <>
     <section className="production-toolbar">
       <label>Escritório
-        <select value={tenant} onChange={event => setTenant(event.target.value)}>
+        <select value={tenant} disabled={switchDisabled} onChange={event => {if(!switchDisabled&&(!confirmSwitch||confirmSwitch()))setTenant(event.target.value);}}>
           {members.map(member => <option key={member.tenantId} value={member.tenantId}>{member.legalName}</option>)}
         </select>
       </label>

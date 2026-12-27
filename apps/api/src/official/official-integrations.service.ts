@@ -1,3 +1,4 @@
+import { parseConsultResult, parseSendResult } from './esocial-communication.js';
 import { requiredRow } from '../database/required-row.js';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Inject } from '@nestjs/common';
 import { createHash } from 'node:crypto';
@@ -8,7 +9,7 @@ import { normalizeCnpj } from '../common/cnpj.js';
 import { OfficialXsdValidator } from './official-xsd-validator.js';
 import { OfficialXmlSignatureVerifier } from './official-xml-signature.js';
 import { OfficialGovernmentAdaptersService } from './official-government-adapters.service.js';
-import { decodeDocumentBytes, parseFiscalXml, validateEsocialEventXml, validateSpedText, type EsocialEventCode, type FiscalXmlKind, type ParsedFiscalXml, type SpedKind, type SpedValidationResult } from './official-formats.js';
+import { at, safeXml, scalar, decodeDocumentBytes, parseFiscalXml, validateEsocialEventXml, validateSpedText, type EsocialEventCode, type FiscalXmlKind, type ParsedFiscalXml, type SpedKind, type SpedValidationResult } from './official-formats.js';
 
 @Injectable()
 export class OfficialIntegrationsService {
@@ -88,7 +89,7 @@ export class OfficialIntegrationsService {
     catch (error) { throw new BadRequestException(error instanceof Error ? error.message : 'eSocial event validation failed.'); }
     const xmlText = decodeDocumentBytes(document.bytes, document.mediaType);
     const xsdReport = report.signaturePresent ? await this.xsd.validate('ESOCIAL', xmlText) : { valid: false, schemaInstalled: false, schemaVersion: null, schemaFile: null, errors: ['Unsigned event is awaiting XMLDSig. Sign the event and prepare the signed document again for official XSD validation.'], validator: 'xmlstarlet-libxml2' as const };
-    const signatureReport = report.signaturePresent ? await this.signature.verify(xmlText) : { verified: false, report: 'XMLDSig Signature element is missing.' };
+    const signatureReport = report.signaturePresent ? await this.signature.verify(xmlText,report.eventTag) : { verified: false, report: 'XMLDSig Signature element is missing.' };
     const status = report.signaturePresent && (!xsdReport.valid || !signatureReport.verified) ? 'blocked' : !report.signaturePresent ? 'awaiting_signature' : 'prepared';
     const combinedReport = { ...report, xsdReport, signatureReport, xsdValid: xsdReport.valid, signatureVerified: signatureReport.verified };
     const packageRow = await this.db.query(`INSERT INTO government.submission_packages(tenant_id,establishment_id,source_document_id,system_code,package_type,environment,payload_format,content_hash,validation_report,status,external_system,created_by) VALUES($1,$2,$3,'ESOCIAL',$4,$5,'XML',$6,$7::jsonb,$8,$9,$10) RETURNING id,system_code AS "systemCode",package_type AS "packageType",environment,payload_format AS "payloadFormat",content_hash AS "contentHash",validation_report AS "validationReport",status,external_system AS "externalSystem",created_at AS "createdAt"`, [this.tenant(), input.establishmentId, input.sourceDocumentId, input.eventCode, input.environment, report.xmlHash, JSON.stringify(combinedReport), status, 'ESOCIAL_WEBSERVICE', userId]);
@@ -102,48 +103,70 @@ export class OfficialIntegrationsService {
     if(normalizeCnpj(input.grantorCnpj)!==normalizeCnpj(requiredRow(establishment).cnpj)) throw new ConflictException('Grantor CNPJ must match the establishment selected for this NFS-e DPS.');
     const doc=await this.sourceDocument(input.sourceDocumentId);
     const xml=decodeDocumentBytes(doc.bytes,doc.mediaType);
+    const tpAmb=scalar(at(safeXml(xml),['DPS','infDPS','tpAmb']));
+    if(tpAmb==='1'||tpAmb==='2'){
+      const environment=tpAmb==='2'?'HOMOLOGATION':'PRODUCTION';
+      await this.db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[this.tenant()+':DPS:'+input.sourceDocumentId.toLowerCase()+':'+environment]);
+      const previous=await this.db.query(`SELECT id FROM government.submission_packages
+        WHERE tenant_id=$1 AND source_document_id=$2 AND package_type='DPS' AND environment=$3`,[this.tenant(),input.sourceDocumentId,environment]);
+      if(previous.rowCount)throw new ConflictException('DPS com tentativa registrada. Confira a situação antes de reenviar.');
+    }
     const response=await this.adapters.emitNationalNfse({connectorId:input.connectorId,grantorCnpj:input.grantorCnpj,xmlDps:xml,operation:'emit'});
-    const body=String(response.body);
+    const body=response.httpStatus>=200&&response.httpStatus<300?String(response.body):'';
     const protocol=body.match(/<(?:[A-Za-z0-9_]+:)?protocolo(?:NFSe|DPS)?\b[^>]*>([^<]+)</i)?.[1] ?? body.match(/<(?:[A-Za-z0-9_]+:)?nNFSe\b[^>]*>([^<]+)</i)?.[1] ?? null;
-    const status=protocol?'submitted_externally':'prepared';
-    const packageRow=await this.db.query(`INSERT INTO government.submission_packages(tenant_id,establishment_id,source_document_id,system_code,package_type,environment,payload_format,content_hash,validation_report,status,external_system,external_protocol,response_summary,created_by) VALUES($1,$2,$3,'NFSE','DPS',$10,'XML',$4,$5::jsonb,$6,'NFSE_NACIONAL',$7,$8,$9) ON CONFLICT(tenant_id,source_document_id,package_type,environment) DO UPDATE SET validation_report=EXCLUDED.validation_report,status=EXCLUDED.status,external_protocol=EXCLUDED.external_protocol,response_summary=EXCLUDED.response_summary,updated_at=now() RETURNING id,status,external_protocol AS "externalProtocol",response_summary AS "responseSummary"`,[this.tenant(),input.establishmentId,input.sourceDocumentId,createHash('sha256').update(doc.bytes).digest('hex'),JSON.stringify({xsdVersion:response.schemaVersion,xsdValidated:true,signatureVerified:true,httpStatus:response.httpStatus}),status,protocol,body.slice(0,3000),userId,response.environment]);
-    await this.db.query(`INSERT INTO government.submission_events(tenant_id,package_id,event_code,description,metadata,actor_user_id) VALUES($1,$2,$3,$4,$5::jsonb,$6)`,[this.tenant(),requiredRow(packageRow).id,protocol?'NFSE_SUBMITTED':'NFSE_RESPONSE_RECEIVED',protocol?'DPS enviada à Sefin Nacional; protocolo detectado.':'Resposta da Sefin Nacional recebida sem protocolo identificável.',JSON.stringify({connectorId:input.connectorId,httpStatus:response.httpStatus,protocol}),userId]);
-    await this.audit('official.nfse.transmission_attempt','submission_package',requiredRow(packageRow).id,{protocol,httpStatus:response.httpStatus});
-    return {...packageRow.rows[0],transmissionAttempted:true,protocolDetected:Boolean(protocol),httpStatus:response.httpStatus};
+    const reference=response.accessKey??protocol;
+    const status=reference?'submitted_externally':'blocked';
+    const summary=response.accessKey?'Chave de acesso localizada para a DPS. Confira a NFS-e retornada.':
+      protocol?'Protocolo recebido.':'Sem confirmação da DPS. Consulte a situação antes de retransmitir.';
+    const packageRow=await this.db.query(`INSERT INTO government.submission_packages(tenant_id,establishment_id,source_document_id,system_code,package_type,environment,payload_format,content_hash,validation_report,status,external_system,external_protocol,response_summary,created_by) VALUES($1,$2,$3,'NFSE','DPS',$10,'XML',$4,$5::jsonb,$6,'NFSE_NACIONAL',$7,$8,$9) ON CONFLICT(tenant_id,source_document_id,package_type,environment) DO UPDATE SET validation_report=EXCLUDED.validation_report,status=EXCLUDED.status,external_protocol=EXCLUDED.external_protocol,response_summary=EXCLUDED.response_summary,updated_at=now() RETURNING id,status,external_protocol AS "externalProtocol",response_summary AS "responseSummary"`,[this.tenant(),input.establishmentId,input.sourceDocumentId,createHash('sha256').update(doc.bytes).digest('hex'),JSON.stringify({xsdVersion:response.schemaVersion,xsdValidated:true,signatureVerified:true,httpStatus:response.httpStatus}),status,reference,summary,userId,response.environment]);
+    await this.db.query(`INSERT INTO government.submission_events(tenant_id,package_id,event_code,description,metadata,actor_user_id) VALUES($1,$2,$3,$4,$5::jsonb,$6)`,[this.tenant(),requiredRow(packageRow).id,reference?'NFSE_SUBMITTED':'NFSE_RESPONSE_RECEIVED',summary,JSON.stringify({connectorId:input.connectorId,httpStatus:response.httpStatus,protocol,accessKey:response.accessKey}),userId]);
+    await this.audit('official.nfse.transmission_attempt','submission_package',requiredRow(packageRow).id,{protocol,accessKey:response.accessKey,httpStatus:response.httpStatus});
+    return {...packageRow.rows[0],transmissionAttempted:true,protocolDetected:Boolean(protocol),accessKey:response.accessKey,httpStatus:response.httpStatus};
   }
 
   async transmitEsocialSubmission(userId: string, packageId: string, input: { connectorId: string; grantorCnpj: string }) {
-    const packageResult=await this.db.query(`SELECT p.id,p.source_document_id AS "sourceDocumentId",p.environment,p.status,p.package_type AS "packageType",p.validation_report AS "validationReport",e.cnpj AS "establishmentCnpj" FROM government.submission_packages p JOIN core.establishments e ON e.tenant_id=p.tenant_id AND e.id=p.establishment_id WHERE p.tenant_id=$1 AND p.id=$2 AND p.system_code='ESOCIAL' FOR UPDATE OF p`,[this.tenant(),packageId]);
+    const packageResult=await this.db.query(`SELECT p.id,p.source_document_id AS "sourceDocumentId",p.environment,p.status,p.content_hash AS "hash",p.package_type AS "packageType",p.validation_report AS "validationReport",e.cnpj AS "establishmentCnpj" FROM government.submission_packages p JOIN core.establishments e ON e.tenant_id=p.tenant_id AND e.id=p.establishment_id WHERE p.tenant_id=$1 AND p.id=$2 AND p.system_code='ESOCIAL' FOR UPDATE OF p`,[this.tenant(),packageId]);
     if(!packageResult.rowCount) throw new NotFoundException('eSocial submission package not found.');
     const pkg=requiredRow(packageResult);
     if(normalizeCnpj(input.grantorCnpj)!==normalizeCnpj(pkg.establishmentCnpj)) throw new ConflictException('Grantor CNPJ must match the establishment linked to this eSocial package.');
     if(pkg.status!=='prepared') throw new ConflictException('Only an XSD- and XMLDSig-verified eSocial package can be transmitted.');
     const doc=await this.sourceDocument(pkg.sourceDocumentId);
     const xml=decodeDocumentBytes(doc.bytes,doc.mediaType);
+    if(createHash('sha256').update(xml,'utf8').digest('hex')!==pkg.hash)
+      throw new ConflictException('O documento do GED mudou após a preparação do pacote.');
     const response=await this.adapters.sendSoap({connectorId:input.connectorId,grantorCnpj:input.grantorCnpj,scope:'ESOCIAL_SEND',xml,eventCode:pkg.packageType,expectedEnvironment:pkg.environment});
-    const body=String(response.response);
-    const protocol=body.match(/<(?:[A-Za-z0-9_]+:)?protocoloEnvio\b[^>]*>([^<]+)</i)?.[1] ?? body.match(/<(?:[A-Za-z0-9_]+:)?protocolo\b[^>]*>([^<]+)</i)?.[1] ?? null;
-    if(!protocol) return {packageId,transmissionAttempted:true,protocolDetected:false,httpStatus:response.httpStatus,responseSummary:body.slice(0,3000),status:'prepared'};
-    const updated=await this.db.query(`UPDATE government.submission_packages SET status='submitted_externally',external_system='ESOCIAL_WEBSERVICE',external_protocol=$3,response_summary=$4,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING id,status,external_protocol AS "externalProtocol",response_summary AS "responseSummary",updated_at AS "updatedAt"`,[this.tenant(),packageId,protocol,body.slice(0,3000)]);
-    await this.db.query(`INSERT INTO government.submission_events(tenant_id,package_id,event_code,description,metadata,actor_user_id) VALUES($1,$2,'ESOCIAL_SUBMITTED',$3,$4::jsonb,$5)`,[this.tenant(),packageId,'Lote enviado ao WebService eSocial; protocolo extraído da resposta oficial.',JSON.stringify({connectorId:input.connectorId,httpStatus:response.httpStatus,protocol}),userId]);
-    await this.audit('official.esocial.submitted','submission_package',packageId,{protocol,connectorId:input.connectorId});
-    return {...updated.rows[0],transmissionAttempted:true,protocolDetected:true,httpStatus:response.httpStatus};
+    const {code,protocol,status}=parseSendResult(response.response,response.httpStatus);
+    const details={connectorId:input.connectorId,certificateId:response.certificateId,httpStatus:response.httpStatus,code,protocol};
+    const summary=status==='blocked'?'Resposta inconclusiva. Confira a recepção antes de tentar novo envio.':
+      status==='rejected'?'Lote rejeitado pelo eSocial.':'Lote recebido. Consulte o processamento para confirmar o recibo.';
+    const updated=await this.db.query(`UPDATE government.submission_packages SET status=$3,external_system='ESOCIAL_WEBSERVICE',
+      external_protocol=$4,response_summary=$5,updated_at=now() WHERE tenant_id=$1 AND id=$2
+      RETURNING id,status,external_protocol AS "externalProtocol",response_summary AS "responseSummary",updated_at AS "updatedAt"`,
+      [this.tenant(),packageId,status,protocol,summary]);
+    await this.db.query(`INSERT INTO government.submission_events(tenant_id,package_id,event_code,description,metadata,actor_user_id)
+      VALUES($1,$2,$3,$4,$5::jsonb,$6)`,[this.tenant(),packageId,protocol?'ESOCIAL_SUBMITTED':'ESOCIAL_RESPONSE_RECEIVED',summary,JSON.stringify(details),userId]);
+    await this.audit(protocol?'official.esocial.submitted':'official.esocial.transmission_attempt','submission_package',packageId,details);
+    return {...updated.rows[0],transmissionAttempted:true,protocolDetected:Boolean(protocol),httpStatus:response.httpStatus};
   }
 
   async consultEsocialSubmission(userId: string, packageId: string, input: { connectorId: string; grantorCnpj: string }) {
-    const packageResult=await this.db.query(`SELECT p.id,p.external_protocol AS "externalProtocol",p.status,p.environment,e.cnpj AS "establishmentCnpj" FROM government.submission_packages p JOIN core.establishments e ON e.tenant_id=p.tenant_id AND e.id=p.establishment_id WHERE p.tenant_id=$1 AND p.id=$2 AND p.system_code='ESOCIAL'`,[this.tenant(),packageId]);
+    const packageResult=await this.db.query(`SELECT p.id,p.external_protocol AS "externalProtocol",p.status,p.environment,
+      e.cnpj AS "establishmentCnpj",p.validation_report->>'eventId' AS "eventId",
+      (SELECT ev.metadata->>'certificateId' FROM government.submission_events ev
+        WHERE ev.tenant_id=p.tenant_id AND ev.package_id=p.id AND ev.event_code='ESOCIAL_SUBMITTED'
+        ORDER BY ev.occurred_at DESC LIMIT 1) AS "certificateId"
+      FROM government.submission_packages p JOIN core.establishments e ON e.tenant_id=p.tenant_id AND e.id=p.establishment_id
+      WHERE p.tenant_id=$1 AND p.id=$2 AND p.system_code='ESOCIAL' FOR UPDATE OF p`,[this.tenant(),packageId]);
     if(!packageResult.rowCount) throw new NotFoundException('eSocial submission package not found.');
     const pkg=requiredRow(packageResult);
     if(normalizeCnpj(input.grantorCnpj)!==normalizeCnpj(pkg.establishmentCnpj)) throw new ConflictException('Grantor CNPJ must match the establishment linked to this eSocial package.');
     if(!pkg.externalProtocol || pkg.status!=='submitted_externally') throw new ConflictException('Only a submitted eSocial package with an external protocol can be consulted.');
-    const response=await this.adapters.consultEsocial({connectorId:input.connectorId,grantorCnpj:input.grantorCnpj,protocol:pkg.externalProtocol});
+    const response=await this.adapters.consultEsocial({connectorId:input.connectorId,grantorCnpj:input.grantorCnpj,protocol:pkg.externalProtocol,expectedEnvironment:pkg.environment,expectedCertificateId:pkg.certificateId});
     if(response.environment!==pkg.environment) throw new ConflictException('eSocial consultation connector environment does not match the submission environment.');
-    const body=response.response;
-    const receipt=body.match(/<(?:[A-Za-z0-9_]+:)?nrRecibo\b[^>]*>([^<]+)</i)?.[1] ?? body.match(/<(?:[A-Za-z0-9_]+:)?numeroRecibo\b[^>]*>([^<]+)</i)?.[1] ?? null;
-    const responseCode=body.match(/<(?:[A-Za-z0-9_]+:)?cdResposta\b[^>]*>([^<]+)</i)?.[1] ?? null;
-    const newStatus=receipt && responseCode==='201'?'accepted':'submitted_externally';
-    const updated=await this.db.query(`UPDATE government.submission_packages SET status=$3,receipt_number=COALESCE($4,receipt_number),response_summary=$5,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING id,status,external_protocol AS "externalProtocol",receipt_number AS "receiptNumber",response_summary AS "responseSummary"`,[this.tenant(),packageId,newStatus,receipt,body.slice(0,3000)]);
-    await this.db.query(`INSERT INTO government.submission_events(tenant_id,package_id,event_code,description,metadata,actor_user_id) VALUES($1,$2,'ESOCIAL_CONSULTED',$3,$4::jsonb,$5)`,[this.tenant(),packageId,receipt?'Resultado de processamento consultado; recibo de evento localizado.':'Consulta de processamento executada; recibo individual ainda não identificado.',JSON.stringify({connectorId:input.connectorId,httpStatus:response.httpStatus,responseCode,receiptDetected:Boolean(receipt)}),userId]);
+    const {code:responseCode,receipt,status:newStatus}=parseConsultResult(response.response,response.httpStatus,pkg.externalProtocol,pkg.eventId);
+    const summary=receipt?'Evento processado com recibo.':newStatus==='rejected'?'Evento rejeitado.':'Sem recibo confirmado para o evento e o protocolo consultados.';
+    const updated=await this.db.query(`UPDATE government.submission_packages SET status=$3,receipt_number=COALESCE($4,receipt_number),response_summary=$5,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING id,status,external_protocol AS "externalProtocol",receipt_number AS "receiptNumber",response_summary AS "responseSummary"`,[this.tenant(),packageId,newStatus,receipt,summary]);
+    await this.db.query(`INSERT INTO government.submission_events(tenant_id,package_id,event_code,description,metadata,actor_user_id) VALUES($1,$2,'ESOCIAL_CONSULTED',$3,$4::jsonb,$5)`,[this.tenant(),packageId,summary,JSON.stringify({connectorId:input.connectorId,httpStatus:response.httpStatus,responseCode,receiptDetected:Boolean(receipt)}),userId]);
     await this.audit('official.esocial.consulted','submission_package',packageId,{responseCode,receiptDetected:Boolean(receipt),status:newStatus});
     return {...updated.rows[0],httpStatus:response.httpStatus,responseCode,receiptDetected:Boolean(receipt)};
   }
@@ -163,7 +186,7 @@ export class OfficialIntegrationsService {
     if(!expectedRoot.test(xml)) throw new ConflictException('SEFAZ transmission requires a signed enviNFe/enviCTe batch document; an imported nfeProc/procCTe document cannot be retransmitted.');
     const scope=system==='SEFAZ_NFE'?'NFE_EMIT':system==='SEFAZ_NFCE'?'NFCE_EMIT':'CTE_EMIT';
     const response=await this.adapters.sendSoap({connectorId:input.connectorId,grantorCnpj:input.grantorCnpj,scope,xml,expectedEnvironment:input.environment});
-    const body=String(response.response);
+    const body=response.httpStatus>=200&&response.httpStatus<300?String(response.response):'';
     const protocol=body.match(/<(?:[A-Za-z0-9_]+:)?nProt\b[^>]*>([^<]+)</i)?.[1] ?? body.match(/<(?:[A-Za-z0-9_]+:)?nRec\b[^>]*>([^<]+)</i)?.[1] ?? null;
     const statusCode=body.match(/<(?:[A-Za-z0-9_]+:)?cStat\b[^>]*>(\d+)</i)?.[1] ?? null;
     const packageResult=await this.db.query(`INSERT INTO government.submission_packages(tenant_id,establishment_id,source_document_id,system_code,package_type,environment,payload_format,content_hash,validation_report,status,external_system,external_protocol,receipt_number,response_summary,created_by) VALUES($1,$2,$3,'SEFAZ',$4,$13,'XML',$5,$6::jsonb,$7,$8,$9,$10,$11,$12) ON CONFLICT(tenant_id,source_document_id,package_type,environment) DO UPDATE SET validation_report=EXCLUDED.validation_report,external_system=EXCLUDED.external_system,external_protocol=EXCLUDED.external_protocol,receipt_number=EXCLUDED.receipt_number,response_summary=EXCLUDED.response_summary,status=EXCLUDED.status,updated_at=now() RETURNING id,status,external_protocol AS "externalProtocol",receipt_number AS "receiptNumber",response_summary AS "responseSummary"`,[this.tenant(),row.establishmentId,row.sourceDocumentId,row.documentKind,row.xmlHash,JSON.stringify({xsdValidated:true,schemaVersion:row.schemaVersion,signatureVerified:true,httpStatus:response.httpStatus,statusCode,environment:response.environment}),statusCode==='100'&&protocol?'accepted':protocol?'submitted_externally':statusCode&&statusCode!=='103'&&statusCode!=='104'?'rejected':'prepared',system,protocol,statusCode==='100'?protocol:null,body.slice(0,3000),userId,response.environment]);

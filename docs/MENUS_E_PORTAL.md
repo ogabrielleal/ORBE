@@ -1,32 +1,63 @@
 # ORBE · Mapa de navegação e conferência dos dados
 
-## Sequência de implantação
-
-1. Identificar a origem dos indicadores e conferir a separação por escritório, CNPJ, competência e departamento.
-2. Organizar acessos laterais, filtros e abas, mantendo a página inicial dedicada à pesquisa, aos atalhos e aos três departamentos.
-3. Separar os fluxos de solicitação comercial, login, atendimento, produção e faturamento.
-4. Exercitar consultas, configurações, emissão de protocolo e bloqueios com dados fictícios, antes de validar a operação com o escritório.
-
 ## Como chegar a cada função
 
-Na [área de trabalho](http://localhost:3000/), abra **Todos os módulos** ou use a busca. Nas áreas internas, o menu lateral organiza os destinos abaixo. Em telas estreitas, **Módulos** expande o menu e **Esc** o fecha. Os painéis de departamento reservam a lateral para rotinas e mantêm **Módulos** no cabeçalho. O acesso aos dados e às operações depende das permissões do usuário e do escritório.
+No [Início](http://localhost:3000/), use **Todos os módulos** para ver o catálogo. Clique no nome para abrir o módulo ou na seta ao lado para ir direto a uma aba. O título da página confirma onde você está. Em telas estreitas e nos painéis departamentais, **Módulos** abre o menu. Use **Esc** para voltar ao controle anterior.
+
+**Ctrl + K**, **⌘ + K** ou **/** fora dos campos abrem a busca. Digite uma ação, um nome ou uma sigla. As setas para cima e para baixo percorrem os resultados e **Enter** abre o selecionado. A busca ignora acentos. No portal e nas faturas, a lista e a busca mostram só destinos da área do cliente.
+
+| Menu | Uso |
+|---|---|
+| Trabalho | Início, Tarefas e documentos, Departamentos |
+| Rotinas | Fiscal, Contábil, Pessoal, Societário, Todos os processos, Obrigações oficiais |
+| Escritório | Administração, Gestão interna, Serviços adicionais, Tecnologia, Planos e assinaturas |
+| Área do cliente | Portal do cliente, Assinatura e faturas, Serviços e propostas |
+
+## Nomes e percursos
 
 | Área | Caminhos e ações principais |
 |---|---|
+| [Início](http://localhost:3000/) | Departamentos, acessos rápidos, fechamento do mês e [Todos os módulos](http://localhost:3000/?modules=all). |
+| [Departamentos](http://localhost:3000/departments) | Visão dos quatro departamentos, revisão mensal e links para as demais áreas. |
+| [Todos os processos](http://localhost:3000/departments/operations) | Use o filtro da área e escolha um processo. Confira a empresa, a competência e os valores antes de confirmar. |
 | [Pessoal](http://localhost:3000/departments/operations?module=payroll) | Funcionários e admissão, folha mensal, adiantamento salarial, férias, afastamentos, 13º, rescisão, pró-labore, impostos e encargos, jornada, sindicatos e convenções. |
 | [Contábil](http://localhost:3000/departments/operations?module=accounting) | Lançamentos, plano de contas, balancete e razão, balanço, DRE, DFC, conciliação, imobilizado e integrações. |
 | [Fiscal](http://localhost:3000/departments/operations?module=fiscal) | Documentos, lotes, apurações, tributos, obrigações e fechamento. Selecione um tributo para abrir a composição dos valores. |
 | [Societário](http://localhost:3000/departments/operations?view=corporateValidate) | Selecione o processo para validar, abrir e acompanhar casos, documentos e protocolos. **Todos os processos** permite filtrar 78 operações por área, incluindo Regras. |
-| [Integrações oficiais](http://localhost:3000/departments/official) | XML fiscal, SPED fiscal, ECD contábil, eSocial e outros sistemas. A troca de sistema limpa o documento de origem e o resultado. Confira estabelecimento, competência e ambiente antes da execução. |
-| [Produção e GED](http://localhost:3000/operations) | A fila abre os detalhes da tarefa. **Enviar documento para esta tarefa** mostra o vínculo e a finalidade. **Cancelar envio** retira o arquivo ainda não enviado. **Desmarcar tarefa** permite um envio avulso. |
-| [Gestão e suporte](http://localhost:3000/management) | Atendimento, qualidade, financeiro do ORBE, RH interno, TI e ativos. |
-| [Serviços adicionais](http://localhost:3000/expansion) | BPO financeiro, IRPF, consultoria, projetos e regras de IRPF. O IRPF anual é uma rotina própria. |
-| [Administração](http://localhost:3000/admin/foundation) | Parceiros, CRM, contratos, implantação, carteira, usuários e configurações. **Comercial** abre o CRM diretamente. |
-| [Tecnologia](http://localhost:3000/technology) | Visão geral, ITSM, integrações, BI e relatórios, conhecimento e notificações. |
-| [Faturamento](http://localhost:3000/billing) | Assinatura, adicionais, faturas, consumo e formas de pagamento. A fatura corresponde ao serviço contratado com o ORBE. |
-| [Gestão SaaS](http://localhost:3000/saas) | Visão geral, planos, assinaturas, adicionais, faturas, consumo e cupons. |
+| [Obrigações oficiais](http://localhost:3000/departments/official) | XML fiscal, SPED fiscal, ECD contábil, eSocial e outros sistemas. A troca de sistema limpa o documento de origem e o resultado e volta ao ambiente de homologação. Confira estabelecimento, competência e ambiente antes da execução. |
+| [Tarefas e documentos](http://localhost:3000/operations) | A fila abre os detalhes da tarefa. **Enviar documento para esta tarefa** mostra o vínculo e a finalidade. **Cancelar envio** retira o arquivo ainda não enviado. **Desmarcar tarefa** permite um envio avulso. |
+| [Gestão interna](http://localhost:3000/management) | Atendimento, Qualidade, Financeiro interno, Equipe e Suporte de TI. |
+| [Serviços adicionais](http://localhost:3000/expansion) | Financeiro de clientes (BPO), IRPF, Consultoria e projetos, Regras do IRPF. O IRPF anual é uma rotina própria. |
+| [Administração](http://localhost:3000/admin/foundation) | Parceiros, Comercial, Contratos, Implantação, Carteira de clientes, Usuários e Configurações. |
+| [Tecnologia](http://localhost:3000/technology) | Visão geral, Manutenção, Integrações, Indicadores e relatórios, Manuais e Notificações. |
+| [Assinatura e faturas](http://localhost:3000/billing) | Assinatura, adicionais, faturas, consumo e formas de pagamento. A fatura corresponde ao serviço contratado com o ORBE. |
+| [Planos e assinaturas](http://localhost:3000/saas) | Visão geral, planos, assinaturas, adicionais, faturas, consumo e cupons. |
+| [Portal do cliente](http://localhost:3000/portal) | Nova solicitação, Notificações, Protocolos e Entregas. |
+| [Serviços e propostas](http://localhost:3000/servicos) | Departamentos disponíveis para proposta, dúvidas e acesso ao portal. |
 
 As [39 seções departamentais](PAINEIS_DEPARTAMENTAIS.md) detalham os relatórios e controles comuns. **Todas as empresas** compara os estabelecimentos ativos do escritório na competência. Os padrões são salvos por estabelecimento. Cada painel mostra seu conjunto de campos. O [editor geral](http://localhost:3000/departments/operations?defaults=open) reúne os três conjuntos.
+
+## Análise dos fluxos e padrão adotado
+
+A revisão abrange as 13 páginas do sistema. A prioridade foi corrigir destinos, agrupar módulos por finalidade e usar uma mesma navegação em todas as páginas autenticadas. Os painéis mantêm a lateral para as rotinas. A página pública usa os nomes comuns nas áreas disponíveis para proposta e mantém a entrada no portal separada da contratação.
+
+| Atrito encontrado | Caminho adotado | Como conferir |
+|---|---|---|
+| Menus, títulos e atalhos usavam nomes diferentes. | O mesmo catálogo alimenta o menu, os títulos, as abas e a busca. | Digite CRM, GED, BI, ITSM, BPO ou onboarding e confira o destino. |
+| O Societário só aparecia no catálogo e em telas internas. | Início → Societário → Processo | O filtro mostra só os processos societários. Todos recupera a lista completa. |
+| O atalho de arquivos abria a fila. | Início → [Documentos](http://localhost:3000/operations?view=documents) | Para vincular um arquivo, comece em Fila de tarefas → Detalhes da tarefa → Enviar documento para esta tarefa. |
+| Manutenção e chamados de TI se confundiam. | Tecnologia → Manutenção para janelas. Gestão interna → [Suporte de TI](http://localhost:3000/management?view=itsm) para chamados. | O link na tela de manutenção abre a aba de suporte. |
+| As três áreas financeiras tinham nomes próximos. | Financeiro interno para o ORBE, Financeiro de clientes para BPO e Assinatura e faturas para o próprio plano. | A administração das assinaturas dos escritórios fica em Planos e assinaturas. |
+| A troca de aba se perdia ao recarregar. | A aba ou a rotina faz parte do endereço. | Use Voltar, Avançar e Atualizar. Recarregar não preserva campos sem salvar. |
+| A lista e o seletor de rotinas se repetiam no celular. | Um seletor por departamento no celular. Uma lista no computador. | Troque a rotina e confira o título, a empresa e a competência. |
+| O fechamento exigia procurar a revisão em três painéis. | Início → Fechamento do mês → Fiscal, Pessoal ou Contábil | Os links abrem a revisão. Nenhum deles executa o fechamento. |
+
+### Ao incluir um módulo
+
+1. Registre o destino, o nome curto e as abas em [navigation.ts](../apps/web/lib/navigation.ts). Mantenha os identificadores existentes e inclua os termos antigos na busca. Use substantivos para os destinos e verbos para as ações. Preserve o nome oficial de cada obrigação.
+2. Use o cabeçalho e os controles de [workspace.tsx](../apps/web/components/workspace.tsx). Mostre uma única saída, destaque a opção ativa e coloque a escolha do escritório antes do formulário. Use abas com painéis montados quando a troca precisar conservar o rascunho.
+3. Confira a consulta, a edição, o cancelamento, a revisão e o retorno. Em telas estreitas, permita rolagem dentro das tabelas e mantenha os comandos acessíveis. As permissões continuam sob controle da API.
+4. Valide o link direto, o histórico e a navegação por teclado. Rode os testes com registros de exemplo antes de habilitar ações de gravação.
 
 ## Critério para mostrar tributos
 
@@ -42,15 +73,17 @@ O painel de Pessoal e o Contábil não consultam o endpoint fiscal. A demonstra�
 ## Percurso do cliente
 
 1. Na [página de serviços](http://localhost:3000/servicos), explore as três áreas e escolha os departamentos de interesse no pedido. Informe escritório, e-mail e quantidade de empresas. O aceite de contato é obrigatório. Guarde o protocolo gerado.
-2. Administradores da plataforma consultam [Comercial → CRM → Pedidos de proposta do site](http://localhost:3000/admin/foundation?view=CRM). O pedido é global, anterior à contratação. Pode ser filtrado, marcado como contatado, encerrado ou reaberto. Essas ações não enviam mensagens nem criam um contrato.
+2. Administradores da plataforma consultam [Administração → Comercial → Pedidos de proposta do site](http://localhost:3000/admin/foundation?view=CRM). O pedido é global, anterior à contratação. Pode ser filtrado, marcado como contatado, encerrado ou reaberto. Essas ações não enviam mensagens nem criam um contrato.
 3. No [portal](http://localhost:3000/portal), escolha **Entrar no portal** e autentique-se pelo Keycloak. Uma sessão ativa leva diretamente à central. Use o escritório e o CNPJ correspondentes à demanda.
 4. **Nova solicitação** lista serviços de contratos ativos e assinados, com vínculo vigente e processo de entrada publicado. **Geral** permite solicitar atendimento geral. A API reconfere a cobertura ao registrar uma demanda departamental. Se não houver CNPJ ativo, o portal orienta a solicitar o cadastro.
 5. **Protocolos** mostra a situação dos pedidos. **Notificações** permite marcar avisos como lidos. **Entregas** permite baixar arquivos autorizados e confirmar recebimento.
 
-As abas de Portal, Produção e Faturamento mantêm os rascunhos ao alternar painéis. Use setas laterais, Home ou End para navegar entre elas. A troca de escritório do portal reinicia o formulário. A implementação usa como referências o [padrão de abas](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/), as orientações para [conteúdo ao passar o mouse ou focar](https://www.w3.org/WAI/WCAG22/Understanding/content-on-hover-or-focus.html), [autenticação](https://www.w3.org/WAI/WCAG22/Understanding/accessible-authentication-minimum.html) e [respostas dos formulários](https://www.w3.org/WAI/tutorials/forms/notifications/) do W3C.
+As abas de Portal do cliente, Tarefas e documentos e Assinatura e faturas mantêm os rascunhos ao alternar painéis. Use setas laterais, Home ou End para navegar entre elas. A troca de escritório do portal reinicia o formulário. A implementação usa como referências o [padrão de abas](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/), as orientações para [conteúdo ao passar o mouse ou focar](https://www.w3.org/WAI/WCAG22/Understanding/content-on-hover-or-focus.html), [autenticação](https://www.w3.org/WAI/WCAG22/Understanding/accessible-authentication-minimum.html) e [respostas dos formulários](https://www.w3.org/WAI/tutorials/forms/notifications/) do W3C.
 
 ## Validação e limites
 
+- `node --test apps/web/test/navigation.test.mjs` verifica rotas, atalhos, nomes antigos, formatação e separação do portal.
+- `node scripts/check-2026-ui.mjs --live` confere os dados de controle já cadastrados e os arquivos de relatório.
 - `node scripts/check-ui.mjs` percorre as rotas, abas e processos, verifica a separação dos painéis e usa dados simulados para testar gravações de interface.
 - `node scripts/check-public-portal.mjs` valida a entrada e saída pelo Keycloak. Intercepta as gravações do navegador para testar a proposta, o CRM, a solicitação e a seleção de arquivo sem transmitir documentos ou registrar clientes.
 - `node scripts/check-departments.mjs` exercita a API em PostgreSQL local dentro de transações revertidas. Abrange cobertura e suspensão do contrato, repetição do pedido com a mesma chave, protocolo, notificação, permissões da caixa de propostas e cenários dos motores.

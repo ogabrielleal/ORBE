@@ -100,7 +100,7 @@ export class OfficialIntegrationsController {
   transmitFiscalXml(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: { connectorId: string; grantorCnpj: string; environment: 'HOMOLOGATION'|'PRODUCTION' }) { return this.service.transmitFiscalXml(req.user!.id,id,body); }
 
   @Post('connectors/:id/soap') @RequirePermissions('official.connectors.execute')
-  sendSoap(@Param('id') connectorId: string, @Body() body: { grantorCnpj: string; scope: string; xml: string }) { return this.adapters.sendSoap({ ...body, connectorId }); }
+  sendSoap(@Param('id') connectorId: string, @Body() body: { grantorCnpj: string; scope: string; xml: string; eventCode?:EsocialEventCode; expectedEnvironment?:'HOMOLOGATION'|'PRODUCTION' }) { return this.adapters.sendSoap({ ...body, connectorId }); }
 
   @Post('connectors/:id/rest') @RequirePermissions('official.connectors.execute')
   sendConfiguredRest(@Param('id') connectorId: string, @Body() body: { grantorCnpj: string; scope: string; payload: Record<string,unknown> }) { return this.adapters.sendConfiguredRest({ ...body, connectorId }); }

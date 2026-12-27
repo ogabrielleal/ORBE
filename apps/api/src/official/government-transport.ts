@@ -34,11 +34,17 @@ export class GovernmentTransport {
       protocol: 'https:', hostname: url.hostname, port: url.port ? Number(url.port) : 443,
       path: `${url.pathname}${url.search}`, method: input.method,
       headers: { accept: 'application/xml, text/xml, application/json', ...(body ? { 'content-length': String(body.length) } : {}), ...(input.headers ?? {}) },
-      lookup: ((_hostname: string, _options: unknown, callback: (error: NodeJS.ErrnoException | null, address: string, family: number) => void) => callback(null, addresses[0]!.address, addresses[0]!.family)) as RequestOptions['lookup'],
+      // Node can request the full list for IPv4/IPv6 selection. Only return addresses already checked above.
+      agent: false,
+      lookup: (_hostname, options, callback) => {
+        if (options.all) callback(null, addresses);
+        else callback(null, addresses[0]!.address, addresses[0]!.family);
+      },
       ...(input.tls ? { pfx: input.tls.pfx, passphrase: input.tls.passphrase, minVersion: 'TLSv1.2' as const } : { minVersion: 'TLSv1.2' as const })
     };
     return new Promise((resolve, reject) => {
       const req = httpsRequest(options, (res) => {
+        res.on('error', reject);
         const chunks: Buffer[] = []; let total = 0;
         const max = input.maxResponseBytes ?? 5 * 1024 * 1024;
         res.on('data', (chunk: Buffer) => { total += chunk.length; if (total > max) { req.destroy(new Error('Government response exceeds the configured size limit.')); return; } chunks.push(Buffer.from(chunk)); });
