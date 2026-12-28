@@ -1,3 +1,4 @@
+import { SiegController } from './sieg.js';
 import { Module } from '@nestjs/common';
 import { PortalController } from './portal.controller.js';
 import { DocumentsController } from './documents.controller.js';
@@ -8,7 +9,7 @@ import { SlaMonitorService } from './sla-monitor.service.js';
 import { ClamAvScannerService } from './antivirus/clamav-scanner.service.js';
 
 @Module({
-  controllers: [PortalController, DocumentsController, WorkflowController],
+  controllers: [SiegController, PortalController, DocumentsController, WorkflowController],
   providers: [ProductionService, documentStorageProvider, SlaMonitorService, ClamAvScannerService],
   exports: [ProductionService, DOCUMENT_STORAGE]
 })

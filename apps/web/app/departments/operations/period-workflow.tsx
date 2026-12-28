@@ -34,6 +34,7 @@ export function stepsFor(area:Department,data:Data):Step[]{
     const deductions=data.runs?.flatMap(r=>r.items).filter(i=>i.inss==null||i.irrf==null||i.fgts==null).length;
     return [
       ['staff','Vínculos',!employers.length?'Confira o empregador':!staff.length?'Sem pessoas no mês':gaps?gaps+' cadastro(s) incompletos':undefined],
+      ['settings','Regras',!data.defaults?.preferences.payrollPack?'Confira o pacote de folha':undefined],
       ['time','Ponto e eventos',time?time+' para revisar':undefined],
       ['vacations','Afastamentos',absences?absences+' para revisar':undefined],
       ['monthly','Folha',open.length?open.length+' sem folha mensal':undefined],

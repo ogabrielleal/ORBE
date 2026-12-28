@@ -2,6 +2,14 @@
 
 **Situação** — Os controles técnicos passaram. A conferência de clientes e o aceite do responsável permanecem pendentes. A base local de desenvolvimento agora contém os dois controles persistentes, com 13 processamentos de folha, 8 apurações e 31 lançamentos. As empresas A e B são fictícias. As tabelas públicas e as hipóteses comerciais usadas nos cálculos estão identificadas abaixo.
 
+## Verificação do catálogo e da transição tributária
+
+A conferência de 27/12/2026 reproduziu as oito memórias do DAS no banco isolado. A comparação de Pessoal, Fiscal e Contábil verificou 126 campos do Controle A e 135 do Controle B. Não houve divergência. O teste `scripts/check-homologation.mjs` também calcula o DAS desses controles diretamente sobre as vendas validadas e a RBT12 informada, pelas três primeiras faixas do [Anexo I da LC 123](https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp123.htm). Essas hipóteses se limitam aos controles de comércio integralmente tributado.
+
+Para os dois controles optantes pelo Simples, a verificação de transição em 2026 exige ausência de cobrança adicional pelas alíquotas dos arts. 343 e 346, conforme a [LC 214/2025, art. 348, III, c](https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp214.htm#art348). O registro do IS antes de 2027 é bloqueado conforme o [art. 126, I, b do ADCT](https://www.planalto.gov.br/ccivil_03/constituicao/emendas/emc/emc132.htm). O motor permite simulações isoladas para testar versões. Simular uma fórmula não autoriza registrá-la na competência.
+
+As oito vendas de controle são consolidadas, sem mercadorias individualizadas. A seleção de NCM, o vínculo legal e a revisão independente foram exercitados com dados de teste em transação revertida. Os controles não comprovam a classificação de produtos reais, a opção tributária em 2027, as regras específicas de clientes ou a aceitação de obrigações por um órgão externo. Consulte o [guia do catálogo](FISCAL_PESSOAL_AUTOMACOES.md#catálogo-fiscal-por-empresa).
+
 ## Onde consultar os controles gravados
 
 1. Abra [Pessoal](http://localhost:3000/departments/operations?module=payroll&competence=2026-01), [Fiscal](http://localhost:3000/departments/operations?module=fiscal&competence=2026-01) ou [Contábil](http://localhost:3000/departments/operations?module=accounting&competence=2026-01). Estes links selecionam janeiro de 2026.

@@ -9,6 +9,8 @@ import { RequireFeatures } from '../common/decorators/require-features.decorator
 import { TenantDatabaseService } from '../database/tenant-database.service.js';
 import { EnginesService } from './engines.service.js';
 import { calculateFiscal, batchRounding, type FiscalInput } from './fiscal/fiscal.engine.js';
+import { verifyAssessments,transitionIssue,isSimple,type FiscalSnapshot } from './fiscal/verification.js';
+import { classificationRules } from './fiscal/classification.js';
 import { batchItems, type BatchDocument } from './fiscal/batch-items.js';
 
 const money=z.string().regex(/^\d{1,16}$/).optional();
@@ -255,6 +257,31 @@ export class DepartmentDashboardController {
     return result.rows;
   }
 
+  @Get('fiscal-review')
+  @RequireFeatures('department.fiscal')
+  @RequirePermissions('fiscal.documents.read','fiscal.assessment.read','fiscal.engine.calculate')
+  async fiscalReview(@Query() query:unknown){
+    const {header,args,input}=await this.context(query);
+    if(!header.company||!input.establishmentId)throw new BadRequestException('Selecione a empresa.');
+    const config=await this.db.query<{preferences:Settings}>(
+      'SELECT preferences FROM engine.calculation_defaults WHERE tenant_id=$1 AND establishment_id=$2',args.slice(0,2));
+    const {fiscalPack,regimeCode,jurisdictionType,jurisdictionCode}=config.rows[0]?.preferences??{};
+    const rows=await this.db.query<FiscalSnapshot>(`SELECT a.id,a.status,a.total_tax_cents::text AS tax,
+        x.input_payload AS input,x.result_payload AS stored,v.rules_json AS rules,v.source_references AS sources,
+        p.code AS pack,v.version_number AS version,(v.approved_by<>v.created_by AND v.activated_at IS NOT NULL
+          AND v.status IN ('active','retired') AND p.department_code='FISCAL'
+          AND v.valid_from<=($3||'-01')::date AND (v.valid_to IS NULL OR v.valid_to>=
+          (($3||'-01')::date + interval '1 month - 1 day')::date)) AS authorized
+      FROM tax.assessments a JOIN engine.executions x ON x.tenant_id=a.tenant_id AND a.execution_id=x.id
+      JOIN engine.rule_versions v ON v.tenant_id=x.tenant_id AND v.id=x.rule_version_id
+      JOIN engine.rule_packs p ON p.tenant_id=v.tenant_id AND p.id=v.rule_pack_id
+      WHERE a.tenant_id=$1 AND a.establishment_id=$2 AND a.competence=$3 AND a.status<>'cancelled'
+      ORDER BY x.created_at,x.id`,args);
+    const checks=verifyAssessments({company:header.company.id,month:input.competence,regime:regimeCode,
+      pack:fiscalPack,jurisdictionType,jurisdictionCode},rows.rows);
+    return {checks,simple2026:input.competence.startsWith('2026-')&&isSimple(regimeCode??'')};
+  }
+
   // The optional revenue and payroll figures belong only to this preview, never to the URL.
   @Post('fiscal')
   @RequireFeatures('department.fiscal')
@@ -335,8 +362,7 @@ export class DepartmentDashboardController {
       }),lots:batches.rows.map(({id,count,status})=>({id,count,status})),fiscal:{...fiscal,taxes:fiscal.taxes.map(t=>({...t,sources:publicSources(t.sources)})),notices:[...notices]}});
     if(valid.some(b=>b.status==='partially_rejected'))notices.add('Lote com rejeições justificadas. Apenas os documentos validados compõem a base.');
     if(batches.rows.length!==valid.length)notices.add('Há lotes fora da prévia. Confira a validação dos documentos e a origem no GED.');
-    if(closed)return finish();
-    for(const gap of await this.engine.fiscalGaps(header.company.id,input.competence))notices.add(gap+'.');
+    if(!closed)for(const gap of await this.engine.fiscalGaps(header.company.id,input.competence))notices.add(gap+'.');
     if(!fiscalPack||!regimeCode||!jurisdictionType||!jurisdictionCode){
       notices.add('Defina pacote fiscal, regime e jurisdição nas configurações de cálculo.');
       return finish();
@@ -353,13 +379,13 @@ export class DepartmentDashboardController {
     fiscal.version=version;
     // Share only selectors and citations for this company's effective pack, never the raw rules.
     guidance={version,pack:fiscalPack,regime:regimeCode,sources:publicSources(approved.sources),
-      rules:pack.rules.filter(r=>r.match&&r.taxCode).map(r=>({
-        code:r.code,tax:r.taxCode,description:typeof r.description==='string'?r.description.slice(0,300):'',match:r.match
-      }))};
-    if(!valid.length)return finish();
+      rules:classificationRules(pack,approved.sources,header.company.id)};
+    if(closed||!valid.length)return finish();
     const codes=new Set(pack.rules.map(r=>r.taxCode));
     for(const code of codes){
       if(!code){notices.add('Há regras sem código de tributo. Confira o pacote para automatizar o cálculo.');continue;}
+      const block=transitionIssue(input.competence,regimeCode,code);
+      if(block){notices.add(block);continue;}
       const history=await this.engine.batchHistory(header.company.id,input.competence,code);
       const pending=valid.filter(b=>!history.some(h=>h.covered.includes(b.id)));
       if(!pending.length)continue;
@@ -381,13 +407,15 @@ export class DepartmentDashboardController {
       if(period&&pending.length>1)notices.add(code+' · Prévia consolidada dos '+pending.length+' lotes validados. A apuração inclui todos esses lotes.');
       for(const batch of groups){
         try{
-          const items=batchItems(batch.docs,{...input,taxCode:code});
+          const items=batchItems(batch.docs,{...input,taxCode:code},{pack,regime:regimeCode});
+          if(!items.length)continue;
           const result=calculateFiscal({competence:input.competence,regimeCode,jurisdiction:{type:jurisdictionType,code:jurisdictionCode},items},{...pack,rules},prior);
           fiscal.taxes.push({lines:result.lines,regime:regimeCode,sources:approved.sources,version,batch:batch.id,code,status:'preview',tax:result.totalTaxCents,credits:result.totalCreditsCents,
             base:result.lines.reduce((n,l)=>n+BigInt(l.baseCents),0n).toString()});
         }catch(e){
           const message=e instanceof Error?e.message:'';
-          const cause=/RBT12|FS12/i.test(message)?'Confira a receita e a folha dos últimos 12 meses.':
+          const cause=message.startsWith('Informe a base específica')?message:
+            /RBT12|FS12/i.test(message)?'Confira a receita e a folha dos últimos 12 meses.':
             /enquadramento|operação/i.test(message)?'Revise o enquadramento dos documentos.':'Revise os itens e as regras do lote.';
           notices.add(code+' · Lote '+batch.id.slice(0,8)+' · '+cause);
         }

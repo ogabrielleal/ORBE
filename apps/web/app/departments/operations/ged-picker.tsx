@@ -8,9 +8,11 @@ import type {FormData} from '@/lib/department-actions';
 import s from './workflow.module.css';
 
 type FileRef={id:string;fileName:string;sha256:string;status:string};
-type Props={tenant:string;cnpj:string;period:string;add:(docs:FormData[])=>void;busy:boolean;
+type Page={files:{name:string;base64:string}[];nextSkip:number|null;rejected:number;duplicates:number};
+const endpoint='/tenants/current/documents/sieg';
+type Props={tenant:string;establishmentId:string;cnpj:string;period:string;add:(docs:FormData[],remote:boolean)=>void;busy:boolean;
   existing:FormData[];saved:string[];lock:(on:boolean)=>void};
-export function GedPicker({tenant,cnpj,period,add,busy,existing,saved,lock}:Props){
+export function GedPicker({tenant,establishmentId,cnpj,period,add,busy,existing,saved,lock}:Props){
   const auth=useAuth();
   const [files,list]=useState<FileRef[]>([]);
   const [file,choose]=useState('');
@@ -25,8 +27,19 @@ export function GedPicker({tenant,cnpj,period,add,busy,existing,saved,lock}:Prop
     return ()=>{alive=false;req.current?.abort();};
   },[tenant,auth.getAccessToken]);
 
-  async function load(selection:(File|FileRef)[]){
-    if(!selection.length||busy||loading)return;
+  const [connection,setConnection]=useState(''),[model,setModel]=useState('NFE'),[direction,setDirection]=useState('SAIDA');
+  const [skip,setSkip]=useState<number|null>(0),[result,setResult]=useState('');
+  async function check(){
+    setConnection('Consultando configuração…');
+    try{
+      const response=await apiRequest<{configured:boolean}>(endpoint+'?establishmentId='+establishmentId,
+        await auth.getAccessToken(),{tenantId:tenant});
+      setConnection(response.configured?'ok':'SIEG ainda não configurado para esta empresa. Você pode anexar os XMLs acima.');
+    }catch(error){setConnection(error instanceof Error?error.message:'Falha ao consultar o SIEG.');}
+  }
+  function reset(){setSkip(0);setResult('');}
+  async function load(selection:(File|FileRef)[],remote=false){
+    if((!selection.length&&!remote)||busy||loading)return;
     const request=new AbortController();
     req.current=request;
     setLoading(true);lock(true);report([]);
@@ -34,6 +47,17 @@ export function GedPicker({tenant,cnpj,period,add,busy,existing,saved,lock}:Prop
     const keys=new Set([...saved,...existing.map(d=>String(d.documentKey))].filter(Boolean));
     const hashes=new Set(existing.map(d=>d.contentHash).filter(Boolean));
     try{
+      if(remote){
+        notify('Buscando documentos no SIEG…');
+        const data=await apiRequest<Page>(endpoint+'/batch',await auth.getAccessToken(),{tenantId:tenant,method:'POST',
+          body:{establishmentId,competence:period,model,direction,skip}});
+        if(request.signal.aborted)return;
+        selection=data.files.map(({name,base64})=>new File([Uint8Array.from(atob(base64),c=>c.charCodeAt(0))],name,{type:'application/xml'}));
+        setResult('Página '+(Number(skip)/50+1)+' · '+data.rejected+' fora dos filtros ou inválido(s) · '+data.duplicates+' repetido(s).'+
+          (data.nextSkip===null?' Fim da consulta.':' Há outra página para consultar.'));
+        setSkip(data.nextSkip);
+        if(!selection.length){notify('Nenhum XML válido nesta página.');return;}
+      }
       for(const [index,source] of selection.entries()){
         if(request.signal.aborted)return;
         const local=source instanceof File,name=local?source.name:source.fileName;
@@ -60,10 +84,12 @@ export function GedPicker({tenant,cnpj,period,add,busy,existing,saved,lock}:Prop
         }catch(error){errors.push(name+' · '+(error instanceof Error?error.message:'Falha na leitura.'));}
       }
       if(request.signal.aborted)return;
-      if(docs.length)add(docs);
+      if(docs.length)add(docs,remote);
       choose('');report(errors);
       notify((docs.length?'Rascunho incluído · ':'')+docs.length+' de '+selection.length+
         ' arquivo(s) incluído(s). Confira os itens antes de registrar. O XML original fica no GED.');
+    }catch(error){
+      notify('');report([error instanceof Error?error.message:'Falha ao importar o lote.']);
     }finally{if(!request.signal.aborted){lock(false);setLoading(false);}}
   }
   return <div className={s.importer}>
@@ -79,6 +105,26 @@ export function GedPicker({tenant,cnpj,period,add,busy,existing,saved,lock}:Prop
       </select></label>
       <button type="button" disabled={!file||loading||busy} onClick={()=>void load(files.filter(d=>d.id===file))}>Ler itens do XML</button>
     </div>
+    <details onToggle={e=>{if(e.currentTarget.open)void check();}}>
+      <summary>Buscar no SIEG Hub</summary>
+      {connection!=='ok'?<p role="status">{connection}</p>:<>
+        <p>Emissão em {period} · até 50 XMLs por página e duas consultas por minuto. Confira os eventos de cancelamento separadamente.</p>
+        <div className="inline-form">
+          <label className="work-field">Modelo no SIEG<select value={model} disabled={loading||busy}
+            onChange={e=>{setModel(e.target.value);reset();}}>
+            <option value="NFE">NF-e</option><option value="NFCE">NFC-e</option><option value="NFSE">NFS-e</option>
+          </select></label>
+          <label className="work-field">Participação da empresa<select value={direction} disabled={loading||busy}
+            onChange={e=>{setDirection(e.target.value);reset();}}>
+            <option value="SAIDA">Emitente / prestadora</option><option value="ENTRADA">Destinatária / tomadora</option>
+          </select></label>
+          <button type="button" disabled={loading||busy||skip===null} onClick={()=>void load([],true)}>
+            {skip?'Buscar próxima página':'Importar do SIEG'}</button>
+          {skip!==0&&<button type="button" disabled={loading||busy} onClick={reset}>Voltar ao início</button>}
+        </div>
+        {result&&<p>{result}</p>}
+      </>}
+    </details>
     {note&&<p role="status">{note}</p>}
     {!!failures.length&&<ul role="alert">{failures.map((reason,i)=><li key={i}>{reason}</li>)}</ul>}
   </div>;

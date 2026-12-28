@@ -134,6 +134,12 @@ try{
       if(dept==='fiscal'){
         await chooseReport('Apurações e prévias');
         await report(c,entry.company.name,[c.sales,c.das,c.rbt]);
+        if(live){
+          await section('Catálogo fiscal');
+          await view.getByRole('button',{name:'Conferir regras'}).click();
+          await view.getByText('Memória reproduzida sem divergência',{exact:true}).waitFor();
+          await view.getByText(/Simples Nacional em 2026/).waitFor();
+        }
       }
       if(dept==='accounting'){
         await chooseReport('Movimento por conta');

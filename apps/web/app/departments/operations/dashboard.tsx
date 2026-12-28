@@ -12,6 +12,7 @@ import { apiRequest } from '../../../lib/api';
 import { navigation, labelOf, type Intent, type Department } from './routines';
 import { brl, sum, totals, title, payrollTax, portfolioRows, reports, ReportTable, type Run, type Tax, type Records } from './reports';
 import { Advance, ExamplePay, ExampleFinance, cents } from './pay-tools';
+import { CatalogPanel } from './catalog';
 import { PeriodWorkflow } from './period-workflow';
 import { type ActionKey } from '../../../lib/department-actions';
 import s from './dashboard.module.css';
@@ -91,7 +92,7 @@ export const departments={fiscal:modules.fiscal.title,accounting:modules.account
 type Fiscal={taxes:Tax[];regime?:string;pack?:string;jurisdictionType?:string;jurisdictionCode?:string;version?:number;notices:string[];closed:boolean;documents:number;gross:string;batches:number;validated:number;needsRevenue?:boolean;needsPayroll?:boolean};
 type Data=Records & {fiscal?:Fiscal;defaults?:Office};
 type History={rbt12Cents?:string;fs12Cents?:string};
-export type Scope={demo:boolean;intent:Intent;records:Data;tenant:string;office:Office;month:string;key:ActionKey;department:Department;history:History;line?:Tax;cancel:()=>void;setBusy:(busy:boolean)=>void};
+export type Scope={demo:boolean;intent:Intent;records:Data;tenant:string;office:Office;month:string;key:ActionKey;department:Department;history:History;line?:Tax;cancel:()=>void;next:(id:string)=>void;setBusy:(busy:boolean)=>void};
 const endpoint='/tenants/current/department-dashboard/';
 const titles:Record<string,string>={preview:'Prévia',approved:'Aprovado',closed:'Fechado',requires_review:'Em revisão',transmitted:'Transmitido',MONTHLY:'Mensal',ADVANCE:'Adiantamento',VACATION:'Férias',THIRTEENTH:'13º salário',PRO_LABORE:'Pró-labore',TERMINATION:'Rescisão',COMPLEMENTARY:'Complementar'};
 const monthPattern=/^[1-9]\d{3}-(0[1-9]|1[0-2])$/;
@@ -416,7 +417,7 @@ export function Dashboard({department,render}:{department:Department;render:(sco
       if(line&&f?.pack&&f.regime&&f.jurisdictionType&&f.jurisdictionCode){
         Object.assign(office.preferences,{fiscalPack:f.pack,regimeCode:f.regime,jurisdictionType:f.jurisdictionType,jurisdictionCode:f.jurisdictionCode});
       }
-      setScope({office,month,key,department,tenant,history,line,cancel:overview,setBusy,intent,records:shown,demo});
+      setScope({office,month,key,department,tenant,history,line,cancel:overview,next:id=>{setReportId('');setSection(id);overview();},setBusy,intent,records:shown,demo});
       setView('operations');
     }catch{setError('Faça login novamente para abrir a operação.');}
     finally{setBusy(false);}
@@ -487,7 +488,8 @@ export function Dashboard({department,render}:{department:Department;render:(sco
             {example?.mode&&<ExamplePay key={example.mode} mode={example.mode} tenant={tenant} month={month}/>}
             {department==='payroll'&&['vacations','monthly','close'].includes(section)&&<LeaveCalendar data={shown} month={month}/>}
             {section==='advance'&&<Advance staff={shown.staff??[]} percent={demo?'30':shown.defaults?.preferences.advancePercent} open={demo?undefined:operate}/>}
-            {!['reports','rules','docs','obligations','assess','journal','accounts','assets','integrations','reconcile','statements'].includes(section)&&<Summary data={shown} area={department} section={section} go={go}/>}
+            {department==='fiscal'&&section==='catalog'&&<CatalogPanel records={shown} tenant={tenant} demo={demo}/>}
+            {!['catalog','reports','rules','docs','obligations','assess','journal','accounts','assets','integrations','reconcile','statements'].includes(section)&&<Summary data={shown} area={department} section={section} go={go}/>}
             {section==='overview'&&department==='payroll'&&<PayTaxes runs={shown.runs??[]} go={go}/>}
             {department==='payroll'&&section==='overview'&&<p className={s.caption}>Valores líquidos por rotina. Incluem folhas em revisão. Selecione um indicador para conferir os registros.</p>}
             {section==='overview'&&department==='accounting'&&<section className={s.box}><h3>Movimentação por conta</h3>

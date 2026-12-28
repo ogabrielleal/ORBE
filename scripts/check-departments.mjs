@@ -125,7 +125,10 @@ async function exercise() {
     return code;
   }
   await db.query('SAVEPOINT examples');
-  const simulation=await rules('FISCAL',example('fiscal-simulation.json'));
+  const simulatedPack=example('fiscal-simulation.json');
+  simulatedPack.rules[0].classifications=[{description:'Produto sintético',match:{ncm:'00000001'},
+    sourceUrl:'https://example.invalid/fixture',legalBasis:'Referência sintética'}];
+  const simulation=await rules('FISCAL',simulatedPack);
   const exampleItem={lineId:'L1',metadata:{taxClass:'000001',operation:'VENDA_TESTE'},amountCents:'100000'};
   await db.query('SAVEPOINT manual');
   const runExample=items=>engine.calculateFiscal(user,{...period,rulePackCode:simulation,regimeCode:'GENERAL',jurisdiction:{type:'FEDERAL',code:'BR'},items});
@@ -139,13 +142,23 @@ async function exercise() {
   const fiscalDoc=await one(`INSERT INTO docs.documents(tenant_id,storage_key,file_name,media_type,byte_size,sha256,department_code,scan_status)
     VALUES($1,$2,'fiscal.xml','application/xml',1,repeat('c',64),'FISCAL','clean') RETURNING id`,[tenant,'FISCAL-'+key]);
   const linked=await engine.createFiscalDocumentBatch(user,{...period,documents:[{sourceDocumentId:fiscalDoc.id,documentType:'OTHER',documentKey:'TESTE-'+key,
-    issuedAt:competence+'-01',competence,grossAmountCents:'100000',contentHash:'c'.repeat(64),normalizedPayload:{metadata:exampleItem.metadata}}]});
+    issuedAt:competence+'-01',competence,grossAmountCents:'100000',contentHash:'c'.repeat(64),normalizedPayload:{xmlOrigin:true,items:[
+      {grossCents:'100000',icmsBaseCents:'92000',metadata:{operation:'VENDA_TESTE',taxClass:'000002',reformCst:'000'}}]}}]});
   const linkedCalc=()=>engine.calculateFiscal(user,{...period,useBatchItems:true,documentBatchId:linked.id,rulePackCode:simulation,taxCode:'IBS',regimeCode:'GENERAL',jurisdiction:{type:'FEDERAL',code:'BR'}});
   await assert.rejects(linkedCalc(),{status:409});
   assert.equal((await dashboard.fiscal(period)).fiscal.taxes.length,0);
   const docId=(await engine.listFiscalDocuments({batchId:linked.id}))[0].id;
   await as(reviewer);
-  await engine.reviewFiscalDocument(reviewer,docId,'validated');
+  const patch=[{index:1,field:'taxClass',before:'000002',after:'000001'},
+    {index:1,field:'reformBaseCents',before:'',after:'100000'}];
+  await assert.rejects(engine.reviewFiscalDocument(reviewer,docId,'validated','',patch),{status:400});
+  await engine.reviewFiscalDocument(reviewer,docId,'validated','Fonte do pacote sintético de teste',patch);
+  await assert.rejects(engine.reviewFiscalDocument(reviewer,docId,'validated','Nova revisão',patch),{status:409});
+  const revised=await dashboard.fiscal(period);
+  assert.equal(revised.documents.find(d=>d.id===docId).items[0].taxClass,'000001');
+  assert.equal(revised.guidance.version,1);
+  assert.equal(revised.guidance.rules[0].legalBasis,'Referência sintética');
+  assert.equal(revised.guidance.rules[0].match.ncm,'00000001');
   await as(user);
   const before=async()=>one('SELECT count(*) AS count FROM engine.executions WHERE tenant_id=$1',[tenant]);
   const count=await before();
@@ -181,6 +194,27 @@ async function exercise() {
   assert.equal(auto.result.lines[0].lineId,docId+'-1');
   await assert.rejects(linkedCalc(),{status:409});
   console.log('Lote OK com revisão, origem do GED, enquadramento e bloqueio de reapuração do mesmo tributo');
+  const proposal={...period,competence:'2026-11',pack:simulation,baseVersion:1,
+    products:[{rule:'TESTE_VENDA',description:'Produto novo de teste',match:{ncm:'09012100'},
+      legalBasis:'Res Gecex 272/2021',sourceUrl:'https://portalunico.siscomex.gov.br/classif/#/nomenclatura/avancada?perfil=publico'}]};
+  const invalidDraft=structuredClone(proposal);
+  invalidDraft.products[0].match.ncm='00000000';
+  await assert.rejects(engine.draftCatalog(user,invalidDraft),{status:400});
+  const proposed=await engine.draftCatalog(user,proposal);
+  assert.equal((await engine.ruleReview(proposed.id)).rules.rules[0].classifications.at(-1).establishmentId,establishmentId);
+  assert.equal(proposed.versionNumber,2);
+  assert.equal((await dashboard.fiscal(period)).guidance.version,1);
+  await assert.rejects(engine.draftCatalog(user,proposal),{status:409});
+  await assert.rejects(engine.approveRuleVersion(user,proposed.id),{status:403});
+  await as(reviewer);
+  await engine.approveRuleVersion(reviewer,proposed.id);
+  await as(user);
+  await engine.activateRuleVersion(user,proposed.id);
+  const next=(await dashboard.fiscal(period)).guidance;
+  assert.equal(next.version,2);
+  assert.ok(next.rules.some(r=>r.match.ncm==='09012100'));
+  assert.equal((await dashboard.fiscal({...period,competence:'2026-10'})).guidance.version,1);
+  console.log('Catálogo fiscal com revisão independente e preservação da versão anterior OK');
   await rules('PAYROLL',example('payroll-rule-pack.template.json'));
   await db.query('ROLLBACK TO SAVEPOINT examples');
   console.log('Pacotes de exemplo OK com aprovação independente e cálculo automático do IBS');

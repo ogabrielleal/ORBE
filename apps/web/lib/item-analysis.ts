@@ -1,6 +1,7 @@
 export type TaxItem={
   cest?:string;icmsCst?:string;csosn?:string;taxClass?:string;reformCst?:string;isClass?:string;
   origin?:string;destination?:string;cnae?:string;customerType?:string;
+  icmsBase?:string|null;issBase?:string|null;ipiBase?:string|null;pisBase?:string|null;cofinsBase?:string|null;
   reformBase?:string|null;isBase?:string|null;ibs?:string|null;cbs?:string|null;is?:string|null;
   index:number;description:string;sku:string;operation:string;direction:string;cfop:string;ncm:string;serviceCode:string;cst:string;
   purpose:string;accumulator:string;city:string;unit:string;quantity:string|null;gross:string|null;base:string|null;
@@ -9,7 +10,7 @@ export type TaxItem={
 export type FiscalDocument={
   id:string;eligible?:boolean;type:string;key:string;batch:string;date:string;gross:string;status:string;
   issuer?:string;recipient?:string;source?:string;number?:string;series?:string;items?:TaxItem[];message?:string;
-  declared?:string;explicit?:boolean;balanced?:boolean;cancelled?:boolean;
+  xmlOrigin?:boolean;declared?:string;explicit?:boolean;balanced?:boolean;cancelled?:boolean;
 };
 export type Source={title:string;url:string;checkedAt?:string};
 export type Memory={lineId:string;ruleCode:string;method:string;balanceTreatment:string;

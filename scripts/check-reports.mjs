@@ -44,17 +44,35 @@ const xml='<NFe><infNFe Id="NFe00000000000000000001"><ide><nNF>130</nNF><serie>1
   '<NCM>12345678</NCM><qCom>2.0000</qCom><uCom>UN</uCom><vProd>152.36</vProd></prod></det><total><ICMSTot><vNF>152.36</vNF></ICMSTot></total></infNFe></NFe>';
 const service='<NFSe><infNFSe Id="NFSe00000000000000000001"><nNFSe>2</nNFSe><dhEmi>2026-01-01</dhEmi><emit><CNPJ>'+company.cnpj+'</CNPJ></emit>'+
   '<cTribNac>0101</cTribNac><xDescServ>Serviços de assessoria</xDescServ><vServ>300.00</vServ><vISSQN>15.00</vISSQN></infNFSe></NFSe>';
-const uploads=[];
+const uploads=[],stored=[],reviews=[],proposals=[];
+const pendingId='00000000-0000-4000-8000-000000002010';
+const guidance={pack:'TESTE',version:1,regime:'SIMPLES',sources:[{title:'Fonte sintética',url:'https://example.invalid'}],
+  rules:[{code:'TESTE',tax:'ICMS',description:'Café torrado moído',legalBasis:'Artigo de teste',sourceUrl:'https://example.invalid',match:{operation:'VENDA',ncm:'01020304'}}]};
 await page.route(api+'**',async route=>{
  const req=route.request(),path=req.url().slice(api.length).split('?')[0];
  const json=data=>route.fulfill({json:data});
- if(path==='department-dashboard/fiscal')return json({...header,documents:docs,bookSettings:{state:'SP',city:'3550308',code:'TESTE'},
+ if(path==='engines/rules/packs')return json([{id:'abc',code:'TESTE',name:'Teste de versão',activeVersion:1,
+   pending:[{id:pendingId,number:2,status:'draft',validFrom:'2026-02-01'}]}]);
+ if(path==='engines/rules/versions/'+pendingId)return json({pack:'TESTE',version:2,rules:{rules:[{code:'CONFERE_RASCUNHO'}]}});
+ if(path==='department-dashboard/fiscal-review')return json({checks:[],simple2026:true});
+ if(path==='engines/rules/catalog'){proposals.push(req.postDataJSON());return json({versionNumber:2});}
+ if(path==='department-dashboard/fiscal')return json({...header,guidance,documents:docs,bookSettings:{state:'SP',city:'3550308',code:'TESTE'},
    fiscal:{gross:'23000',regime:'SIMPLES',taxes,notices:[],closed:false,batches:1,validated:1,documents:4}});
  if(path==='department-dashboard/payroll')return json({...header,runs:[run,{...run,id:'draft2',status:'requires_review'}],
    staff:run.items.map(i=>({category:'CLT',id:i.employeeId,code:i.code,employer:'A',salary:'100000',admission:'2022-01-02'}))});
  if(path==='calculation-defaults')return json({offices:[{...company,revision:0,preferences:{}}],employers:[],partners:[]});
  if(path==='engines/fiscal/obligations')return json([{id:'1',obligationCode:'TESTE',status:'prepared',jurisdictionType:'STATE',dueDate:'2026-02-01'}]);
+ if(path==='engines/fiscal/documents/'+pendingId+'/review'){reviews.push(req.postDataJSON());return json({decision:'validated'});}
  if(path==='engines/fiscal/documents/batches'){uploads.push(req.postDataJSON());return json({status:'received'});}
+ if(path==='documents/sieg')return json({configured:true});
+ if(path==='documents/sieg/batch'){
+   const filters=req.postDataJSON();
+   assert.deepEqual(filters,{establishmentId:company.id,competence,model:'NFE',direction:'SAIDA',skip:0});
+   return json({files:[{name:'SIEG-1.xml',base64:Buffer.from(xml).toString('base64')}],duplicates:1,rejected:2,nextSkip:null});
+ }
+ if(path==='documents'&&req.method()==='POST'){
+   const body=req.postDataJSON();stored.push(body.fileName);return json({id:'local'+stored.length});
+ }
  if(path==='documents')return json(['A','B','C'].map(id=>({id,fileName:id+'.xml',status:'active',sha256:id.toLowerCase().repeat(64)})));
  if(path.startsWith('documents/'))return route.fulfill({contentType:'application/xml',body:path.includes('/A/')?xml:path.includes('/B/')?service:xml.replace(company.cnpj,'00000000000200')});
  if(path==='workflow/tasks'){
@@ -117,6 +135,80 @@ await page.getByText('Resultado da operação',{exact:true}).waitFor();
 assert.equal(uploads.length,1);assert.equal(uploads[0].documents.length,2);
 assert.equal(uploads[0].documents[0].normalizedPayload.items[0].quantityMilli,'2000');
 assert.equal(uploads[0].documents[1].normalizedPayload.items[0].issCents,'1500');
+await open('fiscal','docs');
+await button('Importar documentos').click();
+const nfe=xml.replace('Produto para revenda','Café torrado moído').replace('</prod>', '</prod><imposto><ICMS><ICMS00><CST>00</CST><vBC>90.00</vBC></ICMS00></ICMS>'+
+ '<IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><vBC>113.20</vBC><vIBS>0.11</vIBS><gCBS><vCBS>1.02</vCBS></gCBS></gIBSCBS></IBSCBS></imposto>');
+await page.locator('input[type=file]').setInputFiles([nfe,service,nfe,'<nota/>'].map((x,i)=>({name:'nota'+i+'.xml',mimeType:'text/xml',buffer:Buffer.from(x)})));
+await page.getByText(/2 de 4 arquivo/).waitFor();
+assert.deepEqual(stored,['nota0.xml','nota1.xml']);
+await page.getByLabel('Filtrar itens').fill('assessoria');
+await page.getByText(/Nota 2 · Item 1 · Serviços de assessoria/).waitFor();
+assert.equal(await button('Aplicar sugestão ao item').count(),0);
+await page.getByLabel('Filtrar itens').fill('');
+await page.getByText('Consultar catálogo fiscal',{exact:true}).click();
+await page.getByLabel('Produto ou NCM',{exact:true}).fill('0901.21.00');
+await button('Usar NCM').click();
+assert.equal(await page.getByLabel('NCM · nota 1 item 1',{exact:true}).inputValue(),'09012100');
+await page.getByText('Consultar catálogo fiscal',{exact:true}).click();
+await page.getByRole('link',{name:'Artigo de teste ↗'}).waitFor();
+await button('Aplicar sugestão ao item').click();
+assert.equal(await page.getByLabel('NCM · nota 1 item 1',{exact:true}).inputValue(),'01020304');
+await checkWidth();
+await page.locator('[data-action=execute]').click();
+await page.getByText('Resultado da operação',{exact:true}).waitFor();
+const loaded=uploads[1].documents[0].normalizedPayload.items[0];
+assert.equal(loaded.icmsBaseCents,'9000');assert.equal(loaded.reformBaseCents,'11320');
+assert.equal(loaded.cbsCents,'102');assert.equal(loaded.metadata.taxClass,'000001');
+assert.equal(loaded.metadata.ncm,'01020304');
+docs.push({...doc,id:pendingId,key:'PENDENTE-001',xmlOrigin:true,status:'received',gross:item.gross,eligible:false,
+  items:[{...item,description:'Café torrado moído',icmsBase:null}]});
+await button('Conferir documentos recebidos →').click();
+await button('Corrigir e validar').click();
+await page.locator('.engine-fields').getByRole('combobox',{name:'Registro'}).selectOption(pendingId);
+await button('Aplicar sugestão ao item').click();
+await page.getByText('Completar bases ausentes',{exact:true}).click();
+await page.getByLabel(/Base de ICMS/).fill('67,89');
+const reason=page.getByLabel('Justificativa / observação');
+await reason.focus();
+await page.locator('[data-action=execute]').click();
+await page.getByText('Informe a justificativa e a fonte das correções.').waitFor();
+assert.equal(reviews.length,0);
+await reason.fill('Fonte sintética do pacote de teste');
+await page.locator('[data-action=execute]').click();
+await button('Conferir apurações →').click();
+await page.waitForURL(/routine=assess/);
+assert.deepEqual(reviews[0].corrections,[
+ {index:1,field:'ncm',before:'12345678',after:'01020304'},
+ {index:1,field:'icmsBaseCents',before:'',after:'6789'}
+]);
+docs.pop();
+await open('fiscal','catalog');
+await page.getByLabel('Produto ou NCM',{exact:true}).fill('cafe torrado');
+await page.getByText('0901.21.00',{exact:true}).first().waitFor();
+await checkWidth();
+await button('IBS e CBS · cClassTrib').click();
+await page.getByLabel('Situação, CST ou cClassTrib',{exact:true}).fill('200003');
+await page.locator('a[href$="#art125"]').waitFor();
+await button('Produtos da empresa').click();
+await page.getByText('Preparar classificações para revisão',{exact:true}).click();
+await page.getByLabel('Regra e operação').selectOption('TESTE');
+await page.getByLabel('Descrição técnica do produto').fill('Café torrado de teste');
+await page.getByLabel('Produto ou NCM',{exact:true}).fill('09012100');
+await button('Usar NCM').click();
+await button('Incluir na revisão').click();
+await checkWidth();
+await button('Criar rascunho da versão (1)').click();
+await page.getByText(/Rascunho v2 criado/).waitFor();
+assert.equal(proposals[0].establishmentId,company.id);
+assert.equal(proposals[0].products[0].match.ncm,'09012100');
+await open('fiscal','rules');
+await button('Aprovar versão').click();
+await page.locator('.engine-fields').getByRole('combobox',{name:'Registro'}).selectOption(pendingId);
+await page.locator('pre').filter({hasText:'CONFERE_RASCUNHO'}).waitFor();
+assert.equal(await page.locator('[data-action=execute]').isDisabled(),false);
+console.log('Catálogo oficial, revisão na nota, proposta e prévia da versão por empresa OK');
+console.log('Entrada múltipla, duplicidade, XML inválido, classificação e bases de reforma OK');
 await open('fiscal','reports');
 await report('direct');assert.match(await table.innerText(),/1,50/);
 await report('das-parts');assert.match(await table.innerText(),/IRPJ/);
@@ -158,6 +250,16 @@ await office.selectOption(offices[1].tenantId);
 await change;
 await open('fiscal','docs');
 assert.equal(await office.inputValue(),offices[1].tenantId);
+await button('Importar documentos').click();
+await page.getByText('Buscar no SIEG Hub',{exact:true}).click();
+await button('Importar do SIEG').click();
+await page.getByText(/1 de 1 arquivo/).waitFor();
+await page.getByText(/2 fora dos filtros/).waitFor();
+assert.equal(stored.at(-1),'SIEG-1.xml');
+assert.equal(await page.getByRole('combobox',{name:'Origem do lote'}).inputValue(),'INTEGRATION');
+assert.equal(await button('Importar do SIEG').isDisabled(),true);
+await checkWidth();
+console.log('SIEG simulado → rascunho do lote e GED OK');
 await visit('/operations');
 assert.equal(await office.inputValue(),offices[1].tenantId);
 console.log('Seleção de escritório entre Tarefas e Fiscal OK');

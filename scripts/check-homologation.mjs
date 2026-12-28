@@ -17,6 +17,7 @@ assert.ok((target.port||'5432')!==(configured.port||'5432'),'A porta de testes c
 process.chdir(resolve(root,'apps/api'));
 process.loadEnvFile(resolve(root,'.env'));
 const {TenantDatabaseService}=await import('../apps/api/dist/database/tenant-database.service.js');
+const {DepartmentDashboardController}=await import('../apps/api/dist/engines/department-dashboard.controller.js');
 const {EnginesService}=await import('../apps/api/dist/engines/engines.service.js');
 const {PayrollPiiCryptoService}=await import('../apps/api/dist/engines/payroll/pii-crypto.service.js');
 const pg=createRequire(new URL('../apps/api/package.json',import.meta.url))('pg');
@@ -37,6 +38,7 @@ assert.ok(refs.size,'Nenhuma referência encontrada.');
 const pool=new pg.Pool({connectionString:credentials,types});
 const db=new TenantDatabaseService(pool);
 const engine=new EnginesService(db,new PayrollPiiCryptoService());
+const dashboard=new DepartmentDashboardController(db,engine);
 const undo=new Error('Fim da conferência');
 let failures=0,fields=0;
 try{
@@ -67,12 +69,32 @@ try{
           LEFT JOIN engine.rule_packs p ON p.id=v.rule_pack_id AND p.tenant_id=v.tenant_id`,[tenant,p.id,p.competence]);
       const invalid=versions.rows.some(v=>!v.valid||!v.code||p.preferences?.[v.dept==='PAYROLL'?'payrollPack':'fiscalPack']!==v.code);
       const result=await engine.compareClosedPeriod({establishmentId:p.id,competence:p.competence,reference:ref.reference});
-      const passed=!invalid&&result.matched&&result.payrollDetail!=='totals_only_or_partial';
+      const review=await dashboard.fiscalReview({establishmentId:p.id,competence:p.competence});
+      const fiscalVerified=review.checks.length>0&&review.checks.every(c=>!c.issues.length);
+      if(!fiscalVerified)console.error('Conferir apurações',label,p.competence,review.checks.flatMap(c=>c.issues));
+      // Independent reference for the local Anexo I resale controls only (LC 123/2006, first three bands).
+      if(p.demo&&p.preferences?.fiscalPack==='DEMO26-DAS'){
+        const rows=await db.query(`SELECT x.input_payload->>'rbt12Cents' AS revenue, a.total_tax_cents::text AS das,
+          (SELECT sum(d.gross_amount_cents)::text FROM tax.fiscal_documents d WHERE d.tenant_id=a.tenant_id
+            AND d.establishment_id=a.establishment_id AND d.competence=a.competence AND d.status='validated') AS sales
+          FROM tax.assessments a JOIN engine.executions x ON x.tenant_id=a.tenant_id AND x.id=a.execution_id
+          WHERE a.tenant_id=$1 AND a.establishment_id=$2 AND a.competence=$3 AND a.status IN ('approved','transmitted')
+          AND x.result_payload->>'taxCode'='DAS'`,[tenant,p.id,p.competence]);
+        assert.equal(rows.rowCount,1);
+        const {revenue,sales,das}=rows.rows[0],r=BigInt(revenue);
+        assert.ok(r>0n&&r<=72000000n&&BigInt(sales)>0n&&review.simple2026);
+        const [bps,deduction]=r<=18000000n?[400n,0n]:r<=36000000n?[730n,594000n]:[950n,1386000n];
+        const reference=(BigInt(sales)*(r*bps-10000n*deduction)+r*5000n)/(r*10000n);
+        assert.equal(reference.toString(),das,label+' · DAS do Anexo I em '+p.competence);
+        assert.equal(review.checks.length,1);
+        assert.equal(review.checks[0].code,'DAS');
+      }
+      const passed=fiscalVerified&&!invalid&&result.matched&&result.payrollDetail!=='totals_only_or_partial';
       const rules=[...new Set(versions.rows.map(v=>v.code+'@'+v.version))].sort();
       fields+=result.checked;
       if(!passed)failures++;
       console.log(JSON.stringify({company:label,period:p.competence,defaultsRevision:p.revision,rules,ruleReviewNeeded:invalid,
-        checked:result.checked,differences:result.differences.length,payrollDetail:result.payrollDetail,
+        fiscalVerified,simple2026:review.simple2026,checked:result.checked,differences:result.differences.length,payrollDetail:result.payrollDetail,
         referenceHash:ref.sha256,technicalMatch:passed,clientApproval:false}));
     }
     failures+=refs.size;

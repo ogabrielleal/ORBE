@@ -1,3 +1,6 @@
+import { checkOfficialProducts } from './fiscal/product-reference.js';
+import { transitionIssue } from './fiscal/verification.js';
+import { catalogDraft,classificationRules } from './fiscal/classification.js';
 import { applyCorrections } from './fiscal/code-corrections.js';
 import { documentItems } from './fiscal/document-review.js';
 import { statementSnapshot, statementReviews, reconciliationSnapshot, reconciliationReviews, pendingSources,
@@ -37,7 +40,11 @@ export class EnginesService {
     await this.db.query(`INSERT INTO audit.events(tenant_id,actor_user_id,action_code,entity_type,entity_id,details) VALUES($1,core.current_user_id(),$2,$3,$4,$5::jsonb)`,[this.tenant(),action,type,id,JSON.stringify(details)]);
   }
   async listRulePacks(departmentCode?:string){
-    const r=await this.db.query(`SELECT p.id,p.code,p.name,p.department_code AS "departmentCode",p.regime_code AS "regimeCode",p.jurisdiction_type AS "jurisdictionType",p.jurisdiction_code AS "jurisdictionCode",p.status,p.created_at AS "createdAt",v.id AS "activeVersionId",v.version_number AS "activeVersion",v.valid_from AS "validFrom",v.valid_to AS "validTo",v.status AS "versionStatus" FROM engine.rule_packs p LEFT JOIN LATERAL (SELECT rv.id,rv.version_number,rv.valid_from,rv.valid_to,rv.status FROM engine.rule_versions rv WHERE rv.tenant_id=p.tenant_id AND rv.rule_pack_id=p.id ORDER BY CASE rv.status WHEN 'active' THEN 0 WHEN 'approved' THEN 1 WHEN 'draft' THEN 2 WHEN 'in_review' THEN 3 WHEN 'retired' THEN 4 ELSE 5 END,rv.version_number DESC LIMIT 1) v ON true WHERE p.tenant_id=$1 AND ($2::text IS NULL OR p.department_code=$2) ORDER BY p.department_code,p.code`,[this.tenant(),departmentCode??null]);
+    const r=await this.db.query(`SELECT p.id,p.code,p.name,p.department_code AS "departmentCode",p.regime_code AS "regimeCode",p.jurisdiction_type AS "jurisdictionType",p.jurisdiction_code AS "jurisdictionCode",p.status,p.created_at AS "createdAt",v.id AS "activeVersionId",v.version_number AS "activeVersion",v.valid_from AS "validFrom",v.valid_to AS "validTo",v.status AS "versionStatus",
+      (SELECT jsonb_agg(jsonb_build_object('id',q.id,'number',q.version_number,'status',q.status,'validFrom',q.valid_from)
+        ORDER BY q.version_number DESC) FROM engine.rule_versions q
+        WHERE q.tenant_id=p.tenant_id AND q.rule_pack_id=p.id AND q.status IN ('draft','in_review','approved')) AS pending
+      FROM engine.rule_packs p LEFT JOIN LATERAL (SELECT rv.id,rv.version_number,rv.valid_from,rv.valid_to,rv.status FROM engine.rule_versions rv WHERE rv.tenant_id=p.tenant_id AND rv.rule_pack_id=p.id ORDER BY CASE rv.status WHEN 'active' THEN 0 WHEN 'approved' THEN 1 WHEN 'draft' THEN 2 WHEN 'in_review' THEN 3 WHEN 'retired' THEN 4 ELSE 5 END,rv.version_number DESC LIMIT 1) v ON true WHERE p.tenant_id=$1 AND ($2::text IS NULL OR p.department_code=$2) ORDER BY p.department_code,p.code`,[this.tenant(),departmentCode??null]);
     return r.rows;
   }
   async createRulePack(userId:string,input:{code:string;name:string;departmentCode:string;regimeCode?:string;jurisdictionType?:string;jurisdictionCode?:string}){
@@ -46,6 +53,55 @@ export class EnginesService {
     if(!input.name?.trim())throw new BadRequestException('Rule pack name is required.');
     const r=await this.db.query(`INSERT INTO engine.rule_packs(tenant_id,code,name,department_code,regime_code,jurisdiction_type,jurisdiction_code,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,code,name,department_code AS "departmentCode",regime_code AS "regimeCode",jurisdiction_type AS "jurisdictionType",jurisdiction_code AS "jurisdictionCode",status`,[this.tenant(),code,input.name?.trim(),input.departmentCode,input.regimeCode??'GENERAL',input.jurisdictionType??'NATIONAL',input.jurisdictionCode??'BR',userId]);
     await this.audit('engine.rule_pack.created','rule_pack',requiredRow(r).id,{code,departmentCode:input.departmentCode});return r.rows[0];
+  }
+  async ruleReview(id:string){
+    if(!isUUID(id))throw new BadRequestException('Selecione uma versão.');
+    const result=await this.db.query(`SELECT p.code AS pack,v.version_number AS version,v.valid_from AS "validFrom",
+      v.valid_to AS "validTo",v.rules_json AS rules,v.source_references AS sources
+      FROM engine.rule_versions v JOIN engine.rule_packs p ON p.id=v.rule_pack_id AND p.tenant_id=v.tenant_id
+      WHERE v.tenant_id=$1 AND v.id=$2 AND v.status IN ('draft','in_review','approved')`,[this.tenant(),id]);
+    if(!result.rowCount)throw new NotFoundException('Versão pendente não encontrada.');
+    return requiredRow(result);
+  }
+  async draftCatalog(userId:string,body:unknown){
+    const parsed=catalogDraft.safeParse(body);
+    if(!parsed.success)throw new BadRequestException('Confira empresa, competência, produtos, códigos e fontes.');
+    const {establishmentId,competence,baseVersion,pack,products}=parsed.data;
+    await this.openBooks(establishmentId,competence);
+    const settings=await this.db.query(`SELECT d.preferences FROM engine.calculation_defaults d
+      JOIN core.establishments e ON e.id=d.establishment_id AND e.tenant_id=d.tenant_id AND e.status='active'
+      WHERE d.tenant_id=$1 AND d.establishment_id=$2 AND NOT EXISTS(SELECT 1 FROM tax.period_closures c
+        WHERE c.tenant_id=d.tenant_id AND c.establishment_id=d.establishment_id AND c.competence=$3)`,
+      [this.tenant(),establishmentId,competence]);
+    const prefs=settings.rows[0]?.preferences;
+    if(!prefs||prefs.fiscalPack!==pack)throw new ConflictException('Confira a empresa, o período aberto e o pacote fiscal configurado.');
+    const version=await this.activeRule({departmentCode:'FISCAL',rulePackCode:pack,competence,regimeCode:prefs.regimeCode,
+      jurisdictionType:prefs.jurisdictionType,jurisdictionCode:prefs.jurisdictionCode});
+    const validFrom=competence+'-01';
+    if(version.status!=='active'||version.versionNumber!==baseVersion||validFrom<=version.validFrom)
+      throw new ConflictException('Escolha um mês aberto posterior ao início da versão ativa e atualize o catálogo.');
+    await this.db.query('SELECT id FROM engine.rule_packs WHERE tenant_id=$1 AND id=$2 FOR UPDATE',[this.tenant(),version.rulePackId]);
+    const numbers=await this.db.query(`SELECT max(version_number)+1 AS next,
+      bool_or(status IN ('draft','in_review','approved')) AS pending FROM engine.rule_versions
+      WHERE tenant_id=$1 AND rule_pack_id=$2`,[this.tenant(),version.rulePackId]);
+    if(requiredRow(numbers).pending)throw new ConflictException('O pacote já tem uma versão em preparação. Confira em Pacotes de regras.');
+    await checkOfficialProducts(validFrom,products);
+    const rules=structuredClone(version.rulesJson) as FiscalRulePack;
+    const refs=[...version.sources as {url:string;title:string;checkedAt:string}[]];
+    for(const {rule,...entry} of products){
+      const target=rules.rules.find(r=>r.code===rule);
+      if(!target?.match?.operation||!entry.match.ncm||(target.taxCode==='IS'&&entry.match.taxClass))throw new BadRequestException('Escolha uma regra de operação e uma NCM.');
+      const values=Array.isArray(target.classifications)?target.classifications:[];
+      if(values.some(v=>v.establishmentId===establishmentId&&v.description.toLowerCase()===entry.description.toLowerCase()))
+        throw new ConflictException('Descrição repetida na mesma regra e empresa.');
+      if(!refs.some(s=>s.url===entry.sourceUrl)){
+        refs.push({url:entry.sourceUrl,title:entry.legalBasis,checkedAt:new Date().toISOString().slice(0,10)});
+      }
+      target.classifications=[...values,{...entry,establishmentId}];
+    }
+    try{classificationRules(rules,refs);}catch(e){throw new BadRequestException((e as Error).message);}
+    return this.createRuleVersion(userId,version.rulePackId,{versionNumber:requiredRow(numbers).next,
+      validFrom,validTo:version.validTo,rules,sourceReferences:refs});
   }
   async createRuleVersion(userId:string,packId:string,input:{versionNumber:number;validFrom:string;validTo?:string|null;rules:unknown;sourceReferences?:unknown[]}){
     if(!Number.isSafeInteger(input.versionNumber)||input.versionNumber<1)throw new BadRequestException('versionNumber must be a positive integer.');
@@ -65,6 +121,10 @@ export class EnginesService {
     if(requiredRow(v).createdBy===userId)throw new ForbiddenException('Segregation of duties: the author cannot approve their own rule version.');
     if(!Array.isArray(requiredRow(v).sourceReferences)||requiredRow(v).sourceReferences.length===0)throw new ConflictException('Rule version cannot be approved without source references.');
     this.validateRulePack(requiredRow(v).rulesJson,requiredRow(v).departmentCode);
+    if(requiredRow(v).departmentCode==='FISCAL'){
+      try{classificationRules(requiredRow(v).rulesJson as FiscalRulePack,requiredRow(v).sourceReferences);}
+      catch(error){throw new ConflictException((error as Error).message);}
+    }
     const r=await this.db.query(`UPDATE engine.rule_versions SET status='approved',approved_by=$3,approved_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING id,status,approved_at AS "approvedAt"`,[this.tenant(),versionId,userId]);await this.audit('engine.rule_version.approved','rule_version',versionId,{});return r.rows[0];
   }
   async activateRuleVersion(userId:string,versionId:string){
@@ -170,13 +230,23 @@ export class EnginesService {
         ORDER BY d.batch_id,d.document_key,d.id FOR SHARE OF g,d`,[this.tenant(),input.establishmentId,coveredBatchIds,input.competence]);
       const count=await this.db.query("SELECT sum(received_count-rejected_count)::int AS n FROM tax.fiscal_document_batches WHERE tenant_id=$1 AND id=ANY($2::uuid[])",[this.tenant(),coveredBatchIds]);
       if(docs.rowCount!==requiredRow(count).n)throw new ConflictException('Confira os documentos ativos, verificados e com o mesmo hash do GED.');
-      try { input={...input,items:batchItems(docs.rows,input)}; }
+      try { input={...input,items:batchItems(docs.rows,input,{pack,regime:input.regimeCode})}; }
       catch(error){throw new BadRequestException((error as Error).message);}
       pack={...pack,rules};
     }
+    if(input.useBatchItems&&!input.items.length)throw new BadRequestException('Nenhum item deste lote corresponde ao tributo selecionado.');
     let result;
     try { result=calculateFiscal(input,pack,prior); }
     catch(error) { throw new BadRequestException(error instanceof Error?error.message:'Invalid fiscal data.'); }
+    if(result.taxCode&&['IS','IBS','CBS'].includes(result.taxCode.trim().toUpperCase())){
+      const settings=await this.db.query<{regime:string}>(`SELECT preferences->>'regimeCode' AS regime
+        FROM engine.calculation_defaults WHERE tenant_id=$1 AND establishment_id=$2`,[this.tenant(),input.establishmentId]);
+      const regime=settings.rows[0]?.regime;
+      const issue=transitionIssue(input.competence,regime??input.regimeCode,result.taxCode)||
+        transitionIssue(input.competence,input.regimeCode,result.taxCode);
+      if(issue)throw new ConflictException(issue);
+      if(regime&&regime!==input.regimeCode)throw new ConflictException('Regime diferente do configurado para a empresa.');
+    }
     // A manual line ID identifies the source operation, independent of amount or submission order.
     const origins=input.items.map(i=>typeof i.lineId==='string'?i.lineId.trim().toUpperCase():'');
     if(origins.some(id=>!id)||new Set(origins).size!==origins.length)
@@ -961,12 +1031,14 @@ export class EnginesService {
       const label='Lote '+batch.id.slice(0,8);
       if(batch.invalid){gaps.push(label+' com documentos pendentes ou inválidos no GED');continue;}
       if(!batch.covered.length){gaps.push(label+' sem apuração aprovada');continue;}
-      const lines=batchItems(batch.docs,{});
+      let lines;
+      try{lines=batchItems(batch.docs,{});}
+      catch{gaps.push(label+' com dados fiscais incompletos ou inconsistentes');continue;}
       const missing=new Set<string>();
       for(const rule of batch.rules??[]){
-        if(!rule.taxCode||!rule.match||batch.covered.includes(rule.taxCode))continue;
+        if(!rule.taxCode||!rule.match||batch.covered.includes(rule.taxCode)||transitionIssue(competence,batch.regime,rule.taxCode))continue;
         if(lines.some(line=>Object.entries(rule.match!).every(([key,v])=>
-          (key==='regimeCode'?batch.regime:line.metadata?.[key])===v)))missing.add(rule.taxCode);
+          (key==='regimeCode'?batch.regime:line.metadata?.[rule.taxCode==='IS'&&key==='taxClass'?'isClass':key])===v)))missing.add(rule.taxCode);
       }
       if(missing.size)gaps.push(label+' sem apuração de '+[...missing].join(', '));
     }

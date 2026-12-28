@@ -27,6 +27,7 @@ export const menu:Record<Department,Section[]>={
   ],
   fiscal:[
     group('docs','Documentos e lotes',{key:'fiscalBatch',label:'Importar documentos'},{key:'fiscalReview',label:'Corrigir e validar'},'fiscalDocuments','fiscalBatches'),
+    group('catalog','Catálogo fiscal'),
     group('taxes','Impostos e créditos','fiscalFromBatch','fiscalCalculate'),
     group('assess','Apurações','fiscalFromBatch','fiscalCalculate','fiscalAssessments','fiscalApprove','fiscalReject'),
     group('obligations','Obrigações e prazos','fiscalObligation','fiscalObligationTransition','fiscalObligations'),

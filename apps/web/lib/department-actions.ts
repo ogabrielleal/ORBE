@@ -5,6 +5,9 @@ function operation(label: string, method: 'GET'|'POST'|'PATCH', path: string, bo
   return { label, method, path: '/tenants/current/engines/' + path, body, target: path.includes(':id') };
 }
 
+// The catalog has a dedicated editor and is not a generic process form.
+export const ruleReviewAction=operation('Regras · Conferir versão','GET','rules/versions/:id');
+export const catalogAction=operation('Fiscal · Preparar catálogo','POST','rules/catalog');
 export const statementLine = {lineCode:'', label:'', lineType:'DETAIL', accountCodes:[''], childLineCodes:[], sign:1};
 export const movement = {id:'', amountCents:'0', date:'', reference:''};
 export const specialEmployee = {

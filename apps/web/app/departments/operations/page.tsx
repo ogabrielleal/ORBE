@@ -18,7 +18,7 @@ import { PeriodInput } from './period-workflow';
 import { FiscalGrid, SavedReview } from './fiscal-grid';
 import { GedPicker } from './ged-picker';
 import { suggestOperation } from '@/lib/item-analysis';
-import { actions, newFiscalDocument, newTaxItem, payrollFields, departmentRequest, movement, specialEmployee, statementLine, type FormData, type ActionKey, type JsonValue } from '../../../lib/department-actions';
+import { actions, ruleReviewAction, newFiscalDocument, newTaxItem, payrollFields, departmentRequest, movement, specialEmployee, statementLine, type FormData, type ActionKey, type JsonValue } from '../../../lib/department-actions';
 
 const fieldLabels: Record<string,string> = {
   icmsBaseCents:'Base ICMS',pisBaseCents:'Base PIS',cofinsBaseCents:'Base Cofins',issBaseCents:'Base ISS',ipiBaseCents:'Base IPI',
@@ -97,11 +97,12 @@ function arrayTemplate(path:string, actionKey:ActionKey):JsonValue {
   if(actionKey==='fiscalBatch'&&path.endsWith('.items'))return newTaxItem();
   if(path==='rules.progressions')return {code:'BIENIO',minimumServiceMonths:24,adjustmentBps:200};
   if(path==='rules.additionalRubrics')return {code:'ADICIONAL_CCT',description:'Adicional previsto no instrumento',rateBps:1000,minimumServiceMonths:0,repeatEveryMonths:0,maximumOccurrences:0,reflections:{VACATION:false,THIRTEENTH:false,TERMINATION:false},nature:'EARNING',incidences:{socialSecurity:true,incomeTax:true,fgts:true}};
+  if(actionKey==='accountingJournal'&&path==='lines')return {accountCode:'',debitCents:'0',creditCents:'0'};
   if(path.endsWith('.lines')||path==='lines')return {accountCode:'1.1.01',description:'Lançamento',debitCents:'0',creditCents:'0'};
   return {code:'NOVO-ITEM',description:'Descrição'};
 }
 
-function MoneyField({label,value,onChange}:{label:string;value:unknown;onChange:(value:JsonValue)=>void}){
+function MoneyField({label,value,onChange,allowEmpty}:{allowEmpty?:boolean;label:string;value:unknown;onChange:(value:JsonValue)=>void}){
   const [optional]=useState(value==='');
   const [display,setDisplay]=useState(value===''?'':formatMoney(value));
   const [invalid,setInvalid]=useState(false);
@@ -112,7 +113,7 @@ function MoneyField({label,value,onChange}:{label:string;value:unknown;onChange:
         setDisplay(e.target.value);
         try{parseMoney(e.target.value);setInvalid(false);}catch{setInvalid(true);}
       }} onBlur={()=>{
-        if(optional&&!display.trim()){onChange('');setDisplay('');setInvalid(false);return;}
+        if((optional||allowEmpty)&&!display.trim()){onChange('');setDisplay('');setInvalid(false);return;}
         try{const cents=parseMoney(display);onChange(cents);setDisplay(formatMoney(cents));}
         catch{setInvalid(true);}
       }}/>
@@ -156,7 +157,7 @@ function FormEditor({label,value,onChange,path,actionKey}:{label:string;value:Js
   if(typeof value==='boolean')return <label className="engine-check"><input type="checkbox" checked={value} onChange={e=>onChange(e.target.checked)}/><span>{label}</span></label>;
   if(typeof value==='number')return <label className="engine-label">{label}<input type="number" value={value} onChange={e=>onChange(e.target.value===''?0:Number(e.target.value))}/></label>;
   const stringValue=String(value??'');
-  if(isMoneyKey(path.split('.').at(-1)??''))return <MoneyField label={label} value={value} onChange={onChange}/>;
+  if(isMoneyKey(path.split('.').at(-1)??''))return <MoneyField allowEmpty={actionKey==='fiscalBatch'&&path.includes('.items.')&&!path.endsWith('.grossCents')} label={label} value={value} onChange={onChange}/>;
   const leaf=path.split('.').at(-1)??'';
   const type=/(Date|At|From|To|On|^date)$/.test(leaf)?'date':(leaf==='competence'||leaf==='periodStart')?'month':'text';
   const captions:Record<string,string>={FEDERAL:'Federal',STATE:'Estadual',MUNICIPAL:'Municipal',ADVANCE:'Adiantamento',FINAL:'Quitação',MONTHLY:'Mensal',COMPLEMENTARY:'Complementar',
@@ -234,7 +235,9 @@ function targets(scope:Scope):Choice[]|undefined{
   if(key==='accountingDepreciate')return r.assets?.map(a=>({value:a.id,text:a.code+' · '+a.description}));
   if(key==='accountingDepreciationApprove'||key==='accountingDepreciationPost')return r.assets?.filter(a=>a.runId).map(a=>({value:a.runId!,text:a.code+' · '+a.description}));
   if(key==='rulesVersion')return r.rules?.map(a=>({value:a.id,text:a.code+' · '+a.name}));
-  if(key==='rulesApprove'||key==='rulesActivate')return r.rules?.filter(a=>a.activeVersionId).map(a=>({value:a.activeVersionId,text:a.code+' · '+a.activeVersion}));
+  if(key==='rulesApprove'||key==='rulesActivate')return r.rules?.flatMap(a=>(a.pending??[])
+    .filter(v=>key==='rulesApprove'?['draft','in_review'].includes(v.status):v.status==='approved')
+    .map(v=>({value:v.id,text:a.code+' · v'+v.number+' · '+v.validFrom})));
 }
 function ChooseRecord({label,options,value,change}:{label:string;options:Choice[];value:string;change:(v:string)=>void}){
   return <label className="engine-label">{label}<select value={value} onChange={e=>change(e.target.value)}>
@@ -271,11 +274,14 @@ function scopedForm(key:ActionKey,office?:Office,scope?:Scope){
   if(key==='rulesCreate')form.departmentCode=scope.department.toUpperCase();
   if(key==='payrollEmployee')Object.assign(form,{employeeCode:'',fullName:'',cpf:'',admissionDate:month+'-01',monthlySalaryCents:'0',categoryCode:office?.preferences.categoryCode??''});
   if(key==='payrollLeave')Object.assign(form,{startsOn:month+'-01',endsOn:month+'-15'});
-  if(key==='payrollTimeEntry')Object.assign(form,{workDate:month+'-01',notes:''});
+  if(key==='payrollTimeEntry')Object.assign(form,{workDate:month+'-01',rubricCode:'',notes:''});
   if('entryDate' in form)form.entryDate=month+'-01';
   if('effectiveDate' in form)form.effectiveDate=month+'-01';
   if('competence' in form)form.competence=scope.month;
-  if(key==='accountingJournal')for(const row of form.lines as FormData[]){row.debitCents='0';row.creditCents='0';}
+  if(key==='accountingJournal'){
+    form.description='';
+    form.lines=['debitAccount','creditAccount'].map(k=>({accountCode:office?.preferences[k]??'',debitCents:'0',creditCents:'0'}));
+  }
   if(key==='fiscalObligation'){form.dueDate='';form.obligationCode='';}
   if(key==='fiscalBatch'){
     if(!scope.demo)form.documents=[];
@@ -344,6 +350,17 @@ function Operations({scope,view=null,all=false}:{scope?:Scope;view?:string|null;
   const [documentId,setDocumentId]=useState('');
   const [attachment,setAttachment]=useState<File>();
   const [formRevision,setFormRevision]=useState(0);
+  const reviewVersion=!!scope&&!scope.demo&&['rulesActivate','rulesApprove'].includes(actionKey);
+  const [snapshot,inspect]=useState<{id:string;data:unknown}>();
+  useEffect(()=>{
+    let alive=true;
+    inspect(undefined);
+    if(!reviewVersion||!targetId)return;
+    void auth.getAccessToken().then(token=>apiRequest(ruleReviewAction.path.replace(':id',targetId),token,{tenantId:tenant}))
+      .then(data=>{if(alive){inspect({id:targetId,data});setError('');}})
+      .catch(()=>{if(alive)setError('Não foi possível conferir o conteúdo da versão. Atualize a rotina.');});
+    return ()=>{alive=false;};
+  },[targetId,reviewVersion,tenant,auth.getAccessToken]);
   if(!scope&&routeKey!==actionKey)resetForm(routeKey);
   const refresh=useCallback(async()=>{if(scope||!auth.authenticated)return;const token=await auth.getAccessToken();const me=await apiRequest<{memberships:Membership[]}>('/me',token);setMembers(me.memberships);const saved=localStorage.getItem('orbe.activeTenant');setTenant(me.memberships.find(m=>m.tenantId===saved)?.tenantId??me.memberships[0]?.tenantId??'');},[auth]);
   useEffect(()=>{void refresh().catch(e=>setError(e instanceof Error?e.message:'Falha ao carregar escritórios.'));},[refresh]);
@@ -394,18 +411,36 @@ function Operations({scope,view=null,all=false}:{scope?:Scope;view?:string|null;
   const ledgerTotal=ledger?.reduce((sum,line)=>sum+BigInt(line.debit)-BigInt(line.credit),0n)??0n;
   const bankTotal=Array.isArray(current.bank)?(current.bank as FormData[]).reduce((sum,line)=>sum+BigInt(String(line.amountCents||'0')),0n):0n;
 
+  const nextSteps:Partial<Record<ActionKey,[string,string]>>={
+    fiscalBatch:['docs','Conferir documentos recebidos'],
+    fiscalReview:(scope?.records.documents?.filter(d=>d.status==='received').length??0)>1?['docs','Revisar outras notas']:['assess','Conferir apurações'],
+    fiscalFromBatch:['assess','Revisar apuração'],fiscalCalculate:['assess','Revisar apuração'],fiscalApprove:['obligations','Conferir obrigações'],
+    payrollEmployee:['time','Conferir ponto e eventos'],payrollTimeReview:['monthly','Preparar folha'],
+    payrollCalculate:['close','Revisar folha'],payrollSpecial:['close','Revisar folha'],payrollRunApprove:['close','Conferir fechamento'],
+    accountingFiscalPost:['journal','Revisar lançamentos'],accountingPayrollPost:['journal','Revisar lançamentos'],
+    accountingJournal:['journal','Revisar lançamento'],accountingPost:['reconcile','Conferir conciliação'],
+    accountingReconcile:['close','Revisar conciliação']
+  };
+  const next=nextSteps[actionKey];
   const editor=<ScopeContext.Provider value={scope?{scope,employer:String(current.employerId??'')}:null}><section className="engine-card"><h2>{title}</h2>
-      {scope?.demo?<p>Modelo para consulta. A demonstração permite explorar os campos sem enviar dados.</p>:scope&&<p>{scope.line&&actionKey==='fiscalFromBatch'?'Lote e tributo preenchidos pela prévia. Confira os dados antes de registrar a apuração.':'Empresa e competência definidas no painel. Confira os valores de exemplo antes de confirmar.'}</p>}
+      {scope?.demo?<p>Modelo para consulta. A demonstração permite explorar os campos sem enviar dados.</p>:scope&&<p>{scope.line&&actionKey==='fiscalFromBatch'?'Lote e tributo preenchidos pela prévia. Confira os dados antes de registrar a apuração.':'Confira os dados e os valores para a empresa e a competência selecionadas antes de confirmar.'}</p>}
       {scope&&action.method==='GET'&&!['fiscalDocuments','fiscalBatches','fiscalObligations'].includes(actionKey)&&<p>Esta consulta pode incluir outras competências ou empresas do escritório.</p>}{!scope&&<label className="engine-label">Processo<select id="current-process" value={actionKey} disabled={busy} onChange={e=>chooseProcess(e.target.value as ActionKey,group)}>{filtered.map(key=><option key={key} value={key}>{processLabel(actions[key].label)}</option>)}</select></label>}
-      {scope&&!scope.demo&&actionKey==='fiscalBatch'&&<GedPicker key={scope.office.id+scope.month+formRevision}
+      {scope&&!scope.demo&&actionKey==='fiscalBatch'&&<GedPicker establishmentId={scope.office.id} key={scope.office.id+scope.month+formRevision}
         tenant={tenant} cnpj={scope.office.cnpj} period={scope.month} busy={busy}
         existing={current.documents as FormData[]} saved={scope.records.documents?.map(d=>d.key)??[]}
         lock={on=>{setBusy(on);scope.setBusy(on);}}
-        add={docs=>editForm({...current,documents:[...current.documents as FormData[],...docs]})}/>}
+        add={(docs,remote)=>editForm({...current,
+          sourceCode:remote&&!(current.documents as FormData[]).length?'INTEGRATION':current.sourceCode!,
+          documents:[...current.documents as FormData[],...docs]})}/>}
       <fieldset key={formRevision} disabled={busy} className="engine-fields">
       {scope&&!scope.demo&&((actionKey==='payrollCalculate'&&current.runType==='MONTHLY')||actionKey==='accountingJournal'||actionKey==='accountingReconcile')&&
         <PeriodInput scope={scope} form={current} kind={actionKey} edit={editForm} lock={on=>{setBusy(on);scope.setBusy(on);}}/>}
       {action.target&&records!==undefined?<ChooseRecord label={actionKey==='payrollEmployee'?'Empregador':'Registro'} value={targetId} options={records} change={id=>{setTargetId(id);if(actionKey==='fiscalReview')editForm({decision:'validated',message:''});}}/>:action.target&&<label className="engine-label">Identificador do registro<input value={targetId} onChange={e=>setTargetId(e.target.value)} placeholder="Informe o UUID do registro"/></label>}
+      {reviewVersion&&targetId&&snapshot?.id===targetId&&<section className="engine-result-group">
+        <h3>Revisão da versão</h3>
+        <p>Confira as regras, produtos, referências e início da vigência. A ativação afeta todas as empresas que usam o pacote.</p>
+        <pre style={{maxHeight:390,overflow:'auto',whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(snapshot.data,null,2)}</pre>
+      </section>}
       {actionKey==='corporateReview'&&<label className="engine-label">ID do documento<input value={documentId} onChange={e=>setDocumentId(e.target.value)} placeholder="UUID do documento vinculado ao processo"/></label>}
       {(actionKey==='comparePeriod'||actionKey==='rulesVersion'||actionKey==='payrollEmployeeEvent')&&<label className="engine-label">
         {actionKey==='comparePeriod'?'Arquivo JSON de referência validada da empresa':actionKey==='rulesVersion'?'Arquivo JSON de regras com schemaVersion 1':'Arquivo JSON do evento'}
@@ -413,6 +448,7 @@ function Operations({scope,view=null,all=false}:{scope?:Scope;view?:string|null;
       </label>}
       {Object.keys(action.body).length>0&&formData!==null&&typeof formData==='object'&&!Array.isArray(formData)?<FormEditor label="Dados da operação" value={current} path="" actionKey={actionKey} onChange={editForm}/>:null}
       {reviewed&&scope&&current.decision==='validated'&&<SavedReview key={reviewed.id} doc={reviewed}
+        amount={(label,value,save)=><MoneyField label={label} value={value} allowEmpty onChange={v=>save(String(v))}/>}
         guide={scope.records.guidance} period={scope.month} changes={(current.corrections??[]) as FormData[]}
         update={corrections=>editForm({...current,corrections})}/>}
       </fieldset>
@@ -432,7 +468,7 @@ function Operations({scope,view=null,all=false}:{scope?:Scope;view?:string|null;
       {actionKey==='comparePeriod'&&<p role="note">Compare os movimentos da competência fechada. Inclua contas, tributos e folhas no arquivo de referência, em centavos. Para conferir as retenções e o FGTS, informe inssCents, irrfCents e fgtsCents em cada linha de folha.</p>}
       {actionKey==='fiscalFromBatch'&&<p role="note">Cada documento deve conter a natureza da operação e os campos de enquadramento. Use documentos validados. Rejeições justificadas ficam fora da base. Quando o pacote consolida por competência, a apuração inclui todos os lotes validados ainda sem o tributo. Os valores serão lidos dos documentos já cadastrados.</p>}
       {actionKey==='fiscalCalculate'&&<p role="note">Use um identificador estável por operação de origem. Faça uma apuração por tributo. Deixe o código da regra vazio para enquadramento automático. No lucro real informe o lucro contábil no valor da linha ou o prejuízo em campo próprio.</p>}
-      <div className="engine-actions">{scope?.demo?<Link href="/admin/foundation?view=Carteira" className="engine-link">Cadastrar empresa para executar →</Link>:<button data-action="execute" disabled={busy||!tenant||Boolean(scope&&result!==null&&action.method!=='GET')||Boolean(scope&&action.target&&!targetId)||Boolean(scope&&actionKey==='accountingReconcile'&&(!ledger?.length||(current.replacesExecutionId&&!String(current.reason??'').trim())))} onClick={()=>void execute()}>{busy?'Executando…':title}</button>}<button className="secondary" disabled={busy} onClick={()=>scope?scope.cancel():resetForm(actionKey)}>{scope?.demo||result!==null?'Voltar à rotina':'Cancelar edição'}</button>{!scope&&<Link href="/departments" className="engine-link">Voltar aos departamentos</Link>}</div>
+      <div className="engine-actions">{scope?.demo?<Link href="/admin/foundation?view=Carteira" className="engine-link">Cadastrar empresa para executar →</Link>:<button data-action="execute" disabled={busy||!tenant||(reviewVersion&&snapshot?.id!==targetId)||Boolean(scope&&result!==null&&action.method!=='GET')||Boolean(scope&&action.target&&!targetId)||Boolean(scope&&actionKey==='accountingReconcile'&&(!ledger?.length||(current.replacesExecutionId&&!String(current.reason??'').trim())))} onClick={()=>void execute()}>{busy?'Executando…':title}</button>}<button className="secondary" disabled={busy} onClick={()=>scope?scope.cancel():resetForm(actionKey)}>{scope?.demo||result!==null?'Voltar à rotina':'Cancelar edição'}</button>{scope&&next&&result!==null&&<button disabled={busy} onClick={()=>scope.next(next[0])}>{next[1]} →</button>}{!scope&&<Link href="/departments" className="engine-link">Voltar aos departamentos</Link>}</div>
       {error&&<div className="engine-alert error">{error}</div>}{result!==null&&<><h3>Resultado da operação</h3><ReadonlyResult label="Retorno" value={result}/></>}
     </section></ScopeContext.Provider>;
   if(scope)return editor;

@@ -3,54 +3,91 @@ import {useState,type ReactNode} from 'react';
 import {newFiscalDocument,newTaxItem,type FormData} from '@/lib/department-actions';
 import {codeLabels,codes,guideItem,inspectCodes,type Code,type Guidance} from '@/lib/fiscal-guidance';
 import {suggestOperation,type FiscalDocument} from '@/lib/item-analysis';
+import {CatalogSearch} from './catalog';
 import {brl} from './reports';
 import s from './workflow.module.css';
 
+const bases={icmsBaseCents:'ICMS',issBaseCents:'ISS',ipiBaseCents:'IPI',pisBaseCents:'PIS',
+  cofinsBaseCents:'COFINS',reformBaseCents:'IBS/CBS',isBaseCents:'IS'};
+type Base=keyof typeof bases;
+const fields=Object.keys(bases) as Base[];
 type Props={docs:FormData[];change:(docs:FormData[])=>void;period:string;guide?:Guidance;
+  fill?:(index:number,item:FormData)=>ReactNode;
   details?:(value:FormData,path:string,change:(v:FormData)=>void)=>ReactNode};
 function items(doc:FormData){return (doc.normalizedPayload as FormData).items as FormData[];}
 function replace(doc:FormData,lines:FormData[]){
   return {...doc,normalizedPayload:{...doc.normalizedPayload as FormData,items:lines}};
 }
 
-export function SavedReview({doc,changes,update,guide,period}:{doc:FiscalDocument;changes:FormData[];
+export function SavedReview({doc,changes,update,guide,period,amount}:{doc:FiscalDocument;
+  amount:(label:string,value:string,save:(value:string)=>void)=>ReactNode;changes:FormData[];
   update:(rows:FormData[])=>void;guide?:Guidance;period:string}){
   if(!doc.explicit||!doc.items?.length)return <p>Documento sem itens individualizados. Confira a origem antes de validar.</p>;
-  const lines=doc.items.map(row=>{
+  const lines:FormData[]=doc.items.map(row=>{
     const metadata:FormData={operation:row.operation,origin:row.origin??'',destination:row.destination??'',
       cnae:row.cnae??'',customerType:row.customerType??''};
     for(const key of codes)metadata[key]=key==='cst'?row.icmsCst??row.cst:row[key]??'';
     return {metadata,description:row.description,sku:row.sku,grossCents:row.gross??'',reformBaseCents:row.reformBase??'',
+      icmsBaseCents:row.icmsBase??'',issBaseCents:row.issBase??'',ipiBaseCents:row.ipiBase??'',
+      pisBaseCents:row.pisBase??'',cofinsBaseCents:row.cofinsBase??'',
       isBaseCents:row.isBase??'',ibsCents:row.ibs??'',cbsCents:row.cbs??'',isCents:row.is??''};
   });
   const edited=structuredClone(lines);
-  for(const c of changes)edited[Number(c.index)-1]!.metadata[String(c.field)]=c.after!;
+  for(const c of changes){
+    const item=edited[Number(c.index)-1]!,field=String(c.field);
+    if(Object.hasOwn(bases,field))item[field]=c.after!;
+    else (item.metadata as FormData)[field]=c.after!;
+  }
   const entry:FormData={documentKey:doc.key,documentType:doc.type,documentNumber:doc.number??'',issuedAt:doc.date,
-    grossAmountCents:doc.gross,normalizedPayload:{items:edited}};
+    grossAmountCents:doc.gross,normalizedPayload:{items:edited,xmlOrigin:!!doc.xmlOrigin}};
   function save(docs:FormData[]){
-    update(items(docs[0]!).flatMap((item,i)=>codes.flatMap(field=>{
-      const before=lines[i]!.metadata[field]??'',after=(item.metadata as FormData)[field]??'';
+    update(items(docs[0]!).flatMap((item,i)=>[...codes,...fields].flatMap(field=>{
+      const read=(row:FormData)=>(Object.hasOwn(bases,field)?row:row.metadata as FormData)[field]??'';
+      const before=read(lines[i]!),after=read(item);
       return before===after?[]:[{index:i+1,field,before,after}];
     })));
   }
+  function fill(i:number,item:FormData){
+    const missing=fields.filter(k=>!lines[i]![k]);
+    if(!missing.length)return null;
+    return <details><summary>Completar bases ausentes</summary>
+      <p>Informe apenas bases confirmadas. O zero é um valor informado. Justifique a origem na validação.</p>
+      <div className={s.codes}>{missing.map(k=><div key={k}>{amount('Base de '+bases[k],String(item[k]??''),value=>{
+        const rows=edited.map((row,j)=>i===j?{...row,[k]:value}:row);
+        save([replace(entry,rows)]);
+      })}</div>)}</div>
+    </details>;
+  }
   return <>
-    <FiscalGrid docs={[entry]} change={save} period={period} guide={guide}/>
+    <FiscalGrid docs={[entry]} change={save} period={period} guide={guide} fill={fill}/>
     {!!changes.length&&<div className={s.warn}>
       <strong>Justifique as correções no campo de mensagem e informe a base legal antes de validar.</strong>
-      {changes.map(c=><p key={String(c.index)+c.field}>Item {String(c.index)} · {codeLabels[String(c.field) as Code]} · {String(c.before)||'—'} → {String(c.after)||'—'}</p>)}
+      {changes.map(c=><p key={String(c.index)+c.field}>Item {String(c.index)} · {Object.hasOwn(bases,String(c.field))
+        ?'Base de '+bases[c.field as Base]+' · ausente → '+brl(String(c.after))
+        :codeLabels[c.field as Code]+' · '+(String(c.before)||'—')+' → '+(String(c.after)||'—')}</p>)}
       <button type="button" className="secondary" onClick={()=>update([])}>Desfazer correções</button>
     </div>}
   </>;
 }
 
-export function FiscalGrid({docs,change,period,guide,details}:Props){
+export function FiscalGrid({docs,change,period,guide,details,fill}:Props){
+  const [browse,openCatalog]=useState('');
   const [search,filter]=useState(''),[alerts,only]=useState(false),[pos,select]=useState('0-0'),[page,turn]=useState(0);
   const rows=docs.flatMap((doc,d)=>items(doc).map((item,i)=>{
     const meta=item.metadata as FormData,service=doc.documentType==='NFSE';
-    const issues=inspectCodes(meta,service,!!guide?.rules.some(r=>['IBS','CBS'].includes(r.tax)));
+    const taxes=new Set(guide?.rules.filter(r=>!r.match.operation||r.match.operation===meta.operation).map(r=>r.tax));
+    const issues=inspectCodes(meta,service,taxes.has('IBS')||taxes.has('CBS'));
+    if(guide?.rules.length&&!taxes.size)issues.push('Operação sem enquadramento no pacote');
     if(!item.description)issues.unshift('Descrição ausente');
-    if((meta.taxClass||meta.reformCst)&&!item.reformBaseCents)issues.push('Base de IBS/CBS ausente');
-    if(meta.isClass&&!item.isBaseCents)issues.push('Base do IS ausente');
+    const xml=(doc.normalizedPayload as FormData).xmlOrigin===true;
+    if((meta.taxClass||meta.reformCst||(xml&&(taxes.has('IBS')||taxes.has('CBS'))))&&!item.reformBaseCents)issues.push('Base de IBS/CBS ausente');
+    const selective=guide?.rules.filter(r=>r.tax==='IS'&&r.match.taxClass===meta.isClass);
+    const perUnit=selective?.length&&selective.every(r=>r.unitOnly);
+    if(!perUnit&&(meta.isClass||(xml&&taxes.has('IS')))&&!item.isBaseCents)issues.push('Base do IS ausente');
+    if(xml)for(const tax of ['ICMS','ISS','IPI','PIS','COFINS']){
+      if(taxes.has(tax)&&!item[tax.toLowerCase()+'BaseCents'])issues.push('Base de '+tax+' ausente');
+    }
+    if(!doc.documentKey)issues.push('Chave da nota ausente');
     if(String(doc.issuedAt).slice(0,7)!==period)issues.push('Emissão fora da competência');
     return {id:d+'-'+i,doc,d,item,i,meta,service,issues};
   }));
@@ -58,7 +95,7 @@ export function FiscalGrid({docs,change,period,guide,details}:Props){
     [r.doc.documentKey,r.doc.documentNumber,r.item.description,r.item.sku,...Object.values(r.meta)].join(' ').toLowerCase().includes(search.toLowerCase())));
   const last=Math.max(0,Math.ceil(visible.length/15)-1),current=Math.min(page,last);
   const shown=visible.slice(current*15,current*15+15);
-  const row=rows.find(r=>r.id===pos)??shown[0]??rows[0];
+  const row=shown.find(r=>r.id===pos)??shown[0];
   const suggestions=row?guideItem(String(row.item.description),row.meta,row.service,guide):[];
   const hint=row?suggestOperation(String(row.item.description)):null;
   function put(d:number,doc:FormData){change(docs.map((v,j)=>j===d?doc:v));}
@@ -82,8 +119,8 @@ export function FiscalGrid({docs,change,period,guide,details}:Props){
   return <div className={s.grid}>
     <div className={s.actions}>
       <strong>{docs.length} nota(s) · {rows.length} item(ns)</strong>
-      <input type="search" placeholder="Nota, produto ou código" aria-label="Filtrar itens" value={search} onChange={e=>{filter(e.target.value);turn(0);}}/>
-      <button type="button" className="secondary" aria-pressed={alerts} onClick={()=>{only(!alerts);turn(0);}}>{alerts?'Todos os itens':'Com alertas ('+count+')'}</button>
+      <input type="search" placeholder="Nota, produto ou código" aria-label="Filtrar itens" value={search} onChange={e=>{filter(e.target.value);turn(0);select('');}}/>
+      <button type="button" className="secondary" aria-pressed={alerts} onClick={()=>{only(!alerts);turn(0);select('');}}>{alerts?'Todos os itens':'Com alertas ('+count+')'}</button>
     </div>
     {docs.map((doc,d)=>{
       const sum=items(doc).reduce((n,it)=>n+BigInt(String(it.grossCents||0)),0n);
@@ -106,13 +143,23 @@ export function FiscalGrid({docs,change,period,guide,details}:Props){
       {!!row.issues.length&&<p className={s.warn}>{row.issues.join(' · ')}</p>}
       <div className={s.codes}>{codes.filter(k=>row.service?!['ncm','cfop','cest','csosn','cst','taxClass'].includes(k):!['serviceCode','cfop','ncm'].includes(k)).map(k=>codeField(row,k))}</div>
       <p>Base IBS/CBS {brl(String(row.item.reformBaseCents||'')||null)} · IBS {brl(String(row.item.ibsCents||'')||null)} · CBS {brl(String(row.item.cbsCents||'')||null)} · IS {brl(String(row.item.isCents||'')||null)}</p>
+      <details onToggle={e=>openCatalog(e.currentTarget.open?row.id:'')}>
+        <summary>Consultar catálogo fiscal</summary>
+        {browse===row.id&&<CatalogSearch day={String(row.doc.issuedAt||period+'-01')} model={String(row.doc.documentType)}
+          initial={String(row.service?row.meta.taxClass||'':row.meta.ncm||row.item.description||'')}
+          apply={values=>apply(row,values)}/>}
+      </details>
+      {fill?.(row.i,row.item)}
       {suggestions.map(({rule,changes,common})=><div key={rule.code} className={s.suggestion}>
         <strong>{rule.tax} · {rule.code} · {rule.description}</strong>
+        {rule.legalBasis&&rule.sourceUrl&&<p><a href={rule.sourceUrl} target="_blank" rel="noreferrer">{rule.legalBasis} ↗</a></p>}
         <p>Termos em comum · {common.join(', ')}. Confira a operação antes de aplicar.</p>
         {Object.entries(changes).map(([k,v])=><span key={k}>{codeLabels[k as Code]} {String(row.meta[k]||'—')} → {v} </span>)}
         <button type="button" onClick={()=>apply(row,changes)}>Aplicar sugestão ao item</button>
       </div>)}
-      {!suggestions.length&&<p>{guide?.sources.length?'Sem correção inequívoca para esta descrição e operação.':'Sem pacote aprovado com fontes para sugerir códigos.'}</p>}
+      {!suggestions.length&&<p>{!guide?.sources.length?'Sem pacote aprovado com fontes para sugerir códigos.':
+        !guide.rules.some(r=>r.description&&codes.some(k=>r.match[k]))?'O pacote não tem descrições com códigos para sugerir. Confira a classificação manualmente ou revise o pacote de regras.':
+        'Sem correção inequívoca para esta descrição e operação.'}</p>}
       <div className={s.actions}>{guide&&<strong>{guide.pack} · v{guide.version}</strong>}
         {guide?.sources.map((ref,i)=><a key={i} target="_blank" rel="noreferrer" href={ref.url}>{ref.title} ↗</a>)}
         {!row.service&&<a target="_blank" rel="noreferrer" href="https://portalunico.siscomex.gov.br/classif/">Consultar NCM ↗</a>}
@@ -127,7 +174,7 @@ export function FiscalGrid({docs,change,period,guide,details}:Props){
           {details(row.item,'documents.'+row.d+'.normalizedPayload.items.'+row.i,v=>putItem(row,v))}
         </details>
         <div className={s.actions}>
-          <button type="button" className="secondary" onClick={()=>{const lines=items(row.doc);put(row.d,replace(row.doc,[...lines,newTaxItem()]));select(row.d+'-'+lines.length);}}>Adicionar item</button>
+          <button type="button" className="secondary" onClick={()=>{const lines=items(row.doc);put(row.d,replace(row.doc,[...lines,newTaxItem()]));filter('');only(false);turn(Math.floor((rows.findIndex(r=>r.d===row.d)+lines.length)/15));select(row.d+'-'+lines.length);}}>Adicionar item</button>
           {items(row.doc).length>1&&<button type="button" className="secondary" onClick={()=>remove(row,false)}>Remover item</button>}
           <button type="button" className="secondary" onClick={()=>remove(row,true)}>Remover nota</button>
         </div>

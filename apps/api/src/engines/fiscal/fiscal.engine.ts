@@ -17,6 +17,7 @@ export function dasBreakdown(amount:bigint,shares:Record<string,number>){
   return Object.fromEntries(parts.map(p=>['das'+p.code+'Cents',asCents(p.value)]));
 }
 export interface FiscalRule extends FiscalMatch, ReformParameters {
+  classifications?:unknown;
   taxCode?: string;
   roundingScope?: 'PERIOD'|'BATCH';
   code: string; method: FiscalMethod; description?: string;

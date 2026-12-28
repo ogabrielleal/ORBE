@@ -4,7 +4,7 @@ export const codeLabels={cfop:'CFOP',ncm:'NCM',cest:'CEST',cst:'CST ICMS',csosn:
   reformCst:'CST IBS/CBS',taxClass:'cClassTrib',isClass:'cClassTrib IS'};
 export type Code=keyof typeof codeLabels;
 export const codes=Object.keys(codeLabels) as Code[];
-type Rule={code:string;tax:string;match:Record<string,string>;description:string};
+type Rule={legalBasis?:string;sourceUrl?:string;unitOnly?:boolean;code:string;tax:string;match:Record<string,string>;description:string};
 export type Guidance={version:number;pack:string;regime:string;rules:Rule[];sources:Source[]};
 const words=(s:string)=>new Set(s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
   .split(/[^a-z0-9]+/).filter(t=>t.length>=3&&!['para','por','com','das','dos','produto','produtos','servico','servicos','venda','compra','saida','entrada','mercadoria'].includes(t)));
@@ -32,6 +32,7 @@ export function guideItem(description:string,meta:FormData,service:boolean,guide
   const terms=words(description);
   if(!guide?.sources.length||!terms.size)return [];
   const candidates=guide.rules.flatMap(rule=>{
+    if(rule.sourceUrl&&!guide.sources.some(ref=>ref.url===rule.sourceUrl))return [];
     const tokens=words(rule.description);
     const common=[...tokens].filter(t=>terms.has(t));
     const score=common.length/Math.sqrt(tokens.size*terms.size);
@@ -48,12 +49,15 @@ export function guideItem(description:string,meta:FormData,service:boolean,guide
         (field==='cst'&&meta.csosn)||(field==='csosn'&&meta.cst)||!valid[field].test(value))return [];
       if(meta[field]!==value)changes[field]=value;
     }
+    const merged={...meta,...changes};
+    if(merged.reformCst&&merged.taxClass&&!String(merged.taxClass).startsWith(String(merged.reformCst)))return [];
     return [{rule,score,common,changes}];
   });
   // A conflicting candidate, including one matching current values, requires human review.
   return candidates.filter(c=>Object.keys(c.changes).length&&
     !candidates.some(other=>other!==c&&(other.rule.tax===c.rule.tax||
       Object.entries(c.changes).some(([key,value])=>{
+        if((key==='taxClass'&&other.rule.tax==='IS')||(key==='isClass'&&other.rule.tax!=='IS'))return false;
         const field=key==='isClass'?'taxClass':key;
         return other.rule.match[field]&&other.rule.match[field]!==value;
       })))).sort((a,b)=>b.score-a.score);

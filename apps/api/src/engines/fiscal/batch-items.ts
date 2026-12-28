@@ -1,5 +1,5 @@
-import { type FiscalItemInput } from './fiscal.engine.js';
-import { dimensions } from './select-rule.js';
+import { type FiscalItemInput,type FiscalRulePack } from './fiscal.engine.js';
+import { dimensions,selectRule } from './select-rule.js';
 import { asCents,assertNonNegative,toBigIntCents,type Cents } from '../money.js';
 
 export interface BatchDocument {
@@ -10,7 +10,13 @@ export interface BatchDocument {
 }
 type Inputs={taxCode?:string;rbt12Cents?:Cents;fs12Cents?:Cents};
 
-export function batchItems(documents:BatchDocument[],inputs:Inputs):FiscalItemInput[]{
+const bases:Record<string,string>={IBS:'reformBaseCents',CBS:'reformBaseCents',IS:'isBaseCents',
+  ICMS:'icmsBaseCents',PIS:'pisBaseCents',COFINS:'cofinsBaseCents',IPI:'ipiBaseCents',ISS:'issBaseCents'};
+
+export function batchItems(documents:BatchDocument[],inputs:Inputs,scope?:{pack:FiscalRulePack;regime:string}):FiscalItemInput[]{
+  const code=inputs.taxCode?.toUpperCase();
+  const selectors=scope?.pack.rules.filter(r=>r.taxCode===code);
+  const byOperation=selectors?.length&&selectors.every(r=>r.match?.operation);
   if(!documents.length)throw new Error('Lote sem documentos.');
   return documents.flatMap(doc=>{
     if(doc.status!=='validated')throw new Error('Documento ainda não validado.');
@@ -25,13 +31,8 @@ export function batchItems(documents:BatchDocument[],inputs:Inputs):FiscalItemIn
       const line=toBigIntCents(part.grossCents,'grossCents');
       assertNonNegative(line,'Valor do item');
       sum+=line;
-      const code=inputs.taxCode?.toUpperCase();
-      const bases:Record<string,string>={IBS:'reformBaseCents',CBS:'reformBaseCents',IS:'isBaseCents',
-        ICMS:'icmsBaseCents',PIS:'pisBaseCents',COFINS:'cofinsBaseCents',IPI:'ipiBaseCents',ISS:'issBaseCents'};
       const field=code&&Object.hasOwn(bases,code)?bases[code]:undefined;
       const dedicated=field?part[field]:undefined;
-      if((code==='IBS'||code==='CBS'||code==='IS')&&payload.xmlOrigin===true&&dedicated==null)
-        throw new Error('Informe a base específica de '+code+' no item '+(index+1)+' do documento '+doc.id+'.');
       const base=toBigIntCents(dedicated??part.taxableBaseCents??line,'taxableBaseCents');
       assertNonNegative(base,'Base informada');
       const metadata:Record<string,string>={documentId:doc.id,documentLine:String(index+1),grossCents:asCents(line)};
@@ -42,15 +43,38 @@ export function batchItems(documents:BatchDocument[],inputs:Inputs):FiscalItemIn
         if(typeof value!=='string'||!value.trim())throw new Error('Enquadramento inválido em '+key);
         metadata[key]=value.trim();
       }
-      if(code==='IS'&&part.metadata?.isClass){
-        if(!/^\d{6}$/.test(part.metadata.isClass))throw new Error('Classificação de IS inválida.');
-        metadata.taxClass=part.metadata.isClass;
+      // Older manual entries used taxClass for IS. Imported XML has a separate cClassTribIS.
+      const selective=part.metadata?.isClass||(payload.xmlOrigin===true?undefined:metadata.taxClass);
+      if(selective){
+        if(typeof selective!=='string'||!/^\d{6}$/.test(selective))throw new Error('Classificação de IS inválida.');
+        metadata.isClass=selective;
+      }
+      if(code==='IS'){
+        if(selective)metadata.taxClass=selective;
+        else delete metadata.taxClass;
       }
       if(metadata.operation===undefined)throw new Error('Informe a natureza da operação no documento normalizado.');
-      return {lineId:doc.id+'-'+(index+1),ruleCode:'',amountCents:asCents(base),metadata,
+      // Only a different operation explicitly covered by another automatic tax can be omitted.
+      // A wrong NCM, missing selector or unknown operation must still block assessment.
+      if(scope&&byOperation&&!selectors!.some(r=>r.match!.operation===metadata.operation)){
+        const other=scope.pack.rules.some(r=>r.taxCode&&r.taxCode!==code&&r.match?.operation===metadata.operation&&
+          !['ACTUAL_PROFIT','PRESUMPTIVE'].includes(r.method)&&Object.entries(r.match!).every(([key,value])=>
+            (key==='regimeCode'?scope.regime:key==='taxClass'?(r.taxCode==='IS'?metadata.isClass:part.metadata?.taxClass):metadata[key])===value));
+        if(!other)throw new Error('Operação sem enquadramento no item '+(index+1)+' do documento '+doc.id+'.');
+        return null;
+      }
+      let unitOnly=false;
+      if(field&&payload.xmlOrigin===true&&dedicated==null){
+        if(code==='IS'&&scope&&selectors?.length){
+          const rule=selectRule(selectors,{...metadata,regimeCode:scope.regime});
+          unitOnly=rule.method==='SELECTIVE'&&rule.unitCents!==undefined&&rule.rateBps===undefined;
+        }
+        if(!unitOnly)throw new Error('Informe a base específica de '+code+' no item '+(index+1)+' do documento '+doc.id+'.');
+      }
+      return {lineId:doc.id+'-'+(index+1),ruleCode:'',amountCents:asCents(unitOnly?0n:base),metadata,
         rbt12Cents:inputs.rbt12Cents,fs12Cents:inputs.fs12Cents,quantityMilli:part.quantityMilli,unit:part.unit};
     });
     if(sum!==gross)throw new Error('A soma dos itens diverge do valor bruto do documento '+doc.id);
-    return lines;
+    return lines.filter(line=>line!==null);
   });
 }

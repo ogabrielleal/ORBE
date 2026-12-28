@@ -34,7 +34,7 @@ export type Records={
   fiscal?:{regime?:string;closed:boolean;pack?:string};
   lots?:{id:string;count:number;status:string}[];
   obligations?:{id:string;obligationCode:string;externalProtocol?:string;dueDate:string;status:string;jurisdictionType:string}[];
-  rules?:{id:string;code:string;name:string;activeVersion:number;activeVersionId:string;versionStatus:string;status:string}[];
+  rules?:{pending?:{id:string;number:number;status:string;validFrom:string}[]|null;id:string;code:string;name:string;activeVersion:number;activeVersionId:string;versionStatus:string;status:string}[];
   unavailable?:string[];months?:string[];
   postingSources?:{id:string;kind:string;label:string;amount:string}[];
   reconciliations?:{id:string;account:string|null;outcome:string;status:string;previous:string|null;reason:string|null;difference:string|null;stale:boolean}[];

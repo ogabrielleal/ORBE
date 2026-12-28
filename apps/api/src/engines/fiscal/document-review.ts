@@ -21,15 +21,17 @@ export function documentItems(raw:unknown,gross:string){
       csosn:field('csosn'),icmsCst:field('cst'),taxClass:field('taxClass'),reformCst:field('reformCst'),isClass:field('isClass'),
       cest:field('cest'),origin:field('origin'),destination:field('destination'),cnae:field('cnae'),customerType:field('customerType'),
       ibs:amount(row.ibsCents),cbs:amount(row.cbsCents),is:amount(row.isCents),
+      icmsBase:amount(row.icmsBaseCents),issBase:amount(row.issBaseCents),ipiBase:amount(row.ipiBaseCents),
+      pisBase:amount(row.pisBaseCents),cofinsBase:amount(row.cofinsBaseCents),
       reformBase:amount(row.reformBaseCents),isBase:amount(row.isBaseCents),
       purpose:field('purpose'),accumulator:field('accumulator'),city:field('municipalityCode'),
       unit:field('unit'),quantity:amount(row.quantityMilli),gross:explicit?amount(row.grossCents):gross,
-      base:amount(row.taxableBaseCents),icms:amount(row.icmsCents),ipi:amount(row.ipiCents),pis:amount(row.pisCents),
+      base:amount(row.taxableBaseCents)??amount(row.issBaseCents)??amount(row.icmsBaseCents),icms:amount(row.icmsCents),ipi:amount(row.ipiCents),pis:amount(row.pisCents),
       cofins:amount(row.cofinsCents),iss:amount(row.issCents),retained:amount(row.issWithheldCents),
       opening:amount(row.openingStockMilli),direction:field('direction')
     };
   });
-  return {items,explicit,cancelled:doc.cancelled===true||['CANCELLED','CANCELED','CANCELADA','CANCELADO'].includes(text(doc.status).toUpperCase()),
+  return {items,explicit,xmlOrigin:doc.xmlOrigin===true,cancelled:doc.cancelled===true||['CANCELLED','CANCELED','CANCELADA','CANCELADO'].includes(text(doc.status).toUpperCase()),
     balanced:items.length>0&&items.every(i=>i.gross!=null)&&items.reduce((s,i)=>s+BigInt(i.gross!),0n)===BigInt(gross)};
 }
 

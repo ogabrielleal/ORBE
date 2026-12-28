@@ -10,6 +10,10 @@ export class EnginesController {
   constructor(private readonly service:EnginesService){}
   @RequireFeatures('engine.rules') @Get('rules/packs') @RequirePermissions('engine.rules.read') listRules(@Query('departmentCode') departmentCode?:string){return this.service.listRulePacks(departmentCode);}
   @RequireFeatures('engine.rules') @Post('rules/packs') @RequirePermissions('engine.rules.manage') createPack(@Req() req:AuthenticatedRequest,@Body() body:any){return this.service.createRulePack(req.user!.id,body);}
+  @RequireFeatures('engine.rules') @Get('rules/versions/:id') @RequirePermissions('engine.rules.manage')
+  ruleReview(@Param('id') id:string){return this.service.ruleReview(id);}
+  @RequireFeatures('engine.rules','department.fiscal') @Post('rules/catalog') @RequirePermissions('engine.rules.manage','fiscal.documents.manage')
+  draftCatalog(@Req() req:AuthenticatedRequest,@Body() body:unknown){return this.service.draftCatalog(req.user!.id,body);}
   @RequireFeatures('engine.rules') @Post('rules/packs/:id/versions') @RequirePermissions('engine.rules.manage') createVersion(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() body:any){return this.service.createRuleVersion(req.user!.id,id,body);}
   @RequireFeatures('engine.rules') @Post('rules/versions/:id/approve') @RequirePermissions('engine.rules.manage') approveVersion(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.service.approveRuleVersion(req.user!.id,id);}
   @RequireFeatures('engine.rules') @Post('rules/versions/:id/activate') @RequirePermissions('engine.rules.manage') activateVersion(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.service.activateRuleVersion(req.user!.id,id);}

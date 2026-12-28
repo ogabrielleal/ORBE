@@ -427,7 +427,8 @@ try {
   const confirmForm=async()=>{
     await page.locator('[data-action="execute"]').click();
     await page.getByRole('heading',{name:'Resultado da operação'}).waitFor();
-    await page.getByRole('button',{name:'Cancelar edição'}).click();
+    assert.ok(await page.locator('[data-action="execute"]').isDisabled());
+    await page.getByRole('button',{name:'Voltar à rotina',exact:true}).click();
     await page.getByRole('button',{name:'Atualizar',exact:true}).waitFor();
     await page.waitForLoadState('networkidle');
   };
@@ -460,6 +461,27 @@ try {
   await confirmForm();
   assert.equal(posted.at(-1).employeeCode,'Teste');
   assert.equal(posted.length,6);
+  const csv=(name,text)=>({name,mimeType:'text/csv',buffer:Buffer.from(text)});
+  const upload=async(files)=>{
+    page.once('dialog',dialog=>dialog.accept());
+    await page.locator('.engine-fields input[type=file]').setInputFiles(files);
+    await page.getByRole('status').filter({hasText:'registro(s) preparados'}).waitFor();
+  };
+  await section('Folha mensal');
+  await page.getByRole('button',{name:'Calcular folha mensal',exact:true}).click();
+  const month=await page.getByLabel('Competência',{exact:true}).inputValue();
+  const payrollHeader='cnpj;competencia;matricula;dependentes;adiantamento;rubrica;quantidade;valor';
+  const personRow=fixture.cnpj+';'+month+';MAT-01;1;28,50;';
+  await page.getByRole('button',{name:'Preencher vínculos pendentes (1)'}).waitFor();
+  await upload([csv('a.csv',payrollHeader+'\n'+personRow+'EXTRA;2;5,50'),csv('b.csv',payrollHeader+'\n'+personRow+'BONUS;;20')]);
+  await confirmForm();
+  const scheduled=posted.at(-1).employees;
+  assert.equal(scheduled.length,1);
+  assert.equal(scheduled[0].employeeId,personId);
+  assert.equal(scheduled[0].advancePaidCents,'2850');
+  assert.equal(scheduled[0].events[0].unitRateCents,'550');
+  assert.equal(scheduled[0].events[1].valueCents,'2000');
+  console.log('Movimentos de folha em dois CSVs agrupados por matrícula OK');
   await page.getByRole('button',{name:'Configurações de cálculo',exact:true}).click();
   await page.getByText('Folha e pró-labore',{exact:true}).waitFor();
   assert.equal(await page.getByText('Código do pacote fiscal',{exact:true}).count(),0);
@@ -483,10 +505,22 @@ try {
     accounting:{posted:1,pending:0,closed:false,entries:[],sources:{payroll:true,fiscal:true},accounts:[{code:'1.01',name:'Banco',debit:'10000',credit:'0'}]},
     ledger:[{code:'1.01',number:'001',reference:'REF-01',description:'Movimento teste',debit:'10000',credit:'0',date:'2026-09-01'}]}}));
   const accountingApi=api+'/tenants/current/engines/accounting/';
-  const simulated=['reconciliations/calculate','statements/calculate'];
+  const simulated=['reconciliations/calculate','statements/calculate','journals/validate'];
+  await page.route(accountingApi+'chart-of-accounts',route=>route.fulfill({json:['1.01','3.01'].map(accountCode=>({
+    accountCode,accountName:accountCode,active:true,accountType:'ASSET',normalSide:'DEBIT'
+  }))}));
   for(const path of simulated)await page.route(accountingApi+path,saveMock);
   await page.goto(origin+'/departments/operations?module=accounting&competence=2026-09');
   await settle();
+  await page.getByRole('navigation',{name:'Rotinas de Contábil'}).getByRole('button',{name:'Lançamentos',exact:true}).click();
+  await page.getByRole('button',{name:'Validar lançamento',exact:true}).click();
+  const lineStart=fixture.cnpj+';2026-09;';
+  const journalHeader='cnpj;competencia;conta;debito;credito\n';
+  await upload([csv('diario.csv',journalHeader+lineStart+'1.01;100;\n'+lineStart+'3.01;;100')]);
+  await page.locator('.engine-fields').getByLabel(/Descrição|Histórico/).first().fill('Teste de importação');
+  await confirmForm();
+  assert.equal(posted.at(-1).lines[0].debitCents,'10000');
+  assert.equal(posted.at(-1).lines[1].creditCents,'10000');
   const close=page.getByRole('navigation',{name:'Rotinas de Contábil'}).getByRole('button',{name:'Revisão e fechamento',exact:true});
   await close.click();
   await page.getByRole('link',{name:'Conferir e fechar o Fiscal'}).waitFor();
@@ -508,7 +542,8 @@ try {
   await page.getByText(/Ref. REF-01/).waitFor();
   assert.ok(await page.locator('[data-action="execute"]').isDisabled());
   await fields.getByLabel('Motivo',{exact:true}).fill('Revisão de teste');
-  await fields.getByLabel('Identificador',{exact:true}).fill('extrato-01');
+  await upload([csv('extrato.csv','cnpj;competencia;conta;id;data;valor;referencia\n'+lineStart+'1.01;extrato-01;2026-09-01;100;REF-01')]);
+  assert.equal(await fields.getByLabel('Identificador',{exact:true}).inputValue(),'extrato-01');
   await fields.getByLabel('Referência',{exact:true}).fill('REF-01');
   await fields.locator('input[inputmode="decimal"]').fill('100,00');
   await fields.getByLabel('Motivo',{exact:true}).focus();
@@ -518,6 +553,7 @@ try {
   assert.equal(posted.at(-1).accountCode,'1.01');
   assert.equal(posted.at(-1).bank[0].amountCents,'10000');
   assert.ok(!('ledger' in posted.at(-1)));
+  await page.unroute(accountingApi+'chart-of-accounts');
   for(const path of simulated)await page.unroute(accountingApi+path);
   for(const path of [...Object.keys(mocked),'accounting'])await page.unroute(dashboardApi+path+'?*');
   console.log('Calendário de licenças, fechamento, origens, revisão de DRE e conciliação OK');
