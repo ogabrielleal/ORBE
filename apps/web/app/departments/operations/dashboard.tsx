@@ -12,6 +12,7 @@ import { apiRequest } from '../../../lib/api';
 import { navigation, labelOf, type Intent, type Department } from './routines';
 import { brl, sum, totals, title, payrollTax, portfolioRows, reports, ReportTable, type Run, type Tax, type Records } from './reports';
 import { Advance, ExamplePay, ExampleFinance, cents } from './pay-tools';
+import { PeriodWorkflow } from './period-workflow';
 import { type ActionKey } from '../../../lib/department-actions';
 import s from './dashboard.module.css';
 
@@ -477,6 +478,7 @@ export function Dashboard({department,render}:{department:Department;render:(sco
           </div>}
           {shown?.unavailable?.includes('statements')&&section==='statements'&&<p role="status">Não foi possível consultar os demonstrativos aprovados.</p>}
           {loading?<p role="status">Atualizando a competência…</p>:shown&&!invalid&&<div key={[activeCompany?.id,month,section,revision].join(':')}>
+            {!demo&&!['portfolio','reports','rules'].includes(section)&&<PeriodWorkflow area={department} data={shown} go={go} section={section}/>}
             {section==='overview'?<div className={s.command}>
               {quick.map(item=><button key={item.id} disabled={busy} onClick={()=>{setSection(item.id);void operate(item.options[0]!);}}>{item.id==='thirteenth'?'13º · 1ª parcela':labelOf(item.options[0]!)}</button>)}
             </div>:current.options.length>0&&<div className={s.command}>{current.options.map((intent,i)=>

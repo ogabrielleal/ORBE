@@ -48,7 +48,8 @@ export function validateFiscalDocumentBatch(competence: string, documents: Fisca
       const rows=documentItems(doc.normalizedPayload,asCents(gross));
       if(!rows.balanced)throw new Error('A soma dos itens diverge do valor bruto do documento.');
       for(const row of raw){
-        for(const field of ['taxableBaseCents','icmsCents','ipiCents','pisCents','cofinsCents','issCents','issWithheldCents','openingStockMilli','quantityMilli']){
+        for(const field of ['taxableBaseCents','icmsCents','ipiCents','pisCents','cofinsCents','issCents','issWithheldCents','openingStockMilli','quantityMilli','icmsBaseCents','ipiBaseCents','pisBaseCents','cofinsBaseCents','issBaseCents',
+          'reformBaseCents','isBaseCents','ibsCents','cbsCents','isCents']){
           if(row[field]!=null&&(!/^\d{1,20}$/.test(String(row[field]))||(typeof row[field]==='number'&&!Number.isSafeInteger(row[field]))))
             throw new Error('Confira valores e quantidades do item fiscal.');
         }

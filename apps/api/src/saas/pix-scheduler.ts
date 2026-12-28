@@ -30,7 +30,7 @@ export async function syncMandates(db:TenantDatabaseService,bank:RecurringInter,
         const status=await bank.read(o);
         const ended=['CANCELADA','REJEITADA','EXPIRADA'].includes(status);
         if(status==='review'){await state('review');return;}
-        const stop=ended||o.stop;
+        const stop=ended||o.stop||o.state==='canceling';
         const approved=status==='APROVADA';
         await state(stop?'canceling':approved?'approved':status==='CRIADA'?'pending':'review');
         const rows=await db.query<Renewal>(`SELECT r.*,r.due_date::text AS due,
@@ -86,7 +86,10 @@ export async function syncMandates(db:TenantDatabaseService,bank:RecurringInter,
           }
         }
         if(stop){
-          if(!ended)await bank.cancel(o);
+          if(!ended){
+            try{await bank.cancel(o);}
+            catch{Logger.warn('Cancelamento da autorização pendente.','PixAutomatic');}
+          }
           else if(!outstanding)await state('canceled');
         }
       });

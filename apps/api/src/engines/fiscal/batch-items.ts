@@ -8,7 +8,7 @@ export interface BatchDocument {
   status:string;
   payload:Record<string,unknown>;
 }
-type Inputs={rbt12Cents?:Cents;fs12Cents?:Cents};
+type Inputs={taxCode?:string;rbt12Cents?:Cents;fs12Cents?:Cents};
 
 export function batchItems(documents:BatchDocument[],inputs:Inputs):FiscalItemInput[]{
   if(!documents.length)throw new Error('Lote sem documentos.');
@@ -25,7 +25,14 @@ export function batchItems(documents:BatchDocument[],inputs:Inputs):FiscalItemIn
       const line=toBigIntCents(part.grossCents,'grossCents');
       assertNonNegative(line,'Valor do item');
       sum+=line;
-      const base=toBigIntCents(part.taxableBaseCents??line,'taxableBaseCents');
+      const code=inputs.taxCode?.toUpperCase();
+      const bases:Record<string,string>={IBS:'reformBaseCents',CBS:'reformBaseCents',IS:'isBaseCents',
+        ICMS:'icmsBaseCents',PIS:'pisBaseCents',COFINS:'cofinsBaseCents',IPI:'ipiBaseCents',ISS:'issBaseCents'};
+      const field=code&&Object.hasOwn(bases,code)?bases[code]:undefined;
+      const dedicated=field?part[field]:undefined;
+      if((code==='IBS'||code==='CBS'||code==='IS')&&payload.xmlOrigin===true&&dedicated==null)
+        throw new Error('Informe a base específica de '+code+' no item '+(index+1)+' do documento '+doc.id+'.');
+      const base=toBigIntCents(dedicated??part.taxableBaseCents??line,'taxableBaseCents');
       assertNonNegative(base,'Base informada');
       const metadata:Record<string,string>={documentId:doc.id,documentLine:String(index+1),grossCents:asCents(line)};
       for(const key of dimensions){
@@ -34,6 +41,10 @@ export function batchItems(documents:BatchDocument[],inputs:Inputs):FiscalItemIn
         if(value===undefined||value==='')continue;
         if(typeof value!=='string'||!value.trim())throw new Error('Enquadramento inválido em '+key);
         metadata[key]=value.trim();
+      }
+      if(code==='IS'&&part.metadata?.isClass){
+        if(!/^\d{6}$/.test(part.metadata.isClass))throw new Error('Classificação de IS inválida.');
+        metadata.taxClass=part.metadata.isClass;
       }
       if(metadata.operation===undefined)throw new Error('Informe a natureza da operação no documento normalizado.');
       return {lineId:doc.id+'-'+(index+1),ruleCode:'',amountCents:asCents(base),metadata,

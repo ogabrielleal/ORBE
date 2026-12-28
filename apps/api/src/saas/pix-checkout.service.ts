@@ -50,6 +50,7 @@ export class PixCheckoutService {
   async start(owner:string,input:Input){
     if(!this.bank.ready)throw unavailable();
     const auto=input?.automatic===true;
+    if(input?.automatic!==undefined&&typeof input.automatic!=='boolean')throw new BadRequestException('Escolha uma modalidade de Pix válida.');
     if(auto&&!this.recurring.enabled)throw unavailable();
     const name=typeof input?.legalName==='string'?input.legalName.trim().replace(/\s+/g,' '):'';
     const cnpj=typeof input?.cnpj==='string'?normalizeCnpj(input.cnpj):'';

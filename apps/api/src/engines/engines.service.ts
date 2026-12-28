@@ -1,3 +1,4 @@
+import { applyCorrections } from './fiscal/code-corrections.js';
 import { documentItems } from './fiscal/document-review.js';
 import { statementSnapshot, statementReviews, reconciliationSnapshot, reconciliationReviews, pendingSources,
   type StatementInput, type ReconciliationInput } from './accounting/period-review.js';
@@ -893,26 +894,38 @@ export class EnginesService {
   }
   async createFiscalDocumentBatch(userId:string,input:{establishmentId:string;competence:string;sourceCode?:'PORTAL'|'MANUAL'|'INTEGRATION'|'MIGRATION';documents:FiscalDocumentInput[]}){
     await this.openBooks(input.establishmentId,input.competence);
-    const documents=validateFiscalDocumentBatch(input.competence,input.documents);const closed=await this.db.query(`SELECT id FROM tax.period_closures WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3`,[this.tenant(),input.establishmentId,input.competence]);if(closed.rowCount)throw new ConflictException('Fiscal competence is closed.');
+    let documents;
+    try{documents=validateFiscalDocumentBatch(input.competence,input.documents);}
+    catch(e){throw new BadRequestException(e instanceof Error?e.message:'Confira os documentos do lote.');}
+    const closed=await this.db.query(`SELECT id FROM tax.period_closures WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3`,[this.tenant(),input.establishmentId,input.competence]);if(closed.rowCount)throw new ConflictException('Fiscal competence is closed.');
     const establishment=await this.db.query(`SELECT id,cnpj FROM core.establishments WHERE tenant_id=$1 AND id=$2 AND status='active'`,[this.tenant(),input.establishmentId]);if(!establishment.rowCount)throw new NotFoundException('Active establishment not found.');
     const registration=String(requiredRow(establishment).cnpj).replace(/[^0-9a-z]/gi,'').toUpperCase();
     for(const doc of documents){
       const parties=[doc.issuerCnpj,doc.recipientCnpj].filter(Boolean).map(x=>String(x).replace(/[^0-9a-z]/gi,'').toUpperCase());
       if(parties.length===2&&!parties.includes(registration))throw new BadRequestException('O CNPJ da empresa não consta como emitente ou destinatário.');
     }
-    const sourceIds=[...new Set(documents.map(x=>x.sourceDocumentId))];const sourceDocs=await this.db.query(`SELECT id FROM docs.documents WHERE tenant_id=$1 AND id=ANY($2::uuid[]) AND status='active'`,[this.tenant(),sourceIds]);if(sourceDocs.rowCount!==sourceIds.length)throw new NotFoundException('One or more source documents are missing, inactive or belong to another tenant.');
+    const sourceIds=[...new Set(documents.map(x=>x.sourceDocumentId))];const sourceDocs=await this.db.query(`SELECT id,sha256 FROM docs.documents WHERE tenant_id=$1 AND id=ANY($2::uuid[]) AND status='active' AND scan_status='clean' FOR SHARE`,[this.tenant(),sourceIds]);if(sourceDocs.rowCount!==sourceIds.length)throw new NotFoundException('One or more source documents are missing, inactive or belong to another tenant.');
+    const hashes=new Map(sourceDocs.rows.map(row=>[row.id,row.sha256]));
+    if(documents.some(doc=>doc.contentHash.toLowerCase()!==hashes.get(doc.sourceDocumentId)))
+      throw new ConflictException('O arquivo de origem não corresponde ao documento no GED.');
     const batch=await this.db.query(`INSERT INTO tax.fiscal_document_batches(tenant_id,establishment_id,competence,source_code,status,received_count,accepted_count,created_by) VALUES($1,$2,$3,$4,'received',$5,0,$6) RETURNING id,status,received_count AS "receivedCount"`,[this.tenant(),input.establishmentId,input.competence,input.sourceCode??'PORTAL',documents.length,userId]);
     for(const doc of documents){await this.db.query(`INSERT INTO tax.fiscal_documents(tenant_id,batch_id,establishment_id,source_document_id,document_type,document_key,document_number,series,issued_at,competence,issuer_cnpj,recipient_cnpj,gross_amount_cents,tax_amount_cents,content_hash,normalized_payload,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17)`,[this.tenant(),requiredRow(batch).id,input.establishmentId,doc.sourceDocumentId,doc.documentType,doc.documentKey,doc.documentNumber??null,doc.series??null,doc.issuedAt,doc.competence,doc.issuerCnpj??null,doc.recipientCnpj??null,doc.grossAmountCents,doc.taxAmountCents,doc.contentHash,JSON.stringify(doc.normalizedPayload??{}),userId]);}
     await this.audit('fiscal.document_batch.created','fiscal_document_batch',requiredRow(batch).id,{competence:input.competence,count:documents.length,sourceCode:input.sourceCode??'PORTAL'});return batch.rows[0];
   }
   async listFiscalBatches(input:{establishmentId?:string;competence?:string}){const r=await this.db.query(`SELECT b.id,b.establishment_id AS "establishmentId",b.competence,b.source_code AS "sourceCode",b.status,b.received_count AS "receivedCount",b.accepted_count AS "acceptedCount",b.rejected_count AS "rejectedCount",b.created_at AS "createdAt" FROM tax.fiscal_document_batches b WHERE b.tenant_id=$1 AND ($2::uuid IS NULL OR b.establishment_id=$2) AND ($3::text IS NULL OR b.competence=$3) ORDER BY b.created_at DESC LIMIT 200`,[this.tenant(),input.establishmentId??null,input.competence??null]);return r.rows;}
   async listFiscalDocuments(input:{establishmentId?:string;competence?:string;batchId?:string}){const r=await this.db.query(`SELECT id,batch_id AS "batchId",establishment_id AS "establishmentId",source_document_id AS "sourceDocumentId",document_type AS "documentType",document_key AS "documentKey",document_number AS "documentNumber",series,issued_at AS "issuedAt",competence,issuer_cnpj AS "issuerCnpj",recipient_cnpj AS "recipientCnpj",gross_amount_cents AS "grossAmountCents",tax_amount_cents AS "taxAmountCents",status,validation_message AS "validationMessage",created_at AS "createdAt" FROM tax.fiscal_documents WHERE tenant_id=$1 AND ($2::uuid IS NULL OR establishment_id=$2) AND ($3::text IS NULL OR competence=$3) AND ($4::uuid IS NULL OR batch_id=$4) ORDER BY issued_at DESC,created_at DESC LIMIT 500`,[this.tenant(),input.establishmentId??null,input.competence??null,input.batchId??null]);return r.rows;}
-  async reviewFiscalDocument(userId:string,id:string,decision:'validated'|'rejected',message?:string){if(!['validated','rejected'].includes(decision))throw new BadRequestException('Invalid fiscal document review decision.');
+  async reviewFiscalDocument(userId:string,id:string,decision:'validated'|'rejected',message?:string,corrections?:unknown){if(!['validated','rejected'].includes(decision))throw new BadRequestException('Invalid fiscal document review decision.');
     const scope=await this.db.query('SELECT establishment_id,competence FROM tax.fiscal_documents WHERE tenant_id=$1 AND id=$2',[this.tenant(),id]);
     if(!scope.rowCount)throw new NotFoundException('Fiscal document not found.');
     await this.openBooks(requiredRow(scope).establishment_id,requiredRow(scope).competence);
     const doc=await this.db.query(`SELECT d.id,d.normalized_payload AS payload,d.gross_amount_cents::text AS gross,d.batch_id AS "batchId",d.status,b.establishment_id AS "establishmentId",b.competence FROM tax.fiscal_documents d JOIN tax.fiscal_document_batches b ON b.tenant_id=d.tenant_id AND b.id=d.batch_id WHERE d.tenant_id=$1 AND d.id=$2 FOR UPDATE OF d`,[this.tenant(),id]);if(!doc.rowCount)throw new NotFoundException('Fiscal document not found.');if(requiredRow(doc).status!=='received')throw new ConflictException('Only received fiscal documents can be validated or rejected.');const closed=await this.db.query(`SELECT id FROM tax.period_closures WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3`,[this.tenant(),requiredRow(doc).establishmentId,requiredRow(doc).competence]);if(closed.rowCount)throw new ConflictException('Fiscal competence is closed.');if(decision==='rejected'&&!message?.trim())throw new BadRequestException('A rejection reason is required.');
     if(decision==='validated'){
+      if(corrections!==undefined){
+        const {payload,changes}=applyCorrections(requiredRow(doc).payload,corrections,message);
+        await this.db.query('UPDATE tax.fiscal_documents SET normalized_payload=$3::jsonb WHERE tenant_id=$1 AND id=$2 AND status=$4',
+          [this.tenant(),id,JSON.stringify(payload),'received']);
+        await this.audit('fiscal.document.codes_corrected','fiscal_document',id,{changes,reason:message,userId});
+      }
       const detail=documentItems(requiredRow(doc).payload,String(requiredRow(doc).gross));
       if(detail.cancelled||!detail.balanced)throw new ConflictException('Confira o cancelamento e o total dos itens antes de validar.');
     }

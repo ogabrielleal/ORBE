@@ -55,7 +55,7 @@ await page.route(api+'**',async route=>{
  if(path==='calculation-defaults')return json({offices:[{...company,revision:0,preferences:{}}],employers:[],partners:[]});
  if(path==='engines/fiscal/obligations')return json([{id:'1',obligationCode:'TESTE',status:'prepared',jurisdictionType:'STATE',dueDate:'2026-02-01'}]);
  if(path==='engines/fiscal/documents/batches'){uploads.push(req.postDataJSON());return json({status:'received'});}
- if(path==='documents')return json(['A','B','C'].map(id=>({id,fileName:id+'.xml',status:'active',sha256:'e'.repeat(64)})));
+ if(path==='documents')return json(['A','B','C'].map(id=>({id,fileName:id+'.xml',status:'active',sha256:id.toLowerCase().repeat(64)})));
  if(path.startsWith('documents/'))return route.fulfill({contentType:'application/xml',body:path.includes('/A/')?xml:path.includes('/B/')?service:xml.replace(company.cnpj,'00000000000200')});
  if(path==='workflow/tasks'){
    const offset=new URL(req.url()).searchParams.get('offset');
@@ -103,7 +103,7 @@ assert.match(await table.locator('tbody tr').first().innerText(),/AB1/);
 assert.equal(await table.locator('tbody tr').first().locator('td').nth(8).textContent(),'6');
 await report('electronic');
 assert.match(await table.innerText(),/TESTE/);
-await button('Receber lote de documentos').click();
+await button('Importar documentos').click();
 const selectFile=page.getByRole('combobox',{name:'XML do escritório'});
 await selectFile.selectOption('C');await button('Ler itens do XML').click();
 await page.getByText(/Confira o CNPJ/).waitFor();

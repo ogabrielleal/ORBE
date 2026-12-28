@@ -98,4 +98,16 @@ A aplicação sandbox precisa dos escopos cob.read, cob.write, pix.read, pix.wri
 3. Confira a autorização para emitir uma única mensalidade de teste, sem retentativa após vencimento.
 4. Simule a liquidação e consulte a cobrança. Só CONCLUIDA com os dados esperados confirma o resultado. Se houver divergência ou interrupção, confira o sandbox antes de repetir a operação.
 
-O ensaio fica na memória da API por até 30 minutos de validade e perde a sessão no reinício. Ele não persiste mandatos nem agenda débitos reais. O checkout público segue com Pix imediato. Para liberar recorrência em produção ainda são necessários homologação externa, persistência da autorização, cancelamento, agendamento dos ciclos e conciliação das faturas reais.
+O ensaio fica na memória da API por até 30 minutos de validade e perde a sessão no reinício. Ele não persiste mandatos nem agenda débitos reais. O checkout de assinaturas usa um fluxo persistente independente desse ensaio.
+
+## Recorrência nas assinaturas
+
+A migração 024 cria as tabelas saas.pix_mandates e saas.pix_renewals. As assinaturas anteriores permanecem sem adesão. O parâmetro ORBE_INTER_AUTOMATIC começa em false. Configure o mesmo ambiente, recebedor, certificado e conta corrente na API e no worker. Após a validação no sandbox, a liberação do checkout exige ORBE_INTER_AUTOMATIC=true nos dois processos e reinício. Em produção confirme os escopos cob.read, cob.write, pix.read, payloadlocationrec.write, rec.read, rec.write, cobr.read e cobr.write. O simulador exige pix.write somente no sandbox.
+
+- Na contratação, a pessoa escolhe explicitamente Pix Automático. O QR da Jornada 3 vincula o pedido à recorrência mensal. Apenas a confirmação do primeiro recebimento em produção ativa o escritório. A recorrência exige autorização separada do banco.
+- O ciclo de faturamento usa a fatura mensal com vencimento em sete dias. Cada ciclo e fatura têm uma única ordem, com identificador persistido antes do envio. A emissão exige autorização aprovada, plano e valor compatíveis, saldo integral e vencimento entre dois e dez dias. O worker consulta a ordem pelo mesmo identificador após falha de comunicação. Divergências ficam para conferência sem novo débito.
+- A baixa depende da consulta da cobrança e de um recebimento conciliado, com valor, identificador e data conferidos. A política não inclui novas tentativas após vencimento. Consulte a fatura no ERP e o extrato do Inter em caso de divergência.
+- Em Assinatura, **Cancelar Pix Automático** interrompe novos agendamentos e solicita o cancelamento no banco. O contrato permanece vigente. A troca de plano, pausa e cancelamento da assinatura também solicitam o encerramento da recorrência. O estado permanece pendente até a consulta ao Inter. Um pagamento já liquidado não é estornado por essa ação.
+- Mantenha o worker e o acesso ao Inter disponíveis para processar cancelamentos e conciliações. Desabilitar a oferta no servidor não cancela autorizações bancárias. Não troque a conta de recebimento com cobranças pendentes.
+
+Os testes locais usam cópia descartável do banco e respostas simuladas do Inter. A liberação externa depende da homologação com credenciais válidas.

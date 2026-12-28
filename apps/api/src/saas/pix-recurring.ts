@@ -39,7 +39,10 @@ export class RecurringInter extends InterPix {
     const rec=await this.api<Rec>('rec/'+o.rec_id+(qr?'?txid='+o.contract:''));
     if(rec.idRec!==o.rec_id||rec.vinculo.contrato!==o.contract||rec.vinculo.devedor.cnpj!==o.cnpj||
       rec.valor.valorRec!==decimal(o.amount_cents)||rec.calendario.periodicidade!=='MENSAL'||
-      rec.calendario.dataInicial!==o.first_due||rec.politicaRetentativa!=='NAO_PERMITE')return 'review';
+      rec.calendario.dataInicial!==o.first_due||rec.politicaRetentativa!=='NAO_PERMITE'){
+      if(qr)throw Error('Recorrência divergente.');
+      return 'review';
+    }
     if(qr){
       if(rec.status!=='CRIADA'||rec.dadosQR?.jornada!=='JORNADA_3'||!validCode(rec.dadosQR.pixCopiaECola))
         throw Error('QR de recorrência indisponível.');
@@ -70,7 +73,7 @@ export class RecurringInter extends InterPix {
     const p=pix[0]!;
     if(pix.length!==1||p.txid!==r.txid||p.valor!==decimal(r.amount_cents)||p.devolucoes?.length||
        !/^E[A-Za-z0-9]{31}$/.test(p.endToEndId)||!Number.isFinite(Date.parse(p.horario))||
-       Date.parse(p.horario)>Date.now()+60000)return null;
+       Date.parse(p.horario)<Date.parse(r.due)||Date.parse(p.horario)>Date.now()+60000)return null;
     return p;
   }
 }

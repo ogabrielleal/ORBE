@@ -32,9 +32,9 @@ export async function uploadDocument(file: File, token: string, tenantId: string
   if (!file.size || file.size > 10 * 1024 * 1024) {
     throw new Error('O arquivo deve ter conteúdo e no máximo 10 MB.');
   }
-  const mediaType = file.type || mediaTypes[file.name.split('.').pop()?.toLowerCase() ?? ''];
+  const mediaType = /\.xml$/i.test(file.name) ? "application/xml" : file.type || mediaTypes[file.name.split('.').pop()?.toLowerCase() ?? ''];
   if (!mediaType) throw new Error('Tipo de arquivo desconhecido.');
-  return apiRequest<{ id: string }>('/tenants/current/documents', token, {
+  return apiRequest<{ id: string; sha256?:string }>('/tenants/current/documents', token, {
     tenantId,
     method: 'POST',
     body: {

@@ -26,7 +26,7 @@ export const menu:Record<Department,Section[]>={
     group('close','Revisão e fechamento','payrollRunApprove','payrollReject','payrollRunClose','terminationClose','payrollReconcile','payrollClose')
   ],
   fiscal:[
-    group('docs','Documentos e lotes','fiscalBatch','fiscalReview','fiscalDocuments','fiscalBatches'),
+    group('docs','Documentos e lotes',{key:'fiscalBatch',label:'Importar documentos'},{key:'fiscalReview',label:'Corrigir e validar'},'fiscalDocuments','fiscalBatches'),
     group('taxes','Impostos e créditos','fiscalFromBatch','fiscalCalculate'),
     group('assess','Apurações','fiscalFromBatch','fiscalCalculate','fiscalAssessments','fiscalApprove','fiscalReject'),
     group('obligations','Obrigações e prazos','fiscalObligation','fiscalObligationTransition','fiscalObligations'),

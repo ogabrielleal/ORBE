@@ -47,6 +47,10 @@ export function fiscalBooks(data:Records,taxes:Tax[]):Report[]{
     lines.map(x=>({...row(x,[x.ref,x.d.explicit?x.i.index:'Total',x.kind,x.item,brl(x.i.gross),x.status,
       x.a.prediction.label+(x.a.prediction.terms.length?' · '+x.a.prediction.terms.join(', '):''),x.notes.join(' ')||'Sem alertas',x.rules||'—',
       x.refs.map(r=>r.title).join(' / '),x.d.key]),links:x.refs})),checking);
+  add('reform','IBS, CBS e Imposto Seletivo','reports','Documento|Item|Produto ou serviço|CST IBS/CBS|cClassTrib|Base IBS/CBS|IBS|CBS|cClassTrib IS|Base IS|IS|Situação',
+    lines.filter(x=>x.i.taxClass||x.i.isClass||x.i.reformCst||x.i.reformBase!=null||x.i.isBase!=null).map(x=>row(x,[
+      x.ref,x.i.index,x.item,x.i.reformCst||'—',x.i.taxClass||'—',brl(x.i.reformBase),brl(x.i.ibs),brl(x.i.cbs),x.i.isClass||'—',
+      brl(x.i.isBase),brl(x.i.is),x.status])), 'Valores informados no documento. Consulte as memórias de apuração para comparar os cálculos.');
   const accepted=lines.filter(x=>x.a.valid);
   const bookNote='Competência selecionada. Apenas lotes validados com totais conciliados e sentido identificado. Um traço indica informação ausente. Confira os demais registros em Conferência por item.';
   const columns='Emissão|Documento|Série|Item|Emitente|Destinatário|CFOP|CST / CSOSN|NCM|Valor|Base informada|ICMS|IPI|PIS|COFINS|Regra e valor';

@@ -12,17 +12,17 @@ try{
   const plans=await (await page.request.get(api+'/plans')).json();
   assert.deepEqual(plans.plans.map(p=>p.cents),[4990,9990,17990]);
   const txid='1234567890abcdef1234567890abcdef';
-  const order={txid,cents:4990,status:'pending',pix:'ORBE - SIMULACAO SEM VALIDADE',description:'Empresa de teste · CNPJ 11222333000181 · 01/01/2026',expiresAt:new Date(Date.now()+600000).toISOString()};
+  const order={txid,automatic:true,cents:4990,status:'pending',pix:'ORBE - SIMULACAO SEM VALIDADE',description:'Empresa de teste · CNPJ 11222333000181 · 01/01/2026',expiresAt:new Date(Date.now()+600000).toISOString()};
   let count=0;
   await page.route(api+'**',async route=>{
     const req=route.request();
     const suffix=req.url().slice(api.length);
-    if(suffix==='/plans')return route.fulfill({json:{...plans,mode:'sandbox'}});
+    if(suffix==='/plans')return route.fulfill({json:{...plans,mode:'sandbox',automatic:true}});
     if(req.method()!=='POST'||!req.headers().authorization){errors.push('Invalid request');return route.abort();}
     if(suffix===''){
       count++;
       const body=req.postDataJSON();
-      assert.deepEqual(body,{legalName:'Empresa de teste',cnpj:'11222333000181',plan:'pix-essencial',cents:4990});
+      assert.deepEqual(body,{automatic:true,legalName:'Empresa de teste',cnpj:'11222333000181',plan:'pix-essencial',cents:4990});
       return route.fulfill({json:order});
     }
     if(suffix==='/'+txid+'/check')return route.fulfill({json:{...order,status:'simulated',pix:null}});
@@ -43,6 +43,9 @@ try{
   const modal=page.getByRole('dialog');
   await modal.getByLabel('Razão social').fill('Empresa de teste');
   await modal.getByLabel('CNPJ do novo escritório').fill('11222333000181');
+  const automatic=modal.getByRole('checkbox',{name:/Escolher Pix Automático/});
+  assert.equal(await automatic.isChecked(),false);
+  await automatic.check();
   await modal.getByRole('button',{name:/Gerar QR Code/}).click();
   await modal.getByAltText('QR Code da cobrança Pix').waitFor();
   assert.ok(await modal.locator('img').evaluate(el=>el.complete&&el.naturalWidth>0));

@@ -1,0 +1,33 @@
+.flow,.importer,.inspector{margin:1rem 0;padding:clamp(12px,1.6vw,20px);border-radius:14px;border:1px solid #d5e4ec;background:#fff;color:#13344d;min-width:0;overflow-wrap:anywhere}
+.flow,.grid,.importer{grid-column:1/-1;min-width:0}
+.actions,.steps{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.actions{margin:8px 0}
+.actions a,.importer a{font-weight:650;color:#00656e;font-size:.84rem}
+.flow .actions{justify-content:space-between;margin:0 0 14px}
+.steps{align-items:stretch;gap:6px}
+.steps button{display:flex;flex:1 1 125px;min-width:0;flex-direction:column;gap:6px;text-align:left;padding:12px;border:1px solid #dde7ec;border-radius:10px;background:#f6fafb;color:#123553;cursor:pointer;font-weight:650;font-size:.85rem}
+.steps button:hover,.steps button[aria-current=step]{border-color:#16868b;background:#edfbf9}
+.steps small,.importer small{font-size:.8rem;font-weight:450;color:#476277;line-height:1.45}
+.steps small[data-issue=true]{color:#854803}
+.importer{background:#f5fbfb;display:grid;gap:10px}
+.importer ul,.warn,.importer [role=alert]{color:#774108;background:#fff5df;border-radius:8px;padding:10px 16px;font-size:.88rem;overflow-wrap:anywhere}
+.importer ul{padding-left:32px;max-height:180px;overflow:auto}
+.grid{max-width:100%;margin-top:15px}
+.grid input,.importer input{box-sizing:border-box;border:1px solid #b5c9d3;color:#17354b;border-radius:7px;padding:8px;max-width:100%;background:#fff}
+.grid label{font-size:.8rem;font-weight:600}
+.grid label input{display:block;width:100%;margin-top:4px}
+.scroll{overflow:auto;max-width:100%;max-height:410px;border:1px solid #dde7ec;border-radius:10px}
+.scroll table{width:100%;min-width:660px;border-collapse:collapse;font-size:.86rem;text-align:left}
+.scroll td,.scroll th{padding:10px;border-bottom:1px solid #dce6ea;overflow-wrap:anywhere}
+.scroll td:nth-child(2){max-width:300px}
+.scroll td:nth-child(3),.scroll td:nth-child(4){width:135px}
+.scroll th{position:sticky;top:0;background:#ecf4f7;color:#21475d;z-index:1}
+.scroll tr[data-selected=true]{background:#eaf9f7}
+.codes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));gap:10px}
+.inspector{background:#f8fbfc}
+.inspector p{line-height:1.5;font-size:.87rem}
+.inspector details{margin:.7rem 0}
+.inspector summary{font-weight:600;cursor:pointer;padding:8px 0}
+.suggestion{background:#e8f6f4;border-left:3px solid #068780;margin:12px 0;padding:14px}
+.suggestion button{margin:6px}
+.grid button[aria-pressed=true]{background:#124a5b;color:white}

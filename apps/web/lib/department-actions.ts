@@ -12,10 +12,12 @@ export const specialEmployee = {
   noticeDays:0, averageVariableCents:'0', terminationCode:''
 };
 
-export const fiscalMetadata={operation:'',cfop:'',ncm:'',cest:'',cst:'',csosn:'',origin:'',destination:'',serviceCode:'',customerType:'',taxClass:'',cnae:''};
+export const fiscalMetadata={operation:'',cfop:'',ncm:'',cest:'',cst:'',csosn:'',origin:'',destination:'',serviceCode:'',customerType:'',taxClass:'',reformCst:'',isClass:'',cnae:''};
 export const newTaxItem=():FormData=>({
   description:'',sku:'',direction:'',grossCents:'0',quantityMilli:'',unit:'',metadata:{...fiscalMetadata},
   accumulator:'',purpose:'',municipalityCode:'',openingStockMilli:'',
+  reformBaseCents:'',isBaseCents:'',ibsCents:'',cbsCents:'',isCents:'',
+  icmsBaseCents:'',ipiBaseCents:'',pisBaseCents:'',cofinsBaseCents:'',issBaseCents:'',
   taxableBaseCents:'',icmsCents:'',ipiCents:'',pisCents:'',cofinsCents:'',issCents:'',issWithheldCents:''
 });
 export const newFiscalDocument=():FormData=>({
@@ -184,6 +186,7 @@ export function departmentRequest(key: ActionKey, target: string, document: stri
   for (const field of ['replacesExecutionId','documentBatchId','preparedDocumentId','receiptDocumentId','sourceDocumentId','externalProtocol','validTo']) {
     if (body[field] === '') delete body[field];
   }
+  if(key==='fiscalReview'&&(body.decision!=='validated'||!Array.isArray(body.corrections)||!body.corrections.length))delete body.corrections;
   if(key==='fiscalBatch'){
     body.documents=(body.documents as FormData[]).map(doc=>{
       const payload=doc.normalizedPayload as FormData;

@@ -1,4 +1,4 @@
-export const dimensions=['operation','cfop','ncm','cest','cst','csosn','origin','destination','serviceCode','customerType','taxClass','cnae','regimeCode'] as const;
+export const dimensions=['operation','cfop','ncm','cest','cst','csosn','origin','destination','serviceCode','customerType','taxClass','reformCst','cnae','regimeCode'] as const;
 export type Dimension=typeof dimensions[number];
 export interface FiscalMatch {
   code:string;
@@ -10,7 +10,7 @@ export function validateSelector(rule:FiscalMatch){
   for(const [key,value] of Object.entries(rule.match)){
     if(!dimensions.includes(key as Dimension)||typeof value!=='string'||!value.trim()||value!==value.trim())
       throw new Error('Critério inválido em '+rule.code+': '+key);
-    const width:Record<string,number>={cfop:4,ncm:8,cest:7,csosn:3,taxClass:6,cnae:7};
+    const width:Record<string,number>={cfop:4,ncm:8,cest:7,csosn:3,taxClass:6,reformCst:3,cnae:7};
     if(width[key] && (!/^\d+$/.test(value)||value.length!==width[key]))throw new Error('Formato inválido para '+key);
   }
 }

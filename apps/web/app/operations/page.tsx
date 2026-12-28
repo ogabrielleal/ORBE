@@ -26,7 +26,7 @@ export default function OperationsPage() {
 
 function OfficeContent({tenant}:{tenant:string}) {
  const [,setPanel]=useView('tasks');
- const auth=useAuth();const [tasks,setTasks]=useState<Row[]>([]);const [selected,setSelected]=useState<Row|null>(null);const [docs,setDocs]=useState<Row[]>([]);const [message,setMessage]=useState('');const [error,setError]=useState('');const [comment,setComment]=useState('');const [file,setFile]=useState<File|null>(null);const [uploadRevision,setUploadRevision]=useState(0);const [busy,setBusy]=useState(false);
+ const auth=useAuth();const [tasks,setTasks]=useState<Row[]>([]);const [selected,setSelected]=useState<Row|null>(null);const [docs,setDocs]=useState<Row[]>([]);const [message,setMessage]=useState('');const [error,setError]=useState('');const [comment,setComment]=useState('');const [file,setFile]=useState<File[]|null>(null);const [uploadRevision,setUploadRevision]=useState(0);const [busy,setBusy]=useState(false);
  const [nextOffset,setNextOffset]=useState<number|null>(null);
  async function moreTasks(){
    if(busy||nextOffset===null)return;
@@ -47,7 +47,27 @@ function OfficeContent({tenant}:{tenant:string}) {
    if(rename?(!fileName||fileName===d.fileName):!window.confirm((status==='active'?'Restaurar ':'Arquivar ')+d.fileName+'?'))return;
    void act(async()=>apiRequest('/tenants/current/documents/'+d.id,await auth.getAccessToken(),{tenantId:tenant,method:'PATCH',body:rename?{fileName}:{status}}));
  }
- async function upload(){if(!file)return;await act(async()=>{const token=await auth.getAccessToken();const uploaded=await uploadDocument(file,token,tenant,selected?.departmentCode??'GENERAL');if(selected)await apiRequest(`/tenants/current/documents/${uploaded.id}/link/${selected.id}`,token,{tenantId:tenant,method:'POST',body:{relationType:selected.status==='approved'?'output':'supporting'}});setFile(null);setUploadRevision(n=>n+1);});}
+ async function upload(){
+   if(!file?.length||busy)return;
+   const failed:File[]=[],reasons:string[]=[];
+   setBusy(true);setMessage('');setError('');
+   try{
+     for(const [i,item] of file.entries()){
+       setMessage('Enviando '+(i+1)+' de '+file.length);
+       try{
+         const token=await auth.getAccessToken();
+         const uploaded=await uploadDocument(item,token,tenant,selected?.departmentCode??'GENERAL');
+         if(selected)await apiRequest('/tenants/current/documents/'+uploaded.id+'/link/'+selected.id,token,
+           {tenantId:tenant,method:'POST',body:{relationType:selected.status==='approved'?'output':'supporting'}});
+       }catch(e){failed.push(item);reasons.push(item.name+' · '+(e as Error).message);}
+     }
+     setFile(failed.length?failed:null);setUploadRevision(n=>n+1);
+     setMessage((file.length-failed.length)+' de '+file.length+' concluído(s).'+(failed.length?' Reenvie apenas os pendentes.':''));
+     await refresh(tenant);
+     if(selected)setSelected(await apiRequest<Row>('/tenants/current/workflow/tasks/'+selected.id,await auth.getAccessToken(),{tenantId:tenant}));
+   }catch{reasons.push('Atualize a lista para conferir os arquivos enviados.');}
+   finally{setBusy(false);setError(reasons.join(' · '));}
+ }
  async function openTask(id:string) {
    setBusy(true);
    setError('');
@@ -89,7 +109,7 @@ function OfficeContent({tenant}:{tenant:string}) {
  <div className="ged-target">{selected?<><span>Vincular à tarefa <strong>{selected.workCode} · {selected.title}</strong> · {selected.cnpj} · {selected.status==='approved'?'Documento de entrega':'Documento de apoio'}</span>
  <button disabled={busy} onClick={()=>{setSelected(null);setFile(null);setUploadRevision(n=>n+1);setMessage('Próximo envio sem vínculo com tarefa.');}}>Desmarcar tarefa</button></>:<><span>O arquivo ficará em Documentos sem vínculo com uma tarefa.</span>
  <button disabled={busy} onClick={()=>setPanel('queue')}>Selecionar tarefa</button></>}</div>
- <p>Limite atual de 10 MB por arquivo. Formatos aceitos: PDF, XML, CSV, XLS/XLSX, ZIP, JSON, TXT, PNG e JPEG.</p><div className="inline-form"><label className="work-field"><span>Arquivo para envio</span><input type="file" key={uploadRevision} disabled={busy} onChange={e=>setFile(e.target.files?.[0]??null)}/></label><button disabled={!file||busy} onClick={()=>void upload()}>{busy?'Aguarde…':selected?'Enviar e vincular':'Enviar documento'}</button>
+ <p>Limite atual de 10 MB por arquivo. Formatos aceitos: PDF, XML, CSV, XLS/XLSX, ZIP, JSON, TXT, PNG e JPEG.</p><div className="inline-form"><label className="work-field"><span>Arquivo para envio</span><input type="file" multiple key={uploadRevision} disabled={busy} onChange={e=>setFile(e.target.files?.length?Array.from(e.target.files):null)}/></label>{file&&<small>{file.length} arquivo(s) na fila</small>}<button disabled={!file||busy} onClick={()=>void upload()}>{busy?'Aguarde…':selected?'Enviar e vincular':'Enviar documento'}</button>
  <button type="button" className="cancel-draft" disabled={busy||!file} onClick={()=>{setFile(null);setUploadRevision(n=>n+1);}}>Cancelar envio</button>
  </div><RecordTable name="documentos" rows={docs} extraSearch={d=>[d.id,d.mediaType,d.classification].join(' ')} columns={[
     {label:'Arquivo',text:d=>String(d.fileName??'—'),render:d=><DocumentDownload tenant={tenant} id={d.id} fileName={d.fileName} archived={d.status==='archived'}/>},

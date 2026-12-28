@@ -130,6 +130,21 @@ try{
   await tick();await tick();
   assert.ok(revoked&&billCanceled);
   assert.deepEqual(await get(),{state:'canceled',renewal:'canceled',invoice:'open'});
+  // Isolated copy only. Exercise the subscription trigger and a payer revocation separately.
+  await admin(async()=>{
+    await db.query("UPDATE saas.pix_mandates SET state='approved',cancel_requested_at=NULL,canceled_at=NULL WHERE contract=$1",[a.txid]);
+    await db.query("UPDATE saas.subscriptions SET cancel_at_period_end=true WHERE tenant_id=$1",[done.tenantId]);
+  });
+  assert.equal((await get()).state,'canceling');
+  await tick();
+  assert.equal((await get()).state,'canceled');
+  await admin(async()=>{
+    await db.query("UPDATE saas.subscriptions SET cancel_at_period_end=false WHERE tenant_id=$1",[done.tenantId]);
+    await db.query("UPDATE saas.pix_mandates SET state='approved',cancel_requested_at=NULL,canceled_at=NULL WHERE contract=$1",[a.txid]);
+  });
+  await tick();
+  assert.equal((await get()).state,'canceled');
+  assert.equal(issued,2);
   console.log('Recorrência, cobrança única, retomada, liquidação e cancelamento OK');
   console.log('Pix simulado OK · preços, identidade, devolução, divergências, concorrência, pagamento único, assinatura e acesso.');
 }finally{await pool.end();}

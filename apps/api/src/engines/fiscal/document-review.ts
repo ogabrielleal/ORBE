@@ -18,6 +18,10 @@ export function documentItems(raw:unknown,gross:string){
     return {
       index:index+1,description:field('description'),sku:field('sku'),operation:field('operation'),
       cfop:field('cfop'),ncm:field('ncm'),serviceCode:field('serviceCode'),cst:field('cst')||field('csosn'),
+      csosn:field('csosn'),icmsCst:field('cst'),taxClass:field('taxClass'),reformCst:field('reformCst'),isClass:field('isClass'),
+      cest:field('cest'),origin:field('origin'),destination:field('destination'),cnae:field('cnae'),customerType:field('customerType'),
+      ibs:amount(row.ibsCents),cbs:amount(row.cbsCents),is:amount(row.isCents),
+      reformBase:amount(row.reformBaseCents),isBase:amount(row.isBaseCents),
       purpose:field('purpose'),accumulator:field('accumulator'),city:field('municipalityCode'),
       unit:field('unit'),quantity:amount(row.quantityMilli),gross:explicit?amount(row.grossCents):gross,
       base:amount(row.taxableBaseCents),icms:amount(row.icmsCents),ipi:amount(row.ipiCents),pis:amount(row.pisCents),

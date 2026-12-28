@@ -21,7 +21,7 @@ type Summary={id:string;inss?:Cents;irrf?:Cents;fgts?:Cents;net?:Cents;staff?:nu
 type Allowance={code:string;minimumServiceMonths?:number;repeatEveryMonths?:number;adjustmentBps?:number;rateBps?:number};
 export type Records={
   companies:Company[];company:Company|null;competence:string;portfolio?:Summary[];
-  staff?:Staff[];employers?:{id:string;code:string;status:string}[];runs?:Run[];
+  staff?:Staff[];employers?:{id:string;code:string;status:string;closed?:boolean}[];runs?:Run[];
   leaves?:{id:string;code:string;employer:string;type:string;start:string;finish:string;days:number;status:string}[];
   time?:{id:string;code:string;employer:string;date:string;rubric:string;quantity:string;status:string}[];
   agreements?:{id:string;employer:string;code:string;category:string;union:string;start:string;finish:string;status:string;progressions?:Allowance[];extras?:Allowance[]}[];
@@ -29,6 +29,7 @@ export type Records={
   assets?:{id:string;code:string;description:string;date:string;cost:string;depreciation:Cents;status:string;runStatus?:string;runId?:string}[];
   ledger?:{reference?:string|null;number:string;code:string;date:string;debit:string;credit:string;description:string}[];
   documents?:FiscalDocument[];
+  guidance?:import('@/lib/fiscal-guidance').Guidance;
   bookSettings?:{state?:string;city?:string;code?:string};
   fiscal?:{regime?:string;closed:boolean;pack?:string};
   lots?:{id:string;count:number;status:string}[];

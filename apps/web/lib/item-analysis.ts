@@ -1,4 +1,7 @@
 export type TaxItem={
+  cest?:string;icmsCst?:string;csosn?:string;taxClass?:string;reformCst?:string;isClass?:string;
+  origin?:string;destination?:string;cnae?:string;customerType?:string;
+  reformBase?:string|null;isBase?:string|null;ibs?:string|null;cbs?:string|null;is?:string|null;
   index:number;description:string;sku:string;operation:string;direction:string;cfop:string;ncm:string;serviceCode:string;cst:string;
   purpose:string;accumulator:string;city:string;unit:string;quantity:string|null;gross:string|null;base:string|null;
   icms:string|null;ipi:string|null;pis:string|null;cofins:string|null;iss:string|null;retained:string|null;opening:string|null

@@ -148,8 +148,9 @@ export class DepartmentDashboardController {
   async payroll(@Query() query:unknown){
     const {header,args}=await this.context(query);
     if(!header.company)return header;
-    const employers=await this.db.query(`SELECT id,payroll_code AS code,status FROM payroll.employers
-      WHERE tenant_id=$1 AND establishment_id=$2 ORDER BY payroll_code`,args.slice(0,2));
+    const employers=await this.db.query(`SELECT e.id,e.payroll_code AS code,e.status,EXISTS(SELECT FROM payroll.period_closures c
+      WHERE c.tenant_id=e.tenant_id AND c.employer_id=e.id AND c.competence=$3) AS closed FROM payroll.employers e
+      WHERE e.tenant_id=$1 AND e.establishment_id=$2 ORDER BY e.payroll_code`,args);
     const staff=await this.db.query(`SELECT e.id,e.employer_id AS "employerId",p.payroll_code AS employer,e.employee_code AS code,
         e.admission_date::text AS admission,e.termination_date::text AS termination,e.category_code AS category,
         e.monthly_salary_cents::text AS salary,e.status
@@ -325,7 +326,8 @@ export class DepartmentDashboardController {
         WHERE tenant_id=$1 AND establishment_id=$2 AND status<>'cancelled'
       UNION SELECT competence FROM tax.fiscal_documents WHERE tenant_id=$1 AND establishment_id=$2
       ORDER BY competence DESC LIMIT 24`,args.slice(0,2));
-    const finish=()=>({...header,
+    let guidance:unknown;
+    const finish=()=>({...header,guidance,
       bookSettings:{state:settings?.electronicBookState,code:settings?.electronicBookCode,city:settings?.issCity},
       months:months.rows.map(r=>r.competence),portfolio:portfolio.rows,documents:documents.rows.map(({payload,...d})=>{
         const detail=documentItems(payload,d.gross);
@@ -349,6 +351,11 @@ export class DepartmentDashboardController {
     }
     const {pack,version}=approved;
     fiscal.version=version;
+    // Share only selectors and citations for this company's effective pack, never the raw rules.
+    guidance={version,pack:fiscalPack,regime:regimeCode,sources:publicSources(approved.sources),
+      rules:pack.rules.filter(r=>r.match&&r.taxCode).map(r=>({
+        code:r.code,tax:r.taxCode,description:typeof r.description==='string'?r.description.slice(0,300):'',match:r.match
+      }))};
     if(!valid.length)return finish();
     const codes=new Set(pack.rules.map(r=>r.taxCode));
     for(const code of codes){
@@ -374,7 +381,7 @@ export class DepartmentDashboardController {
       if(period&&pending.length>1)notices.add(code+' · Prévia consolidada dos '+pending.length+' lotes validados. A apuração inclui todos esses lotes.');
       for(const batch of groups){
         try{
-          const items=batchItems(batch.docs,input);
+          const items=batchItems(batch.docs,{...input,taxCode:code});
           const result=calculateFiscal({competence:input.competence,regimeCode,jurisdiction:{type:jurisdictionType,code:jurisdictionCode},items},{...pack,rules},prior);
           fiscal.taxes.push({lines:result.lines,regime:regimeCode,sources:approved.sources,version,batch:batch.id,code,status:'preview',tax:result.totalTaxCents,credits:result.totalCreditsCents,
             base:result.lines.reduce((n,l)=>n+BigInt(l.baseCents),0n).toString()});
