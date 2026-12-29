@@ -2,7 +2,7 @@ import type {FormData} from './department-actions';
 import type {Records} from '../app/departments/operations/reports';
 
 export const layouts={
-  payrollCalculate:'cnpj;competencia;matricula;dependentes;adiantamento;rubrica;quantidade;valor',
+  payrollCalculate:'cnpj;competencia;matricula;dependentes;adiantamento;rubrica;quantidade;valor;data_trabalhada',
   accountingJournal:'cnpj;competencia;conta;debito;credito',
   accountingReconcile:'cnpj;competencia;conta;id;data;valor;referencia'
 };
@@ -35,37 +35,48 @@ function cells(line:string){
 }
 const clean=(s:string)=>s.replace(/[./\s-]/g,'').toUpperCase();
 export function readPeriodFiles(kind:Layout,files:{name:string;text:string}[],data:Records,form:FormData){
-  const head=layouts[kind].split(';');
   const rows:FormData[]=[],people=new Map<string,FormData>(),unique=new Set<string>();
   const staff=pendingStaff(data,String(form.employerId??''));
+  const byCode=new Map<string,typeof staff[number]|null>();
+  for(const person of staff)byCode.set(person.code,byCode.has(person.code)?null:person);
+  const dates=new Map<string,Set<string>>();
   if(kind==='payrollCalculate'&&(!form.employerId||form.runType!=='MONTHLY'))throw Error('Selecione o empregador da folha mensal.');
   for(const file of files){
     const lines=file.text.replace(/^\uFEFF/,'').split(/\r?\n/);
-    if(lines.shift()?.trim().toLowerCase()!==layouts[kind])throw Error(file.name+' · Use o cabeçalho do modelo.');
+    const header=lines.shift()?.trim().toLowerCase()??'';
+    if(header!==layouts[kind]&&!(kind==='payrollCalculate'&&header+';data_trabalhada'===layouts[kind]))
+      throw Error(file.name+' · Use o cabeçalho do modelo.');
+    const head=header.split(';');
     for(const [i,line] of lines.entries()){
       if(!line.trim())continue;
       try{
         const parts=cells(line);
+        if(kind==='payrollCalculate'&&head.at(-1)==='data_trabalhada'&&parts.length===head.length-1)parts.push('');
         if(parts.length!==head.length)throw Error('Número de colunas incorreto.');
         const get=(name:string)=>parts[head.indexOf(name)]!;
         if(!data.company?.cnpj||clean(get('cnpj'))!==clean(data.company.cnpj)||get('competencia')!==data.competence)
           throw Error('Empresa ou competência divergente.');
         if(kind==='payrollCalculate'){
-          const matches=staff.filter(person=>person.code===get('matricula'));
-          if(matches.length!==1)throw Error('Matrícula ausente, ambígua, inativa ou já processada.');
-          const person=matches[0]!,dep=get('dependentes'),advance=decimal(get('adiantamento'));
+          const person=byCode.get(get('matricula'));
+          if(!person)throw Error('Matrícula ausente, ambígua, inativa ou já processada.');
+          const dep=get('dependentes'),advance=decimal(get('adiantamento'));
           if(!/^\d{1,2}$/.test(dep)||BigInt(advance)<0n)throw Error('Confira dependentes e adiantamento.');
           const previous=people.get(person.id);
           if(previous&&(previous.advancePaidCents!==advance||previous.dependentCount!==Number(dep)))throw Error('Dados divergentes na mesma matrícula.');
           const emp=previous??{employeeId:person.id,dependentCount:Number(dep),advancePaidCents:advance,events:[]};
           const rubric=get('rubrica'),qty=get('quantidade'),amount=get('valor');
-          if(unique.has(person.id+'|'+rubric))throw Error('Rubrica ou matrícula repetida.');
-          unique.add(person.id+'|'+rubric);
-          if(!rubric&&(qty||amount))throw Error('Informe a rubrica.');
+          const workDate=get('data_trabalhada')??'';
+          if(workDate&&(!/^\d{4}-\d\d-\d\d$/.test(workDate)||!workDate.startsWith(data.competence+'-')||
+            !Number.isFinite(Date.parse(workDate))||new Date(workDate).toISOString().slice(0,10)!==workDate))
+            throw Error('Informe uma data trabalhada da competência em AAAA-MM-DD.');
+          const key=person.id+'|'+rubric,seen=dates.get(key)??new Set<string>();
+          if(seen.has(workDate)||seen.has('')||(!workDate&&seen.size))throw Error('Rubrica ou matrícula repetida.');
+          dates.set(key,seen.add(workDate));
+          if(!rubric&&(qty||amount||workDate))throw Error('Informe a rubrica.');
           if(rubric){
             if(form.includeApprovedTimeEntries&&data.time?.some(t=>t.code===person.code&&t.employer===person.employer&&t.rubric===rubric&&t.status==='approved'))
               throw Error('A rubrica já está no ponto aprovado. Confira para evitar duplicidade.');
-            const event:FormData={rubricCode:rubric};
+            const event:FormData={rubricCode:rubric,...(workDate?{workDate}:{})};
             if(qty){
               event.quantityMilli=Number(decimal(qty,3));
               if(event.quantityMilli<=0)throw Error('Quantidade deve ser positiva.');

@@ -42,9 +42,8 @@ export function hourlyDivisorFor(rubric:PayrollRubric,competence:string,workDate
   const at=(date:string)=>rubric.hourlyDivisors!.filter(r=>r.validFrom<=date)
     .sort((a,b)=>a.validFrom.localeCompare(b.validFrom)).at(-1)?.divisor??rubric.hourlyDivisor;
   if(workDate)return at(workDate);
-  const last=new Date(Date.UTC(Number(competence.slice(0,4)),Number(competence.slice(5)),0)).toISOString().slice(0,10);
   const first=at(competence+'-01');
-  if(first!==at(last))
+  if(rubric.hourlyDivisors.some(r=>r.validFrom.startsWith(competence+'-')&&r.divisor!==first))
     throw new Error('O divisor de horas muda nesta competência. Informe a data trabalhada da rubrica '+rubric.code+'.');
   return first;
 }

@@ -1,4 +1,4 @@
-// Installs only the two controlled companies in the local development office.
+// Local development only. The portfolio and the two closing controls are separate fixtures.
 // No production endpoints, transmissions, payment orders or changes to existing records.
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -38,6 +38,7 @@ const defaults=new CalculationDefaultsController(db);
 const tenant='00000000-0000-4000-8000-000000000001';
 const user=process.env.ORBE_AUTOMATION_USER_ID;
 const key='DEMO26-';
+const portfolio=process.argv.includes('--portfolio');
 const companies={
   A:{name:'Controle A · Teste ORBE',cnpj:'99002601000109'},
   B:{name:'Controle B · Teste ORBE',cnpj:'99002602000145'}
@@ -82,6 +83,10 @@ async function upload(c,tag){
 
 async function install(){
   await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[tenant+':orbe-demo-2026']);
+  if(portfolio){
+    const {installPortfolio}=await import('./lib/demo-portfolio.mjs');
+    return installPortfolio({db,one,tenant,user,as,engine,defaults,documents,storage,root});
+  }
   const existing=await db.query('SELECT id,cnpj,legal_name AS name FROM core.establishments WHERE tenant_id=$1 AND (cnpj=ANY($2) OR legal_name=ANY($3))',
     [tenant,Object.values(companies).map(c=>c.cnpj),Object.values(companies).map(c=>c.name)]);
   if(existing.rowCount){
@@ -166,6 +171,7 @@ try{
     });
     throw error;
   }
+  if(!portfolio){
   const references=await db.withTenantContext(user,tenant,verifyStored);
   const dir=resolve(root,'var/controle-2026');
   await mkdir(dir,{recursive:true});
@@ -175,4 +181,5 @@ try{
     catch(error){if(error.code!=='EEXIST')throw error;assert.deepEqual(JSON.parse(readFileSync(output,'utf8')),reference);}
   }
   console.log('Referências para comparar no Contábil em',dir);
+  }
 }finally{await pool.end();}

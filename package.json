@@ -22,6 +22,7 @@
     "test:p0p3": "pnpm --filter @orbe/api exec tsx --test test/engines.test.ts test/department-operations.test.ts test/saas-billing.test.ts",
     "test:backup-crypto": "node --test scripts/test/backup-crypto.test.mjs",
     "seed:2026": "node scripts/seed-2026.mjs",
+    "seed:portfolio": "node scripts/seed-2026.mjs --portfolio",
     "test:2026:live": "node scripts/check-2026-ui.mjs --live",
     "test:2026": "node scripts/check-2026-ui.mjs",
     "test:integration-worker-rules": "node --test scripts/test/integration-worker-rules.test.mjs",

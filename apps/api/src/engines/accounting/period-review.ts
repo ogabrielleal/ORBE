@@ -49,7 +49,6 @@ export async function statementSnapshot(db:TenantDatabaseService,input:Statement
   if(!trial.balanced)throw new ConflictException('O razão do período está desequilibrado. Confira os lançamentos.');
   const mapped=new Set(codes);
   const lines=posted.filter(line=>mapped.has(line.accountCode));
-  const ledgerVersion=sha256({lines,mapping:input.mapping,start});
   // Read apart from the ledger lines: a new column there would change every stored ledgerVersion.
   const types=!trial.accounts.length?{rows:[]}:await db.query<{code:string;type:string}>(`SELECT account_code AS code,account_type AS type
     FROM accounting.chart_of_accounts WHERE tenant_id=$1 AND account_code=ANY($2::text[])`,
@@ -57,6 +56,9 @@ export async function statementSnapshot(db:TenantDatabaseService,input:Statement
   const typeOf=new Map(types.rows.map(r=>[r.code,r.type]));
   const coverage=statementCoverage(input.statementType,
     trial.accounts.map(a=>({...a,accountType:typeOf.get(a.accountCode)??''})),mapped);
+  // Preserve versions of complete statements. Unmapped balances also affect the review.
+  const ledgerVersion=sha256({lines,mapping:input.mapping,start,
+    ...(coverage.unmappedAccounts.length?{unmappedAccounts:coverage.unmappedAccounts}:{})});
   try{
     const result=buildFinancialStatement({statementType:input.statementType,competence:input.competence,
       mapping:input.mapping,balances:trial.accounts.map(a=>({accountCode:a.accountCode,balanceCents:a.balanceCents}))});
@@ -83,7 +85,7 @@ export async function statementReviews(db:TenantDatabaseService,period:Period){
     const current=row.closed?result:await statementSnapshot(db,input);
     const stale=!row.closed && (!result.ledgerVersion || result.ledgerVersion!==current.ledgerVersion);
     reviews.push({id:row.id,status:row.status,type:input.statementType,start:input.periodStart,
-      mapping:input.mapping,lines:result.rows,total:result.totalCents,stale,warnings:result.warnings??[],
+      mapping:input.mapping,lines:result.rows,total:result.totalCents,stale,warnings:current.warnings??[],
       difference:String(BigInt(current.totalCents)-BigInt(result.totalCents))});
   }
   return reviews;

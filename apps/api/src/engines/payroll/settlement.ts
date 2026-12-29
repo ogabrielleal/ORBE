@@ -21,7 +21,9 @@ export interface SettlementInput {
   /** Terminations only: alimony withheld from the thirteenth salary, which is taxed apart. */
   alimonyThirteenthCents?:Cents;
 }
-type FixedTax={base:bigint;reduction:bigint;tax:bigint};
+type FixedTax={base:bigint;reduction:bigint;tax:bigint;adjustment?:{
+  originalBaseCents:string;revisedBaseCents:string;revisedReductionCents:string;additionalTaxCents:string;
+}};
 function money(value:Cents, field:string) {
   const n=toBigIntCents(value,field);
   if (n<0n) throw new Error(field+' não pode ser negativo.');
@@ -100,11 +102,11 @@ export function settleLines(input:SettlementInput,pack:PayrollRulePack,lines:Lin
     if (paid>prior) throw new Error('INSS já retido superior à base anterior.');
     const inss=contribution(pack,base.social+prior)-paid;
     if (inss<0n) throw new Error('Revisar INSS anterior antes de processar.');
-    const {base:taxable,reduction,tax}=fixedTax?.get(group)??incomeTax(input,pack,base.taxable,inss,alimonies.get(group)??0n);
+    const {base:taxable,reduction,tax,adjustment}=fixedTax?.get(group)??incomeTax(input,pack,base.taxable,inss,alimonies.get(group)??0n);
     const depositBase=base.fgts-(annual?fgtsAdvance:0n);
     if(depositBase<0n) throw new Error('Base de FGTS antecipada excede o valor incidente.');
     const deposit=fgtsDeposit(depositBase,pack.fgtsRateBps);
-    details.push({group,socialSecurityBaseCents:asCents(base.social),socialSecurityCents:asCents(inss),
+    details.push({group,...(adjustment?{adjustment}:{}),socialSecurityBaseCents:asCents(base.social),socialSecurityCents:asCents(inss),
       incomeTaxBaseCents:asCents(taxable),incomeTaxReductionCents:asCents(reduction),
       incomeTaxCents:asCents(tax),fgtsBaseCents:asCents(depositBase),fgtsCents:asCents(deposit)});
     social+=inss; withheld+=tax; fgts+=deposit;
@@ -174,7 +176,7 @@ export function vacationNet(input:SettlementInput & {days:number;tax?:{plan:Vaca
   if(!input.tax)return {...result,...settleLines(input,pack,lines)};
   const {plan,index}=input.tax,share=plan.parts[index];
   if(!share||share.days!==input.days)throw new Error('Os dias de férias divergem do recibo calculado na primeira competência.');
-  const planned={base:BigInt(share.incomeTaxBaseCents),reduction:BigInt(share.incomeTaxReductionCents),tax:BigInt(share.incomeTaxCents)};
+  const planned:FixedTax={base:BigInt(share.incomeTaxBaseCents),reduction:BigInt(share.incomeTaxReductionCents),tax:BigInt(share.incomeTaxCents)};
   const gross=BigInt(result.grossCents)-BigInt(share.grossCents);
   if(gross<0n)throw new Error('A remuneração das férias diminuiu desde a primeira competência. Revise o recibo antes de continuar.');
   if(gross>0n){
@@ -185,6 +187,13 @@ export function vacationNet(input:SettlementInput & {days:number;tax?:{plan:Vaca
     const revised=incomeTax(input,pack,BigInt(plan.taxableCents)+total('incomeTax')-BigInt(share.taxableCents),
       BigInt(plan.socialSecurityCents)+inss-BigInt(share.socialSecurityCents),BigInt(plan.alimonyCents));
     const extra=revised.tax-BigInt(plan.incomeTaxCents);
+    const originalBase=plan.parts.reduce((s,p)=>s+BigInt(p.incomeTaxBaseCents),0n);
+    const originalReduction=plan.parts.reduce((s,p)=>s+BigInt(p.incomeTaxReductionCents),0n);
+    // Record only the difference in this month. Earlier allocations stay unchanged.
+    planned.base+=revised.base-originalBase;
+    planned.reduction+=revised.reduction-originalReduction;
+    planned.adjustment={originalBaseCents:asCents(originalBase),revisedBaseCents:asCents(revised.base),
+      revisedReductionCents:asCents(revised.reduction),additionalTaxCents:asCents(extra>0n?extra:0n)};
     if(extra>0n)planned.tax+=extra;
   }
   return {...result,...settleLines({...input,alimonyCents:share.alimonyCents},pack,lines,0n,new Map([['VACATION',planned]]))};
