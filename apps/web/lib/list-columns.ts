@@ -56,8 +56,8 @@ export function toneOf(text:string):Tone{
   const value=text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   if(/cancel|rejeit|reprov|diverg|deslig|vencid|atras|falh|critic|desativ|revogad|substituid/.test(value))return 'bad';
   if(/inativ|arquivad|encerrad|suspens/.test(value))return 'plain';
-  if(/revis|pendent|analise|fila|agendad|planej|implant|admiss|solicit|recebid|previa|rascunho|preparad|andamento|aguard|conferir|triagem|execucao|correcao|aberto|parcial/.test(value))return 'wait';
-  if(/aprovad|validad|fechad|ativ|confere|postad|pag[oa]\b|transmitid|sem alertas|conclu|entregue|publicad|resolvid|concili|enviad|verificad/.test(value))return 'good';
+  if(/revis|pendent|analise|fila|agendad|planej|implant|admiss|solicit|recebid|previa|rascunho|preparad|andamento|aguard|conferir|triagem|execucao|correcao|aberto|parcial|\bfalta/.test(value))return 'wait';
+  if(/aprovad|validad|fechad|ativ|confere|postad|pag[oa]\b|transmitid|sem alertas|conclu|entregue|publicad|resolvid|concili|enviad|verificad|\bcomplet[ao]/.test(value))return 'good';
   return 'plain';
 }
 

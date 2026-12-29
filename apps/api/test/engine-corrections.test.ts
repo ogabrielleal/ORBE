@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { calculatePayroll, hourlyDivisorFor, type PayrollEvent, type PayrollRubric, type PayrollRulePack } from '../src/engines/payroll/payroll.engine.js';
-import { partnerNet, terminationNet, thirteenthNet, vacationNet, vacationTaxPlan } from '../src/engines/payroll/settlement.js';
+import { partnerNet, terminationNet, thirteenthNet, vacationNet, vacationShift, vacationTaxPlan } from '../src/engines/payroll/settlement.js';
 import { vacationParts } from '../src/engines/payroll/vacation-split.js';
 import { checkPayrollConfig } from '../src/engines/payroll/validate-config.js';
 import { calculateFiscal, type FiscalRule } from '../src/engines/fiscal/fiscal.engine.js';
@@ -138,6 +138,26 @@ test('férias em mais de um mês retêm o IRRF do recibo inteiro', () => {
   assert.equal(shared.parts.reduce((sum, p) => sum + Number(p.alimonyCents), 0), 100001);
 });
 
+test('reajuste no meio de férias em três meses soma o IRRF do recibo integral', () => {
+  const config=example.events.vacation,parts=[1,28,1].map((days,i)=>({competence:'2026-0'+(i+1),days}));
+  const plan=vacationTaxPlan({employeeId:'A'},350000,example,config,parts);
+  const run=(index:number,months:number[],results:ReturnType<typeof vacationNet>[],salary=400000)=>vacationNet({employeeId:'A',days:parts[index]!.days,
+    tax:{plan,index,before:vacationShift(plan,months.map((m,i)=>({index:m,result:results[i]!})))}},salary,example,config);
+  const first=run(0,[],[],350000);
+  // The whole receipt at the salaries actually paid: 1 day at 3.500 and 29 days at 4.000.
+  const paid=(results:ReturnType<typeof vacationNet>[])=>results.reduce((n,r)=>n+Number(r.incomeTaxCents),0);
+  const lines=(results:ReturnType<typeof vacationNet>[])=>results.flatMap(r=>r.lines).reduce((n,l)=>n+Number(l.amountCents),0);
+  for(const [a,b] of [[1,2],[2,1]] as const){
+    const second=run(a,[0],[first]),third=run(b,[0,a],[first,second]),all=[first,second,third];
+    const details=all.map(r=>r.details[0]!),inss=details.reduce((n,d)=>n+Number(d.socialSecurityCents),0);
+    const whole=vacationTaxPlan({employeeId:'A'},350000,example,config,parts);
+    assert.ok(lines(all)>Number(whole.grossCents));
+    assert.equal(paid(all),11337);
+    assert.equal(details.reduce((n,d)=>n+Number(d.incomeTaxBaseCents),0),Number(third.details[0]!.adjustment!.revisedBaseCents));
+    assert.ok(inss>0);
+  }
+});
+
 test('a revisão aberta identifica contas novas mesmo sem alteração nas linhas mapeadas',async()=>{
   const input:StatementInput={statementType:'BALANCE_SHEET',competence:'2026-12',establishmentId:'X',
     mapping:['1','2'].map(code=>({lineCode:code,label:'Conta '+code,lineType:'DETAIL',accountCodes:[code]}))};
@@ -170,7 +190,10 @@ test('o mês seguinte das férias usa o cálculo gravado na competência de iní
   assert.equal((await split([], '2026-11')).get('E')!.index, 0);
   await assert.rejects(split([], '2026-12'), /Calcule primeiro/);
   await assert.rejects(split([{competence:'2026-12', plan:null}], '2026-11'), /mês seguinte/);
-  assert.deepEqual((await split([{competence:'2026-11', plan:{ok:1}}], '2026-12')).get('E')!.plan, {ok:1});
+  const config = example.events.vacation, parts = [{competence:'2026-11', days:5}, {competence:'2026-12', days:15}];
+  const plan = vacationTaxPlan({employeeId:'E'}, 900000, example, config, parts);
+  const result = vacationNet({employeeId:'E', days:5, tax:{plan, index:0}}, 900000, example, config);
+  assert.deepEqual((await split([{competence:'2026-11', plan, result}], '2026-12')).get('E')!.plan, plan);
   assert.equal((await split([{competence:'2026-11', plan:null}], '2026-12')).get('E')!.plan, undefined);
   assert.equal((await split([], '2026-12', [{id:'L', startsOn:'2026-12-01', endsOn:'2026-12-20'}])).size, 0);
   await assert.rejects(split([], '2026-12', [...periods, {id:'M', startsOn:'2026-12-20', endsOn:'2026-12-24'}]), /separadamente/);

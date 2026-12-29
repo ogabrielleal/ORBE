@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { actions, catalogAction, ruleReviewAction, departmentRequest } from '../lib/department-actions.ts';
+import { actions, catalogAction, corporateDocumentsAction, decisionActions, ruleReviewAction, departmentRequest } from '../lib/department-actions.ts';
 import { apiRequest, documentBlob } from '../lib/api.ts';
 
 const id = '10000000-0000-4000-8000-000000000001';
@@ -12,7 +12,7 @@ test('department forms match the methods and paths exposed by the controller', (
   const prefix = source.match(/@Controller\(['"]([^'"]+)['"]\)/)[1];
   const routes = [...source.matchAll(/@(Get|Post|Patch|Put|Delete)\(['"]([^'"]+)['"]\)/g)]
     .map(([,method,path]) => method.toUpperCase() + ' /' + prefix + '/' + path.replace(':caseId', ':id'));
-  const forms = [...Object.values(actions),catalogAction,ruleReviewAction].map(action => action.method + ' ' + action.path);
+  const forms = [...Object.values(actions),catalogAction,ruleReviewAction,corporateDocumentsAction,...Object.values(decisionActions)].map(action => action.method + ' ' + action.path);
   assert.equal(actions.partnerPay.body.runType,'PRO_LABORE');
   assert.deepEqual([...new Set(forms)].sort(), routes.sort());
 });

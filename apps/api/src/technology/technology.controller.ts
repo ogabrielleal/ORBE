@@ -37,6 +37,7 @@ export class TechnologyController {
  @Get('bi/dashboard') biDashboard(@Req() r:AuthenticatedRequest){return this.s.biDashboard(this.actor(r));}
  @Get('bi/dashboards') dashboards(@Req() r:AuthenticatedRequest){return this.s.listDashboards(this.actor(r));}
  @Post('bi/dashboards') createDashboard(@Req() r:AuthenticatedRequest,@Body() b:any){return this.s.createDashboard(this.actor(r),b);}
+ @Get('bi/reports') reports(@Req() r:AuthenticatedRequest){return this.s.listReports(this.actor(r));}
  @Post('bi/reports') createReport(@Req() r:AuthenticatedRequest,@Body() b:any){return this.s.createReport(this.actor(r),b);}
  @Get('bi/report-runs') reportRuns(@Req() r:AuthenticatedRequest){return this.s.reportRuns(this.actor(r));}
  @Get('bi/report-runs/:id') reportRunDetails(@Req() r:AuthenticatedRequest,@Param('id') id:string){return this.s.reportRunDetails(this.actor(r),id);}

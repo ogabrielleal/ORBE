@@ -48,6 +48,8 @@ const envSchema = z.object({
   ORBE_KEYCLOAK_TARGET_REALM: z.string().default('orbe'),
   ORBE_OUTBOUND_ALLOWED_HOSTS: z.string().default(''),
   ORBE_DOCUMENT_STORAGE_PATH: z.string().default('../../var/documents'),
+  // Consulta de CNPJ em serviço de terceiros. Ative só após validação de Segurança e Compliance.
+  ORBE_CNPJ_LOOKUP: z.enum(['off','brasilapi']).default('off'),
   ORBE_BACKUP_DIR: z.string().default('../../backups'),
   ORBE_BACKUP_ENCRYPTION_KEY: z.string().optional(),
   ORBE_BACKUP_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(30),

@@ -51,5 +51,5 @@ test('os nomes do resumo existem nas colunas dos relatórios',()=>{
 
 test('as situações usam a cor correspondente',()=>{
   for(const [text,tone] of [['Validado','good'],['Sem alertas','good'],['Em revisão','wait'],['2 pontos a conferir','wait'],
-    ['Cancelado','bad'],['Divergência','bad'],['Inativo','plain'],['Sem base','plain']])assert.equal(toneOf(text),tone,text);
+    ['Cancelado','bad'],['Divergência','bad'],['Inativo','plain'],['Faltam 3 itens','wait'],['Completa','good'],['Sem base','plain']])assert.equal(toneOf(text),tone,text);
 });

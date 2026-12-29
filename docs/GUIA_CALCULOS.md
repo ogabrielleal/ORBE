@@ -20,7 +20,7 @@ As informações de RBT12 e FS12 são temporárias. Quando solicitadas, preencha
 
 ## Como configurar
 
-1. Entre em [Operações departamentais](http://localhost:3000/departments/operations) e abra **Configurações de cálculo** no topo. Escolha o CNPJ. Cadastre primeiro o estabelecimento ativo em Administração → Carteira e o empregador em DP, se necessário. O painel requer permissões de gestão de regras e cálculo de folha.
+1. Entre em [Operações departamentais](http://localhost:3000/departments/operations) e abra **Configurações de cálculo** no topo. Escolha o CNPJ. Cadastre primeiro o estabelecimento ativo em Administração → Carteira e o empregador em DP, se necessário. O painel requer gestão de regras e cálculo no departamento correspondente. Veja [Configuração das empresas](CONFIGURACAO_EMPRESAS.md).
 2. Defina o empregador, a categoria, o pacote de folha e o perfil de rescisão. Para pró-labore, cadastre a matrícula do sócio com a categoria `PRO_LABORE`. Selecione essa matrícula e informe o valor bruto mensal em reais, por exemplo `2500,00`. O painel guarda um sócio preferencial por estabelecimento. Outros sócios podem ser informados no lançamento.
 3. Em Fiscal e contábil, escolha pacote, regime, jurisdição e contas. Para seleção automática de regra, deixe o código da regra vazio. Informe a conta de adiantamentos para contabilizar a primeira parcela e a baixa. Clique em **Salvar como padrão**. Para alterar, edite e salve novamente. **Desfazer alterações** restaura o último padrão salvo.
 4. O navegador lembra a empresa selecionada por escritório. O banco guarda os campos compartilhados por estabelecimento e bloqueia sobrescrita de uma edição mais recente. Selecionar empresa e salvar recarregam o formulário. Uma alteração avulsa no lançamento preserva o padrão e o histórico dos cálculos.
@@ -81,6 +81,9 @@ Estas opções são explícitas. Um pacote já aprovado continua com o resultado
 | `hourlyDivisors` | Rubrica de hora extra | Lista de `validFrom` e `divisor` em ordem de data. Se o divisor mudar dentro do mês, cada evento precisa da data trabalhada em `workDate`. |
 | `excludedTaxes` | Regra `SIMPLES_PROGRESSIVE` | Retira do DAS os tributos indicados, como ICMS por substituição, usando `dasSharesBps` de cada faixa. Substitui `excludedShareBps`, que não permite detalhar a partilha. |
 | `revenueLimitCents` | Regra `SIMPLES_PROGRESSIVE` | Interrompe o cálculo quando a RBT12 supera o limite. A revisão da versão alerta quando o campo falta. |
+| `NO_INCIDENCE` | Método de regra fiscal | Declara que a operação não gera débito nem crédito do tributo, como compras no DAS. Exige `taxCode`, `match.operation` e a justificativa em `description`, que fica na memória de cálculo. |
+
+No Lucro Presumido, o fechamento fiscal de março, junho, setembro e dezembro exige a apuração consolidada aprovada quando o trimestre teve operações do pacote. Nos demais meses, o tributo não bloqueia.
 
 O saldo de salário na rescisão paga o salário cheio quando todos os dias do mês foram trabalhados, com 28, 29, 30 ou 31 dias.
 
@@ -92,7 +95,7 @@ Na conciliação, a ordem do extrato não altera o resultado. O movimento de dat
 
 Cadastre as informações normalizadas dos documentos na recepção do lote, incluindo natureza da operação e os atributos usados pelo pacote. As informações precisam corresponder ao arquivo ativo, verificado no GED e identificado pelo mesmo hash. Valide cada documento. Em **Apurar tributo pelo lote validado**, informe lote, pacote, código do tributo e jurisdição. Para o Simples, indique RBT12 e FS12 quando aplicável. A base padrão é o valor bruto do documento. O envio de dados normalizados pela API admite `normalizedPayload.items` com `grossCents`, `taxableBaseCents` opcional e `metadata` por linha. A soma dos valores brutos deve coincidir com o documento. Apenas a primeira apuração ativa de um tributo por lote é aceita. Faça apurações consolidadas para os regimes de lucro.
 
-Em **Configurações de cálculo → Contabilização de tributos, créditos e folha**, informe o código do tributo do lote e as contas separadas para tributo devido, saldo a recuperar, adiantamentos, remuneração, encargos, líquido e retenções. Os campos são editáveis por operação. Salve para que os próximos formulários reutilizem os códigos.
+Em **Configurações de cálculo → Contabilização de tributos, créditos e folha**, escolha as contas separadas para tributo devido, saldo a recuperar, adiantamentos, remuneração, encargos, líquido e retenções. Os campos são editáveis por operação. Salve para que os próximos formulários reutilizem os códigos.
 
 ## Resultados da execução local
 

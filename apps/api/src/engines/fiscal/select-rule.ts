@@ -2,6 +2,7 @@ export const dimensions=['operation','cfop','ncm','cest','cst','csosn','origin',
 export type Dimension=typeof dimensions[number];
 export interface FiscalMatch {
   code:string;
+  taxCode?:string;
   match?:Partial<Record<Dimension,string>>;
 }
 export function validateSelector(rule:FiscalMatch){
@@ -15,8 +16,9 @@ export function validateSelector(rule:FiscalMatch){
   }
 }
 export function selectRule<T extends FiscalMatch>(rules:T[],metadata:Record<string,unknown>,requested?:string):T{
-  const automatic=rules.filter(r=>r.match);
   const explicit=requested?rules.find(r=>r.code===requested):undefined;
+  // A requested rule competes only with rules of the same tax. The operations of IBS and CBS do not hide the result of IRPJ.
+  const automatic=rules.filter(r=>r.match&&(!explicit?.taxCode||r.taxCode===explicit.taxCode));
   if(requested&&!explicit) throw new Error('Regra fiscal inexistente: '+requested);
   if(!automatic.length && explicit)return explicit;
   const candidates=automatic.filter(r=>Object.entries(r.match!).every(([k,v])=>metadata[k]===v));

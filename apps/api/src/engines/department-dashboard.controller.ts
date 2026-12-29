@@ -369,7 +369,7 @@ export class DepartmentDashboardController {
       bookSettings:{state:settings?.electronicBookState,code:settings?.electronicBookCode,city:settings?.issCity},
       months:months.rows.map(r=>r.competence),portfolio:portfolio.rows,documents:documents.rows.map(({payload,...d})=>{
         const detail=documentItems(payload,d.gross);
-        const analysis=d.synced&&!d.sieg_event&&(d.status==='received'||stale.has(d.id))?classify(d.type,payload,d.gross,d.date,d.key):undefined;
+        const analysis=!d.sieg_event&&(d.status==='received'||stale.has(d.id))&&(d.synced||(detail.explicit&&!closed))?classify(d.type,payload,d.gross,d.date,d.key):undefined;
         const savedReview=d.synced&&['validated','posted'].includes(d.status)?payload?.siegReview:undefined;
         const reviewed=savedReview&&!stale.has(d.id)?{analysis:savedReview.analysis,decisions:savedReview.decisions}:undefined;
         return {...d,...detail,analysis,reviewed,recheck:stale.has(d.id),cancelled:detail.cancelled||!!d.sieg_event,eligible:!d.sieg_event&&!stale.has(d.id)&&d.status==='validated'&&eligible.has(d.batch)};
@@ -397,8 +397,8 @@ export class DepartmentDashboardController {
       if(d.synced&&!d.sieg_event&&d.status==='validated'&&!currentReview(d.payload?.siegReview?.analysis,fiscalPack,version,regimeCode))stale.add(d.id);
     }
     if(stale.size)notices.add('O pacote mudou desde a validação. Confira novamente os itens do SIEG antes de apurar.');
-    if(awaiting||stale.size){
-      try{classify=siegClassifier({index:await productIndex(),pack:fiscalPack,version,regime:regimeCode,rules:catalog});}
+    if(awaiting||stale.size||documents.rows.some(d=>d.status==='received')){
+      try{classify=siegClassifier({memory:await this.engine.productMemory(header.company.id),index:await productIndex(),pack:fiscalPack,version,regime:regimeCode,rules:catalog});}
       catch(e){
         if(!(e instanceof ConflictException))throw e;
         notices.add('Catálogo local indisponível. Revise os itens do SIEG manualmente.');

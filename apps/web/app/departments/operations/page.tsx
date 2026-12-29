@@ -17,7 +17,11 @@ type Membership = { tenantId: string; legalName: string };
 import { PeriodInput } from './period-workflow';
 import { FiscalGrid, SavedReview } from './fiscal-grid';
 import { GedPicker } from './ged-picker';
-import { suggestOperation } from '@/lib/item-analysis';
+import { Picker } from '@/components/picker';
+import { displayValue } from '@/lib/display-labels';
+import type { Choice as ListChoice } from '@/lib/choices';
+import { useCorporateLists } from './corporate-lists';
+import { rememberedChanges,suggestOperation } from '@/lib/item-analysis';
 import { actions, ruleReviewAction, newFiscalDocument, newTaxItem, payrollFields, departmentRequest, movement, specialEmployee, statementLine, type FormData, type ActionKey, type JsonValue } from '../../../lib/department-actions';
 
 const fieldLabels: Record<string,string> = {
@@ -92,7 +96,7 @@ function arrayTemplate(path:string, actionKey:ActionKey):JsonValue {
   if(path==='employees'&&actionKey==='partnerPay')return {employeeId:'',grossCents:'0',otherContributionBaseCents:'0',dependentCount:0,otherDeductionsCents:'0'};
   if(path==='employees'&&(actionKey==='payrollCalculate'||actionKey==='payrollSpecial'))return actionKey==='payrollSpecial'?specialEmployee:{employeeId:'',dependentCount:0,advancePaidCents:'0',correctedSalaryCents:'0',events:[]};
   if(path.endsWith('.events')||path==='events')return {rubricCode:'HORA_EXTRA',quantityMilli:1000,workDate:''};
-  if(path==='documents'&&actionKey==='corporateValidate')return {requirementCode:'DOCUMENTO-OBRIGATORIO',documentId:'UUID-DOCUMENTO-GED'};
+  if(path==='documents'&&actionKey==='corporateValidate')return {requirementCode:'DOCUMENTO-OBRIGATORIO',documentId:''};
   if(path==='documents')return newFiscalDocument();
   if(actionKey==='fiscalBatch'&&path.endsWith('.items'))return newTaxItem();
   if(path==='rules.progressions')return {code:'BIENIO',minimumServiceMonths:24,adjustmentBps:200};
@@ -150,6 +154,9 @@ function FormEditor({label,value,onChange,path,actionKey}:{label:string;value:Js
         <div className="engine-department-grid">{fields(true)}</div></details>
     </fieldset>;
   }
+  const lists=useContext(CorporateContext),listed=path.split('.').at(-1)??'';
+  if(lists&&Object.hasOwn(lists,listed))return <Picker label={listLabels[listed]??label} value={String(value??'')} options={lists[listed]!} change={onChange} free
+    placeholder={lists[listed]!.length?undefined:'Informe o código ou identificador'}/>;
   if(Array.isArray(value))return <fieldset className="engine-nested"><legend>{label}</legend>{value.map((item,index)=><div className="engine-array-item" key={`${path}-${index}`}><FormEditor label={`${label} ${index+1}`} value={item} path={`${path}.${index}`} actionKey={actionKey} onChange={next=>onChange(value.map((old,i)=>i===index?next:old))}/><button type="button" className="secondary" onClick={()=>{if(window.confirm('Remover o item '+(index+1)+' deste rascunho?'))onChange(value.filter((_,i)=>i!==index));}}>Remover item</button></div>)}<button type="button" className="secondary" onClick={()=>onChange([...value,month&&path==='documents'&&actionKey==='fiscalBatch'?{...(arrayTemplate(path,actionKey) as FormData),competence:month,issuedAt:month+'-01'}:arrayTemplate(path,actionKey)])}>Adicionar item</button></fieldset>;
   if(value!==null&&typeof value==='object')return <fieldset className="engine-nested"><legend>{label}</legend>{Object.entries(value).map(([key,child])=><FormEditor key={`${path}.${key}`} label={actionKey==='fiscalFromBatch'&&key==='documentBatchId'?'Lote fiscal validado (UUID)':humanize(key)} value={child} path={path?`${path}.${key}`:key} actionKey={actionKey} onChange={next=>onChange({...value,[key]:next})}/>)}</fieldset>;
   if(path==='useBatchItems'&&actionKey==='fiscalFromBatch')return null;
@@ -177,7 +184,7 @@ function FormEditor({label,value,onChange,path,actionKey}:{label:string;value:Js
     normalSide:['DEBIT','CREDIT'], lineType:['DETAIL','SUBTOTAL'],
     statementType:['BALANCE_SHEET','INCOME_STATEMENT','CASH_FLOW'],
     documentType:['NFE','NFCE','NFSE','CTE','CFE','OTHER'],sourceCode:['PORTAL','MANUAL','INTEGRATION','MIGRATION'],decision:(actionKey==='fiscalReview'||actionKey==='corporateReview')?['validated','rejected']:['approved','rejected'],jurisdictionType:actionKey==='rulesCreate'?['NATIONAL','FEDERAL','STATE','MUNICIPAL','EMPLOYER','CUSTOM']:['FEDERAL','STATE','MUNICIPAL','OTHER'],instrumentType:['CCT','ACT','POLICY'],nature:['EARNING','DEDUCTION','EMPLOYER_CHARGE'],leaveType:['VACATION','SICK_LEAVE','MATERNITY','PATERNITY','UNPAID','OTHER'],status:actionKey==='corporateTransition'?['pending_documents','ready_review','protocolled','under_analysis','requirement','approved','rejected','closed','cancelled']:['in_progress','prepared','reviewed','approved','transmitted','cancelled']};
-  if(options[leaf])return <label className="engine-label">{label}<select value={stringValue} onChange={e=>onChange(e.target.value)}>{options[leaf].map(option=><option key={option} value={option}>{captions[option]??option}</option>)}</select></label>;
+  if(options[leaf])return <label className="engine-label">{label}<select value={stringValue} onChange={e=>onChange(e.target.value)}>{options[leaf].map(option=><option key={option} value={option}>{captions[option]??(actionKey.startsWith('corporate')?displayValue('status',option):option)}</option>)}</select></label>;
   return <label className="engine-label">{label}<input type={type} value={stringValue} onChange={e=>onChange(e.target.value)} placeholder={type==='text'?'Preencha este campo':''}/></label>;
 }
 
@@ -191,6 +198,9 @@ function ReadonlyResult({value,label}:{value:unknown;label:string}){
 }
 
 type Choice={value:string;text:string};
+/** Lists of the corporate forms, by field name. */
+const CorporateContext=createContext<Record<string,readonly ListChoice[]>|null>(null);
+const listLabels:Record<string,string>={establishmentId:'Empresa',rulePackCode:'Pacote de regras',requirementCode:'Exigência',documentId:'Documento'};
 const ScopeContext=createContext<{scope:Scope;employer:string}|null>(null);
 function choices(scope:Scope,field:string,employer?:string):Choice[]|undefined{
   const r=scope.records;
@@ -271,6 +281,7 @@ function scopedForm(key:ActionKey,office?:Office,scope?:Scope){
     if(previous){form.accountCode=previous.account??'';form.replacesExecutionId=previous.id;}
     form.bank=[{...movement,date:month+'-01'}];
   }
+  if(key==='fiscalReview'&&intent.target)Object.assign(form,rememberedChanges(scope.records.documents?.find(d=>d.id===intent.target)));
   if(key==='rulesCreate')form.departmentCode=scope.department.toUpperCase();
   if(key==='payrollEmployee')Object.assign(form,{employeeCode:'',fullName:'',cpf:'',admissionDate:month+'-01',monthlySalaryCents:'0',categoryCode:office?.preferences.categoryCode??''});
   if(key==='payrollLeave')Object.assign(form,{startsOn:month+'-01',endsOn:month+'-15'});
@@ -314,6 +325,7 @@ function Operations({scope,view=null,all=false}:{scope?:Scope;view?:string|null;
   const auth=useAuth();const [members,setMembers]=useState<Membership[]>([]);const [tenant,setTenant]=useState(scope?.tenant??'');const [actionKey,setActionKey]=useState<ActionKey>(() => scope?.key??initialSelection(Object.keys(actions) as ActionKey[], 'fiscalBatch',view));const [targetId,setTargetId]=useState(scope?.intent.target??(scope&&['payrollEmployee','payrollEmployees'].includes(scope.key)?scope.office.preferences.employerId??'':''));const [formData,setFormData]=useState<JsonValue>(() => scopedForm(actionKey,scope?.office,scope));const [result,setResult]=useState<unknown>(null);const [error,setError]=useState('');const [busy,setBusy]=useState(false);
   const [office,setOffice]=useState<Office|undefined>(scope?.office);
   const [reasons,setReasons]=useState<Record<string,string>>({});
+  const [remember,setRemember]=useState<number[]>([]);
   const action=actions[actionKey];
   const routeKey=initialSelection(processKeys,'fiscalBatch',view);
   const group=!all&&view===routeKey?groupOf(routeKey):'';
@@ -351,6 +363,8 @@ function Operations({scope,view=null,all=false}:{scope?:Scope;view?:string|null;
   const [documentId,setDocumentId]=useState('');
   const [attachment,setAttachment]=useState<File>();
   const [formRevision,setFormRevision]=useState(0);
+  const [listRevision,reloadLists]=useState(0);
+  const corporate=useCorporateLists(scope?'':tenant,actionKey,targetId,listRevision);
   const reviewVersion=!!scope&&!scope.demo&&['rulesActivate','rulesApprove'].includes(actionKey);
   const [snapshot,inspect]=useState<{id:string;data:unknown}>();
   useEffect(()=>{
@@ -382,6 +396,9 @@ function Operations({scope,view=null,all=false}:{scope?:Scope;view?:string|null;
     if(actionKey==='fiscalReview'&&Array.isArray(current.corrections)&&current.corrections.length&&!String(current.message??'').trim()){
       setError('Informe a justificativa e a fonte das correções.');return;
     }
+    if(actionKey==='corporateValidate'&&!current.establishmentId){setError('Escolha a empresa do processo.');return;}
+    if(actionKey==='corporateReview'&&!documentId){setError('Escolha o documento que será revisado.');return;}
+    if(actionKey==='corporateDocument'&&(!current.requirementCode||!current.documentId)){setError('Escolha a exigência e o documento.');return;}
     const invalid=document.querySelector<HTMLInputElement>('.engine-fields input[aria-invalid="true"]');
     if(invalid){invalid.focus();setError('Corrija o valor monetário destacado antes de calcular.');return;}
     setBusy(true);scope?.setBusy(true);
@@ -389,7 +406,10 @@ function Operations({scope,view=null,all=false}:{scope?:Scope;view?:string|null;
     setResult(null);
     try {
       const {path, method, body} = departmentRequest(actionKey, targetId, documentId, formData, await attachment?.text());
-      if(body&&reviewed?.analysis&&current.decision==='validated')body.siegReview={key:reviewed.analysis.key,reasons};
+      if(body&&reviewed?.analysis&&current.decision==='validated'){
+        if(reviewed.synced||remember.length)body.siegReview={key:reviewed.analysis.key,reasons};
+        if(remember.length)body.remember=remember;
+      }
       const token = await auth.getAccessToken();
       let url=path;
       if(scope&&['fiscalDocuments','fiscalBatches','fiscalObligations'].includes(actionKey)){
@@ -399,6 +419,7 @@ function Operations({scope,view=null,all=false}:{scope?:Scope;view?:string|null;
       if(scope&&actionKey==='payrollRuns'&&scope.office.preferences.employerId)url+='?employerId='+scope.office.preferences.employerId;
       const response = await apiRequest(url, token, {tenantId:tenant, method, body});
       setResult(response ?? 'Operação concluída.');
+      if(actionKey.startsWith('corporate')&&action.method!=='GET')reloadLists(n=>n+1);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao executar operação.');
     } finally {
@@ -437,7 +458,9 @@ function Operations({scope,view=null,all=false}:{scope?:Scope;view?:string|null;
       <fieldset key={formRevision} disabled={busy} className="engine-fields">
       {scope&&!scope.demo&&((actionKey==='payrollCalculate'&&current.runType==='MONTHLY')||actionKey==='accountingJournal'||actionKey==='accountingReconcile')&&
         <PeriodInput scope={scope} form={current} kind={actionKey} edit={editForm} lock={on=>{setBusy(on);scope.setBusy(on);}}/>}
-      {action.target&&records!==undefined?<ChooseRecord label={actionKey==='payrollEmployee'?'Empregador':'Registro'} value={targetId} options={records} change={id=>{setTargetId(id);setReasons({});if(actionKey==='fiscalReview')editForm({decision:'validated',message:''});}}/>:action.target&&<label className="engine-label">Identificador do registro<input value={targetId} onChange={e=>setTargetId(e.target.value)} placeholder="Informe o UUID do registro"/></label>}
+      {action.target&&records!==undefined?<ChooseRecord label={actionKey==='payrollEmployee'?'Empregador':'Registro'} value={targetId} options={records} change={id=>{setTargetId(id);setReasons({});setRemember([]);if(actionKey==='fiscalReview')editForm({decision:'validated',message:'',...rememberedChanges(scope?.records.documents?.find(d=>d.id===id)) as FormData});}}/>:action.target&&actionKey.startsWith('corporate')?<Picker label="Processo societário" value={targetId} options={corporate.cases} free
+        placeholder={corporate.cases.length?'Buscar por código, empresa ou tipo':'Identificador do processo'}
+        change={id=>{setTargetId(id);setDocumentId('');setResult(null);if(actionKey==='corporateDocument')editForm({...current,requirementCode:''});}}/>:action.target&&<label className="engine-label">Identificador do registro<input value={targetId} onChange={e=>setTargetId(e.target.value)} placeholder="Informe o UUID do registro"/></label>}
       {reviewed?.recheck&&<p role="alert">O pacote fiscal mudou. Confira os códigos já registrados e valide novamente para usar a versão vigente.</p>}
       {reviewed?.cancelled&&<p role="alert">Há indicação de cancelamento. Confira a situação oficial antes de rejeitar e informe o motivo. Havendo apuração, regularize a competência primeiro.</p>}
       {reviewVersion&&targetId&&snapshot?.id===targetId&&<section className="engine-result-group">
@@ -446,13 +469,16 @@ function Operations({scope,view=null,all=false}:{scope?:Scope;view?:string|null;
         {((snapshot.data as {warnings?:string[]}|null)?.warnings??[]).map(text=><p role="alert" key={text}>{text}</p>)}
         <pre style={{maxHeight:390,overflow:'auto',whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(snapshot.data,null,2)}</pre>
       </section>}
-      {actionKey==='corporateReview'&&<label className="engine-label">ID do documento<input value={documentId} onChange={e=>setDocumentId(e.target.value)} placeholder="UUID do documento vinculado ao processo"/></label>}
+      {actionKey==='corporateReview'&&<Picker label="Documento do processo" value={documentId} options={corporate.documents} change={setDocumentId} free disabled={!targetId||corporate.empty}
+        placeholder={!targetId?'Escolha o processo primeiro':corporate.empty?'Nenhum documento anexado':corporate.documents.length?undefined:'Identificador do documento'}
+        hint={corporate.empty?'Use “Anexar documento ao processo” antes de revisar.':undefined}/>}
       {(actionKey==='comparePeriod'||actionKey==='rulesVersion'||actionKey==='payrollEmployeeEvent')&&<label className="engine-label">
         {actionKey==='comparePeriod'?'Arquivo JSON de referência validada da empresa':actionKey==='rulesVersion'?'Arquivo JSON de regras com schemaVersion 1':'Arquivo JSON do evento'}
         <input type="file" accept=".json,application/json" onChange={e=>setAttachment(e.target.files?.[0])}/>
       </label>}
-      {Object.keys(action.body).length>0&&formData!==null&&typeof formData==='object'&&!Array.isArray(formData)?<FormEditor label="Dados da operação" value={current} path="" actionKey={actionKey} onChange={editForm}/>:null}
-      {reviewed&&scope&&current.decision==='validated'&&<SavedReview key={reviewed.id} doc={reviewed} reasons={reasons}
+      {Object.keys(action.body).length>0&&formData!==null&&typeof formData==='object'&&!Array.isArray(formData)?<CorporateContext.Provider value={actionKey.startsWith('corporate')?corporate.fields:null}><FormEditor label="Dados da operação" value={current} path="" actionKey={actionKey} onChange={editForm}/></CorporateContext.Provider>:null}
+      {reviewed&&scope&&current.decision==='validated'&&<SavedReview key={reviewed.id} doc={reviewed} reasons={reasons} remember={remember}
+        keep={(index,on)=>{setRemember(prev=>on?[...prev,index]:prev.filter(n=>n!==index));setResult(null);}}
         explain={(index,value)=>{setReasons(prev=>({...prev,[index]:value}));setResult(null);}}
         amount={(label,value,save)=><MoneyField label={label} value={value} allowEmpty onChange={v=>save(String(v))}/>}
         guide={scope.records.guidance} period={scope.month} changes={(current.corrections??[]) as FormData[]}
@@ -496,7 +522,7 @@ function Operations({scope,view=null,all=false}:{scope?:Scope;view?:string|null;
     </div>
     {tenant&&group!=='Societário'&&group!=='Regras'&&<OfficeDefaults department={preferenceScope} key={tenant} tenant={tenant} busy={busy} onSelect={o=>{setOffice(o);resetForm(actionKey,o??null);}}/>}
     {editor}
-    {group==='Societário'&&<section className="engine-card"><h2>Documentos e protocolos</h2><p>Envie os arquivos em Documentos e use o identificador para anexá-los ao processo. Registre o protocolo após o envio ao órgão responsável.</p><Link className="engine-link" href={viewLink('tasks','documents')}>Abrir documentos →</Link></section>}
+    {group==='Societário'&&<section className="engine-card"><h2>Documentos e protocolos</h2><p>Envie os arquivos em Documentos, no departamento Societário ou Geral, e anexe-os ao processo pelo nome. Registre o protocolo após o envio ao órgão responsável.</p><Link className="engine-link" href={viewLink('tasks','documents')}>Abrir documentos →</Link></section>}
     {group===''&&<section className="engine-card"><h2>Controles de produção</h2><ul><li>Fechamentos bloqueiam novas operações na competência encerrada.</li><li>Estornos criam novos lançamentos; não alteram lançamentos postados.</li><li>Depreciações exigem aprovação independente e lançamento contábil postado antes do fechamento.</li><li>Apontamentos de jornada precisam ser aprovados antes de integrar a folha.</li><li>Protocolos societários são registrados; transmissões a órgãos públicos dependem de conectores homologados.</li><li>Convenções coletivas exigem documento-fonte, aprovação independente e vigência válida.</li><li>Documentos fiscais devem estar armazenados no GED e passar pelo antivírus; o lote recebe metadados normalizados.</li></ul></section>}
     <footer>Operações sujeitas a revisão, aprovação e homologação.</footer>
   </main>;

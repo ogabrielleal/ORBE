@@ -5,6 +5,7 @@ import {useAuth} from '../../providers';
 import {available,classSource,displayNcm,loadCatalog,ncmSource,searchCatalog,type Catalog} from '@/lib/product-catalog';
 import {catalogAction,type FormData} from '@/lib/department-actions';
 import {brl,type Records} from './reports';
+import {Decisions} from './decisions';
 import s from './catalog.module.css';
 
 const date=(day:string)=>day.split('-').reverse().join('/');
@@ -61,7 +62,7 @@ type Checks={simple2026:boolean;checks:{id:string;code:string;pack:string;versio
 export function CatalogPanel({records,tenant,demo}:{records:Records;tenant:string;demo:boolean}){
   const auth=useAuth(),company=records.company,guide=records.guidance;
   const [review,show]=useState<Checks>(),[failed,fail]=useState(false);
-  const [tab,select]=useState<'search'|'company'|'checks'>('search');
+  const [tab,select]=useState<'search'|'company'|'decisions'|'checks'>('search');
   const month=records.competence;
   useEffect(()=>{
     if(!company||demo)return;
@@ -78,6 +79,7 @@ export function CatalogPanel({records,tenant,demo}:{records:Records;tenant:strin
     <div className={s.bar}>
       <button type="button" aria-pressed={tab==='search'} onClick={()=>select('search')}>Tabelas oficiais</button>
       <button type="button" aria-pressed={tab==='company'} onClick={()=>select('company')}>Produtos da empresa</button>
+      <button type="button" aria-pressed={tab==='decisions'} onClick={()=>select('decisions')}>Decisões salvas</button>
       <button type="button" aria-pressed={tab==='checks'} onClick={()=>select('checks')}>Conferir regras</button>
     </div>
     {tab==='search'&&<CatalogSearch day={month+'-01'}/>}
@@ -97,6 +99,7 @@ export function CatalogPanel({records,tenant,demo}:{records:Records;tenant:strin
         <small>{item.sku} · {item.operation} · {item.taxClass||'Sem cClassTrib'}</small>
       </div><span>{brl(item.gross)}</span></article>)}
     </div>}
+    {tab==='decisions'&&(demo||!company?<div className={s.panel}><p>Selecione uma empresa cadastrada para consultar as decisões.</p></div>:<Decisions key={company.id} company={company.id} tenant={tenant}/>)}
     {tab==='checks'&&<div className={s.panel}>
       <h4>Recálculo por versão · {month}</h4>
       {demo||failed?<p role="alert">Conferência indisponível. Confira empresa e permissões.</p>:!review?<p>Conferindo apurações…</p>:<>

@@ -16,7 +16,7 @@ export function documentItems(raw:unknown,gross:string){
     const row=object(item);
     const field=(key:string)=>text(row[key]??object(row.metadata)[key]??doc[key]??object(doc.metadata)[key]);
     return {
-      index:index+1,description:field('description'),sku:field('sku'),operation:field('operation'),
+      index:index+1,description:field('description'),sku:field('sku'),gtin:field('gtin'),crt:field('crt'),idDest:field('idDest'),operation:field('operation'),
       cfop:field('cfop'),ncm:field('ncm'),serviceCode:field('serviceCode'),cst:field('cst')||field('csosn'),
       csosn:field('csosn'),icmsCst:field('cst'),taxClass:field('taxClass'),reformCst:field('reformCst'),isClass:field('isClass'),
       cest:field('cest'),origin:field('origin'),destination:field('destination'),cnae:field('cnae'),customerType:field('customerType'),

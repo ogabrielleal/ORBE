@@ -173,7 +173,8 @@ try{
   }
   if(!portfolio){
     const references=await db.withTenantContext(user,tenant,verifyStored);
-    const dir=resolve(root,'var/controle-2026');
+    // A disposable copy keeps its references next to its temporary document storage.
+    const dir=process.env.ORBE_DISPOSABLE_DATABASE==='yes'?resolve(process.env.ORBE_DOCUMENT_STORAGE_PATH,'controle-2026'):resolve(root,'var/controle-2026');
     await mkdir(dir,{recursive:true});
     for(const {letter,reference} of references){
       const output=resolve(dir,'controle-'+letter+'-'+reference.competence+'.json');

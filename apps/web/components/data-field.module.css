@@ -1,0 +1,19 @@
+.field{grid-column:1/-1;min-width:0;margin:0;padding:14px 16px 16px;border:1px solid #d5e0e8;border-radius:12px;background:#fafcfd}
+.field legend{padding:0 6px;font-weight:700;font-size:14px;color:#193b57}
+.field p{margin:0 0 12px;font-size:13.5px;color:#536a7f}
+.field pre{max-height:180px;margin:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) auto;gap:10px;align-items:end;margin-bottom:12px}
+.row small{grid-column:1/-1;color:#a3271f;font-size:13px}
+.single{grid-template-columns:minmax(0,1fr) auto}
+.row input[readonly]{background:#eff3f6!important}
+.field .remove{width:43px;min-width:43px;min-height:43px;padding:0;border:1px solid #c8d6e0;border-radius:8px;background:#fff;color:#5a3230;font-size:20px;line-height:1;cursor:pointer}
+.field .remove:not(:disabled):hover{background:#fdf1f0!important;border-color:#b33540;color:#8f1f1a}
+.field .add{min-height:40px;padding:8px 14px;border:1px solid #b5c7d6;border-radius:8px;background:#fff;color:#193b57;font-weight:700;cursor:pointer}
+.field .add:not(:disabled):hover{background:#eef6f7;color:#005d63}
+.chosen{display:grid;gap:6px;margin:0 0 14px;padding:0;list-style:none}
+.chosen li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 4px 4px 12px;border:1px solid #dbe5ec;border-radius:9px;background:#fff;font-size:14px;overflow-wrap:anywhere}
+@media(max-width:640px){
+  .row{grid-template-columns:minmax(0,1fr) auto}
+  .row>label:first-child{grid-column:1/-1}
+  .single>label:first-child{grid-column:auto}
+}

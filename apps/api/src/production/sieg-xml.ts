@@ -37,7 +37,7 @@ function parties(root:any,model:Model){
   const cnpj=(x:any)=>clean(field(x,'CNPJ')||field(x,'Cnpj'));
   return {CnpjEmit:cnpj(emit),CnpjDest:cnpj(dest),CnpjRem:cnpj(root.rem),CnpjTom:cnpj(tomador)};
 }
-function item(det:any,model:Model,operation:string){
+function item(det:any,model:Model,operation:string,origin?:string,destination?:string){
   const cte=model==='CTE',sat=model==='CFE',p=det.prod,tax=cte?det.imp:det.imposto;
   const reform=tax?.IBSCBS,group=reform?.gIBSCBS,icms=tax?.ICMS;
   const gross=number(cte?det.vPrest?.vTPrest:sat?det.vItem??p?.vProd:p?.vProd);
@@ -48,7 +48,7 @@ function item(det:any,model:Model,operation:string){
     for(const name of ['vDesc','vRatDesc'])net-=BigInt(number(p?.[name])??0);
   }
   ensure(net>=0n);
-  return {grossCents:String(net),description:cte?'Transporte · '+operation:p?.xProd,sku:p?.cProd,
+  return {grossCents:String(net),description:cte?'Transporte · '+operation:p?.xProd,sku:p?.cProd,gtin:/^\d+$/.test(p?.cEAN??'')?p.cEAN:undefined,
     quantityMilli:number(p?.qCom,3),unit:p?.uCom,
     icmsBaseCents:number(field(icms,'vBC')),icmsCents:number(field(icms,'vICMS')),
     pisBaseCents:number(field(tax?.PIS,'vBC')),pisCents:number(field(tax?.PIS,'vPIS')),
@@ -56,7 +56,7 @@ function item(det:any,model:Model,operation:string){
     ipiBaseCents:number(field(tax?.IPI,'vBC')),ipiCents:number(field(tax?.IPI,'vIPI')),
     reformBaseCents:number(group?.vBC),ibsCents:number(group?.vIBS),cbsCents:number(group?.gCBS?.vCBS),
     isBaseCents:number(tax?.IS?.vBCIS),isCents:number(tax?.IS?.vIS),
-    metadata:{operation,cfop:cte?det.ide?.CFOP:p?.CFOP,ncm:p?.NCM,cest:p?.CEST,cst:field(icms,'CST'),
+    metadata:{operation,origin,destination,cfop:cte?det.ide?.CFOP:p?.CFOP,ncm:p?.NCM,cest:p?.CEST,cst:field(icms,'CST'),
       csosn:field(icms,'CSOSN'),reformCst:reform?.CST,taxClass:reform?.cClassTrib,isClass:tax?.IS?.cClassTribIS}};
 }
 function cancellation(tree:any,model:Model):ReadXml{
@@ -135,13 +135,13 @@ export function readSiegXml(bytes:Buffer,channel:Channel,cnpj:string):ReadXml{
       issBaseCents:number(field(root,'vBC')||field(root,'BaseCalculo')),issCents:number(field(root,'vISSQN')||field(root,'ValorIss')),
       issWithheldCents:number(field(root,'vISSQNRet')||field(root,'ValorIssRetido')),
       metadata:{operation,serviceCode:field(root,'cTribNac')||field(root,'ItemListaServico')}}]:
-      lines.map((d:any)=>item(d,model,operation));
+      lines.map((d:any)=>item(d,model,operation,...(cte?[]:[root.emit?.enderEmit?.UF,root.dest?.enderDest?.UF])));
     ensure(items.reduce((s:bigint,i:{grossCents:string})=>s+BigInt(i.grossCents),0n)===BigInt(gross));
     result.invoice={documentKey:key,documentType:model,documentNumber:ide.nNF??ide.nCT??ide.nCFe??root.nNFSe??root.Numero,
       series:ide.serie??ide.nserieSAT,issuerCnpj:issuer||undefined,
       recipientCnpj:(role==='CnpjEmit'?partiesByRole.CnpjDest:cnpj)||undefined,issuedAt:date,competence:date.slice(0,7),
       grossAmountCents:gross,taxAmountCents:number(field(root.total,'vTotTrib'))??'0',
-      normalizedPayload:{xmlOrigin:true,provider:'SIEG',role,environment:ide.tpAmb,items:items.map((row:object)=>({...row,direction:issuer===cnpj?'SAIDA':'ENTRADA'}))}};
+      normalizedPayload:{xmlOrigin:true,provider:'SIEG',role,environment:ide.tpAmb,crt:root.emit?.CRT,idDest:ide.idDest,items:items.map((row:object)=>({...row,direction:issuer===cnpj?'SAIDA':'ENTRADA'}))}};
   }catch{/* Keep the source for manual correction when values cannot be normalized safely. */}
   return result;
 }

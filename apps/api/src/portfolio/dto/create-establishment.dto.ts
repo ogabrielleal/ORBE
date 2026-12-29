@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsOptional, IsString, IsUUID, Length, Matches, MaxLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsOptional, IsString, IsUUID, Length, Matches, MaxLength } from 'class-validator';
 
 export class CreateEstablishmentDto {
   @IsUUID()
@@ -28,4 +28,24 @@ export class CreateEstablishmentDto {
   @IsString()
   @Length(2, 2)
   state?: string;
+
+  @IsOptional()
+  @Matches(/^\d{7}$/)
+  municipalityCode?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  stateRegistration?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  municipalRegistration?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @Matches(/^\d{7}$/, { each: true })
+  cnaes?: string[];
 }

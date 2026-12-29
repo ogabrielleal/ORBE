@@ -24,3 +24,7 @@
 .draft fieldset{margin:0;min-width:0;padding:0;border:0}
 .draft label{margin:12px 0}
 .draft select{max-width:100%;background:white;border:1px solid #bdd4de;padding:9px;border-radius:8px;color:#16384a}
+
+.pick{cursor:pointer}
+.pick:hover{background:#f2f9f9}
+.pick strong{display:block}

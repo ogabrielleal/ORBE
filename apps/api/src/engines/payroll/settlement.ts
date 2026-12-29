@@ -171,10 +171,27 @@ export function vacationTaxPlan(input:SettlementInput,salary:Cents,pack:PayrollR
     incomeTaxCents:asCents(total.tax),alimonyCents:asCents(alimony),parts:shares};
 }
 
-export function vacationNet(input:SettlementInput & {days:number;tax?:{plan:VacationTaxPlan;index:number}},salary:Cents,pack:PayrollRulePack,config:VacationRules) {
+/** What the other months of the receipt already added to the plan because of raises. */
+export type VacationShift={taxable:bigint;social:bigint;base:bigint;reduction:bigint;tax:bigint};
+type StoredVacation={lines:Line[];details:Array<{group:string;socialSecurityCents:string;incomeTaxBaseCents:string;incomeTaxReductionCents:string;incomeTaxCents:string}>};
+export function vacationShift(plan:VacationTaxPlan,months:Array<{index:number;result:StoredVacation}>):VacationShift {
+  const total:VacationShift={taxable:0n,social:0n,base:0n,reduction:0n,tax:0n};
+  for(const {index,result} of months){
+    const share=plan.parts[index],detail=result.details?.find(d=>d.group==='VACATION');
+    if(!share||!detail||!result.lines)throw new Error('Memória incompleta nas férias de outro mês. Recalcule o recibo antes de continuar.');
+    total.taxable+=result.lines.reduce((n,l)=>l.group==='VACATION'&&l.incidences.incomeTax?n+BigInt(l.amountCents):n,0n)-BigInt(share.taxableCents);
+    total.social+=BigInt(detail.socialSecurityCents)-BigInt(share.socialSecurityCents);
+    total.base+=BigInt(detail.incomeTaxBaseCents)-BigInt(share.incomeTaxBaseCents);
+    total.reduction+=BigInt(detail.incomeTaxReductionCents)-BigInt(share.incomeTaxReductionCents);
+    total.tax+=BigInt(detail.incomeTaxCents)-BigInt(share.incomeTaxCents);
+  }
+  return total;
+}
+
+export function vacationNet(input:SettlementInput & {days:number;tax?:{plan:VacationTaxPlan;index:number;before?:VacationShift}},salary:Cents,pack:PayrollRulePack,config:VacationRules) {
   const {result,lines}=vacationLines(input,input.days,salary,config);
   if(!input.tax)return {...result,...settleLines(input,pack,lines)};
-  const {plan,index}=input.tax,share=plan.parts[index];
+  const {plan,index,before={taxable:0n,social:0n,base:0n,reduction:0n,tax:0n}}=input.tax,share=plan.parts[index];
   if(!share||share.days!==input.days)throw new Error('Os dias de férias divergem do recibo calculado na primeira competência.');
   const planned:FixedTax={base:BigInt(share.incomeTaxBaseCents),reduction:BigInt(share.incomeTaxReductionCents),tax:BigInt(share.incomeTaxCents)};
   const gross=BigInt(result.grossCents)-BigInt(share.grossCents);
@@ -184,11 +201,11 @@ export function vacationNet(input:SettlementInput & {days:number;tax?:{plan:Vaca
     const total=(kind:keyof Incidences)=>lines.reduce((n,l)=>l.incidences[kind]?n+BigInt(l.amountCents):n,0n);
     const inss=contribution(pack,total('socialSecurity')+money(input.priorSocialBaseCents??0,'Base anterior'))
       -money(input.priorSocialWithheldCents??0,'INSS já retido');
-    const revised=incomeTax(input,pack,BigInt(plan.taxableCents)+total('incomeTax')-BigInt(share.taxableCents),
-      BigInt(plan.socialSecurityCents)+inss-BigInt(share.socialSecurityCents),BigInt(plan.alimonyCents));
-    const extra=revised.tax-BigInt(plan.incomeTaxCents);
-    const originalBase=plan.parts.reduce((s,p)=>s+BigInt(p.incomeTaxBaseCents),0n);
-    const originalReduction=plan.parts.reduce((s,p)=>s+BigInt(p.incomeTaxReductionCents),0n);
+    const revised=incomeTax(input,pack,BigInt(plan.taxableCents)+before.taxable+total('incomeTax')-BigInt(share.taxableCents),
+      BigInt(plan.socialSecurityCents)+before.social+inss-BigInt(share.socialSecurityCents),BigInt(plan.alimonyCents));
+    const extra=revised.tax-BigInt(plan.incomeTaxCents)-before.tax;
+    const originalBase=plan.parts.reduce((s,p)=>s+BigInt(p.incomeTaxBaseCents),before.base);
+    const originalReduction=plan.parts.reduce((s,p)=>s+BigInt(p.incomeTaxReductionCents),before.reduction);
     // Record only the difference in this month. Earlier allocations stay unchanged.
     planned.base+=revised.base-originalBase;
     planned.reduction+=revised.reduction-originalReduction;

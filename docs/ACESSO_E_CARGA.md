@@ -8,18 +8,18 @@ A [matriz de permissões](PERMISSOES_API.tsv) lista método, caminho relativo a 
 |---|---:|---|
 | public | 5 | Declaração pública explícita e escopo público compatível. Saúde, prontidão, planos Pix, interesse comercial e retorno do Mercado Pago. As verificações do próprio serviço continuam válidas. |
 | identity | 4 | Identidade autenticada. Perfil, aceite de convite e duas ações do Pix vinculadas ao usuário. |
-| platform | 145 | Identidade ativa e administração global ativa. A verificação do próprio serviço permanece. |
+| platform | 147 | Identidade ativa e administração global ativa. A verificação do próprio serviço permanece. |
 | member | 6 | Escritório ativo, usuário e vínculo ativos, instalação compatível e recurso do plano quando declarado. Catálogo, conhecimento e notificações pessoais. |
-| tenant | 327 | Mesmas condições do vínculo, todas as permissões do perfil e do departamento e os recursos contratados exigidos pela operação. |
-| **Total** | **487** | **482 privadas e 5 públicas** |
+| tenant | 339 | Mesmas condições do vínculo, todas as permissões do perfil e do departamento e os recursos contratados exigidos pela operação. |
+| **Total** | **501** | **496 privadas e 5 públicas** |
 
 A verificação recusa políticas ausentes ou conflitantes. Os requisitos de classe e método são combinados. A checagem de usuário, vínculo, permissões e plano usa uma consulta dentro da transação do escritório. A API não reutiliza essas decisões entre requisições. Uma conexão com falha na reversão da transação é descartada.
 
 ### Evidências
 
-- O teste percorreu as 487 declarações e comparou os metadados da API compilada com a matriz. Acesso anônimo recusado nas 482 privadas. Perfil sem autorização ou vínculo revogado recusado em 478 operações. As quatro rotas individuais exigem autenticação e têm verificações próprias de titularidade.
+- O teste percorreu as 501 declarações e comparou os metadados da API compilada com a matriz. Acesso anônimo recusado nas 496 privadas. Perfil sem autorização ou vínculo revogado recusado em 492 operações. As quatro rotas individuais exigem autenticação e têm verificações próprias de titularidade.
 - Um perfil sintético com todas as permissões no banco temporário e o plano local passaram nas decisões aplicáveis. A suíte também verifica recurso indisponível, permissão adicional ausente, usuário bloqueado, escritório incorreto e restrição por departamento. O perfil fiscal acessou o painel fiscal e teve a folha negada.
-- A verificação termina na entrada da ação. O teste usa identidades de controle depois da etapa de login. Nenhuma das 487 funções de negócio é disparada em massa. A navegação autenticada e as operações abaixo têm testes separados.
+- A verificação termina na entrada da ação. O teste usa identidades de controle depois da etapa de login. Nenhuma das 501 funções de negócio é disparada em massa. A navegação autenticada e as operações abaixo têm testes separados.
 - A verificação automatizada de código compara as rotas com a matriz. Ao alterar uma autorização, revisar o motivo e o impacto por perfil antes de atualizar a referência com `node scripts/quality-inventory.mjs --write-routes` e conferir a diferença no arquivo.
 
 ## Isolamento e operações

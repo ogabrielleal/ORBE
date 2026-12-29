@@ -100,6 +100,9 @@ export class TechnologyService {
   if(!txt(b.code,2,80)||!txt(b.name,2,160)||!['platform','tenant','department'].includes(b.audience)||!Array.isArray(b.layout))throw new BadRequestException('Dashboard inválido.');
   return this.platform(userId,async()=>{const r=await this.db.query(`INSERT INTO bi.dashboards(code,name,description,audience,layout,created_by) VALUES($1,$2,$3,$4,$5::jsonb,$6) RETURNING id,code,name,status`,[b.code,b.name,b.description??null,b.audience,json(b.layout),userId]);await this.audit(userId,'bi.dashboard.created','bi_dashboard',requiredRow(r).id);return r.rows[0];});
  }
+ async listReports(userId:string){
+  return this.platform(userId,async()=>(await this.db.query(`SELECT id,code,name FROM bi.report_definitions WHERE active=true ORDER BY name,created_at DESC LIMIT 200`)).rows);
+ }
  async createReport(userId:string,b:any){
   if(!txt(b.code,2,80)||!txt(b.name,2,160)||!txt(b.sourceDomain,2,80))throw new BadRequestException('Relatório inválido.');
   return this.platform(userId,async()=>{const r=await this.db.query(`INSERT INTO bi.report_definitions(code,name,description,source_domain,parameters_schema,created_by) VALUES($1,$2,$3,$4,$5::jsonb,$6) RETURNING id,code,name,active`,[b.code,b.name,b.description??null,b.sourceDomain,json(b.parametersSchema),userId]);await this.audit(userId,'bi.report.created','bi_report',requiredRow(r).id);return r.rows[0];});

@@ -1,6 +1,8 @@
 'use client';
 import { Records, RecordTable } from '@/components/record-list';
 import { displayLabel, displayValue } from '@/lib/display-labels';
+import { Picker } from '@/components/picker';
+import { userChoices } from '@/lib/admin-lists';
 import { PageHeading, ModuleTabs, useView } from '@/components/workspace';
 import { modules, type View } from '@/lib/navigation';
 
@@ -17,15 +19,16 @@ export default function TechnologyPage(){
  const [title,setTitle]=useState('');const [description,setDescription]=useState('');const [priority,setPriority]=useState('normal');
  const [provider,setProvider]=useState('webhook.generic');const [displayName,setDisplayName]=useState('');const [secretReference,setSecretReference]=useState('');
  const [code,setCode]=useState('');const [body,setBody]=useState('');const [recipient,setRecipient]=useState('');const [startsAt,setStartsAt]=useState('');const [endsAt,setEndsAt]=useState('');
+ const [reports,setReports]=useState<Row[]>([]);const [people,setPeople]=useState<Row[]>([]);
  const token=useCallback(()=>auth.getAccessToken(),[auth]);
  const req=useCallback(async<T,>(path:string,method='GET',body?:unknown)=>apiRequest<T>(path,await token(),{method,body}),[token]);
  const refresh=useCallback(async(t:Tab=tab)=>{setError('');try{
   if(t==='overview'){setDash(await req<Row>('/platform/technology/dashboard'));setRows([]);}
   if(t==='itsm')setRows(await req<Row[]>('/platform/technology/itsm/maintenance-windows'));
   if(t==='integrations')setRows(await req<Row[]>('/platform/technology/integrations/connections'));
-  if(t==='bi'){const [d,ds,rr]=await Promise.all([req<Row>('/platform/technology/bi/dashboard'),req<Row[]>('/platform/technology/bi/dashboards'),req<Row[]>('/platform/technology/bi/report-runs')]);setDash(d);setRows(ds);setReportRuns(rr);}
+  if(t==='bi'){const [d,ds,rr,saved]=await Promise.all([req<Row>('/platform/technology/bi/dashboard'),req<Row[]>('/platform/technology/bi/dashboards'),req<Row[]>('/platform/technology/bi/report-runs'),req<Row[]>('/platform/technology/bi/reports')]);setReports(saved);setDash(d);setRows(ds);setReportRuns(rr);}
   if(t==='knowledge')setRows(await req<Row[]>('/platform/technology/knowledge/articles'));
-  if(t==='notifications')setRows(await req<Row[]>('/platform/technology/notifications/inbox'));
+  if(t==='notifications'){const [inbox,users]=await Promise.all([req<Row[]>('/platform/technology/notifications/inbox'),req<Row[]>('/admin/platform/users')]);setRows(inbox);setPeople(users);}
  }catch(e){setError(e instanceof Error?e.message:'Falha ao carregar dados.');}},[req,tab]);
  useEffect(()=>{if(auth.authenticated)void refresh(tab);},[auth.authenticated,tab,refresh]);
  async function act(fn:()=>Promise<unknown>){setBusy(true);setError('');setMessage('');try{await fn();setMessage('Operação registrada.');setTitle('');setDescription('');setBody('');setCode('');await refresh(tab);}catch(e){setError(e instanceof Error?e.message:'Falha na operação.');}finally{setBusy(false);}}
@@ -51,7 +54,8 @@ export default function TechnologyPage(){
      </select></label>
      <label className="work-field"><span>Nome do relatório</span><input value={reportName} onChange={e=>setReportName(e.target.value)} /></label>
      <div className="work-actions"><button disabled={busy||!reportName.trim()} onClick={()=>void act(async()=>{const created=await req<Row>('/platform/technology/bi/reports','POST',{code:reportCode,name:reportName,sourceDomain:'platform',parametersSchema:{}});setReportId(String(created.id));})}>Cadastrar relatório</button></div>
-     <label className="work-field"><span>ID do relatório cadastrado</span><input value={reportId} onChange={e=>setReportId(e.target.value)} /></label>
+     <Picker label="Relatório cadastrado" value={reportId} change={setReportId} options={reports.map(r=>({value:String(r.id),text:String(r.name),hint:String(r.code)}))}
+      hint={reports.length?undefined:'Cadastre um relatório acima para poder gerar.'}/>
      <div className="work-actions"><button disabled={busy||!reportId.trim()} onClick={()=>void act(()=>req(`/platform/technology/bi/reports/${reportId}/run`,'POST',{parameters:{}}))}>Gerar relatório</button>
     <button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setReportCode('orbe.platform.summary');setReportName('Resumo operacional da plataforma')}}>Cancelar edição</button></div></div></details>
     <h3>Execuções recentes</h3>
@@ -65,7 +69,7 @@ export default function TechnologyPage(){
    </section>
   </>}
   {tab==='knowledge'&&<><details className="management-card form-card"><summary>Criar manual ou procedimento</summary><div className="management-form"><label className="work-field"><span>Código (ex.: POP-FIS-001)</span><input value={code} onChange={e=>setCode(e.target.value)} /></label><label className="work-field"><span>Título</span><input value={title} onChange={e=>setTitle(e.target.value)} /></label><label className="work-field"><span>Conteúdo Markdown</span><textarea value={body} onChange={e=>setBody(e.target.value)} /></label><div className="work-actions"><button disabled={busy} onClick={()=>void act(()=>req('/platform/technology/knowledge/articles','POST',{code,title,bodyMarkdown:body,audience:'internal'}))}>Criar artigo</button><button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setCode('');setTitle('');setBody('')}}>Cancelar edição</button></div></div></details><section className="management-card"><h2>Biblioteca</h2><Rows name="biblioteca" rows={rows}/></section></>}
-  {tab==='notifications'&&<><details className="management-card form-card"><summary>Enviar notificação interna</summary><div className="management-form"><label className="work-field"><span>ID do usuário destinatário</span><input value={recipient} onChange={e=>setRecipient(e.target.value)} /></label><label className="work-field"><span>Tipo de evento</span><input value={title} onChange={e=>setTitle(e.target.value)} /></label><label className="work-field"><span>Mensagem</span><textarea value={body} onChange={e=>setBody(e.target.value)} /></label><div className="work-actions"><button disabled={busy} onClick={()=>void act(()=>req('/platform/technology/notifications/enqueue','POST',{recipientUserId:recipient,eventType:title,idempotencyKey:crypto.randomUUID(),channel:'in_app',payload:{message:body}}))}>Enfileirar notificação</button><button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setRecipient('');setTitle('');setBody('')}}>Cancelar edição</button></div></div></details><section className="management-card"><h2>Caixa de entrada</h2><Rows name="caixa de entrada" rows={rows}/></section></>}
+  {tab==='notifications'&&<><details className="management-card form-card"><summary>Enviar notificação interna</summary><div className="management-form"><Picker label="Destinatário" value={recipient} change={setRecipient} options={userChoices(people)} free placeholder="Buscar pelo nome ou e-mail" hint="Fora da lista? Informe o identificador."/><label className="work-field"><span>Tipo de evento</span><input value={title} onChange={e=>setTitle(e.target.value)} /></label><label className="work-field"><span>Mensagem</span><textarea value={body} onChange={e=>setBody(e.target.value)} /></label><div className="work-actions"><button disabled={busy||!recipient||!title.trim()||!body.trim()} onClick={()=>void act(()=>req('/platform/technology/notifications/enqueue','POST',{recipientUserId:recipient,eventType:title,idempotencyKey:crypto.randomUUID(),channel:'in_app',payload:{message:body}}))}>Enfileirar notificação</button><button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setRecipient('');setTitle('');setBody('')}}>Cancelar edição</button></div></div></details><section className="management-card"><h2>Caixa de entrada</h2><Rows name="caixa de entrada" rows={rows}/></section></>}
  </main>;
 }
 function Rows({name,rows=[],empty,actions}:{name:string;rows:Row[];empty?:string;actions?:(row:Row)=>ReactNode}){

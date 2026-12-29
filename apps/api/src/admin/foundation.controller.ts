@@ -44,11 +44,14 @@ export class FoundationController {
   @RequireFeatures('onboarding.core') @Patch('onboarding/migration-batches/:id') @RequirePermissions('onboarding.write') updateMigrationBatch(@Param('id') id:string,@Body() body:Record<string,unknown>) { return this.service.updateMigrationBatch(id,body); }
   @RequireFeatures('onboarding.core') @Patch('onboarding/projects/:id') @RequirePermissions('onboarding.write') updateProject(@Param('id') id:string,@Body() body:Record<string,unknown>) { return this.service.updateProjectStatus(id,body); }
   @RequireFeatures('onboarding.core') @Post('onboarding/projects/:id/migration-batches') @RequirePermissions('onboarding.write') migrationBatch(@Param('id') id:string,@Body() body:Record<string,unknown>,@Req() req:AuthenticatedRequest) { return this.service.createMigrationBatch(id,body,req.user!.id); }
+  @RequireFeatures('onboarding.core') @Get('onboarding/projects/:id/migration-batches') @RequirePermissions('onboarding.read') migrationBatches(@Param('id') id:string) { return this.service.listMigrationBatches(id); }
+  @RequireFeatures('onboarding.core') @Get('onboarding/go-live-approvals') @RequirePermissions('onboarding.read') goLiveApprovals() { return this.service.listGoLiveApprovals(); }
   @RequireFeatures('onboarding.core') @Get('onboarding/projects/:id/checklist') @RequirePermissions('onboarding.read') checklist(@Param('id') id:string) { return this.service.listChecklist(id); }
   @RequireFeatures('onboarding.core') @Patch('onboarding/checklist/:id') @RequirePermissions('onboarding.write') updateChecklist(@Param('id') id:string,@Body() body:Record<string,unknown>) { return this.service.updateChecklistItem(id,body); }
   @RequireFeatures('onboarding.core') @Post('onboarding/projects/:id/go-live') @RequirePermissions('onboarding.write') requestGoLive(@Param('id') id:string,@Req() req:AuthenticatedRequest) { return this.service.requestGoLive(id,req.user!.id); }
   @RequireFeatures('onboarding.core') @Post('onboarding/go-live-approvals/:id/decision') @RequirePermissions('onboarding.approve') decideGoLive(@Param('id') id:string,@Req() req:AuthenticatedRequest,@Body() body:Record<string,unknown>) { return this.service.decideGoLive(id,req.user!.id,body); }
 
+  @Get('support-grants') @RequirePermissions('identity.read') supportGrants() { return this.service.listSupportGrants(); }
   @Get('memberships') @RequirePermissions('identity.read') members() { return this.service.listMembers(); }
   @Get('memberships/invitations') @RequirePermissions('identity.read') invitations() { return this.service.listInvitations(); }
   @Patch('memberships/:userId/status') @RequirePermissions('identity.manage') updateMembershipStatus(@Param('userId') id:string,@Body() body:Record<string,unknown>) { return this.service.updateMembershipStatus(id,body); }

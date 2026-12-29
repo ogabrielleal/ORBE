@@ -11,8 +11,16 @@ export type SiegAnalysis={
   key:string;pack:string|null;version:number|null;regime:string|null;
   items:{index:number;issues:string[];ambiguous:boolean;
     changes:{index:number;field:keyof typeof import('./fiscal-guidance').codeLabels;before:string;after:string}[];
-    evidence:{tax:string;description:string;code:string;legalBasis:string;sourceUrl:string;similarity:number;proposed:Record<string,string>}[]}[];
+    evidence:{tax:string;description:string;code:string;legalBasis:string;sourceUrl:string;similarity:number;proposed:Record<string,string>;expanded?:string[];memory?:boolean}[];
+    checks?:{rule:string;level:'error'|'alert';text:string;basis:string;url:string}[]}[];
 };
+// An approved decision fills the corrections. The person still reviews and validates the note.
+export function rememberedChanges(doc?:FiscalDocument){
+  const items=doc?.analysis?.items.filter(i=>!i.ambiguous&&i.changes.length&&i.evidence.some(e=>e.memory))??[];
+  if(!items.length)return {};
+  const basis=[...new Set(items.flatMap(i=>i.evidence.filter(e=>e.memory).map(e=>e.legalBasis)))].join(' · ');
+  return {corrections:items.flatMap(i=>i.changes),message:('Decisão aprovada para o produto · '+basis).slice(0,1000)};
+}
 export type FiscalDocument={
   synced?:boolean;recheck?:boolean;analysis?:SiegAnalysis;reviewed?:{analysis:SiegAnalysis;decisions:{index:number;accepted:boolean;reason:string}[]};
   id:string;eligible?:boolean;type:string;key:string;batch:string;date:string;gross:string;status:string;

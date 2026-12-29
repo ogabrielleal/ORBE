@@ -333,6 +333,20 @@ try {
     }else await route.fulfill({json:{offices:[fixture],employers:[{id:employerId,establishmentId:fixture.id,code:'E'}],
       partners:[{id:partnerId,employerId,code:'P'}]}});
   });
+  const pack=(code,department,regime,rules,terminations=[])=>({code,name:'Pacote '+code,department,regime,jurisdictionType:'FEDERAL',jurisdictionCode:'BR',rules,terminations});
+  await page.route(endpoint+'/options',route=>route.fulfill({json:{departments:['payroll','fiscal','accounting'],
+    packs:[pack('TESTE-DP','payroll','GENERAL',[],['TESTE']),pack('TESTE-FISCAL','fiscal','SIMPLES',[{code:'R1',tax:'IBS'},{code:'R2',tax:'CBS'}])],
+    accounts:[{code:'TESTE-CONTABIL',name:'Salários',type:'EXPENSE'},{code:'1.01',name:'Caixa',type:'ASSET'}],obligations:[],categories:['CLT']}}));
+  await page.route(endpoint+'/'+fixture.id+'/suggestions',route=>route.fulfill({json:{notes:2,unread:0,canEditCompany:false,
+    company:{city:null,state:null,stateRegistration:null,municipalRegistration:null,regime:'SIMPLES'},
+    found:{city:[{value:'3550308',source:'NF-e 2 de 10/09/2026',count:2}],state:[{value:'SP',source:'NF-e 2 de 10/09/2026',count:2}],
+      stateRegistration:[],municipalRegistration:[],regime:[{value:'SIMPLES',source:'NF-e 2 de 10/09/2026',count:2}],incidence:[]}}}));
+  const pickFrom=async(scope,label,search,option)=>{
+    const input=scope.getByRole('combobox',{name:label,exact:true});
+    await input.click();await input.fill(search);
+    await scope.getByRole('option',{name:option}).click();
+    return input;
+  };
   await page.goto(origin+'/departments/operations');
   await settle();
   const settings=page.locator('details.engine-card');
@@ -340,10 +354,21 @@ try {
   await settings.getByLabel('Empresa e CNPJ').selectOption(fixture.id);
   await settings.getByLabel('Empregador').selectOption(employerId);
   await settings.getByLabel('Sócio (matrícula)').selectOption(partnerId);
-  await settings.getByLabel('Código do pacote de folha').fill('TESTE-DP');
+  await pickFrom(settings,'Pacote de folha','teste','Pacote TESTE-DP');
   await settings.locator('summary').last().click();
-  await settings.getByLabel('Despesa de remuneração').fill('TESTE-CONTABIL');
-  await settings.getByLabel('Tributo para lote validado').fill('IBS');
+  await pickFrom(settings,'Despesa de remuneração','salarios','TESTE-CONTABIL · Salários');
+  assert.equal(await (await pickFrom(settings,'Município do ISS','sao paulo sp','São Paulo/SP')).inputValue(),'São Paulo/SP');
+  await settings.getByRole('button',{name:'Configurar automaticamente'}).click();
+  const setup=page.getByRole('dialog',{name:'Configurar automaticamente'});
+  await setup.getByText('NF-e 2 de 10/09/2026',{exact:false}).first().waitFor();
+  assert.equal(await setup.getByText('Já configurado').count(),1);
+  assert.equal(await setup.getByRole('checkbox',{name:'Usar Pacote fiscal'}).isChecked(),true);
+  await setup.getByRole('checkbox',{name:'Usar UF do livro eletrônico'}).uncheck();
+  await setup.getByRole('button',{name:'Confirmar e salvar (1)'}).click();
+  await setup.waitFor({state:'detached'});
+  assert.deepEqual([fixture.preferences.fiscalPack,fixture.preferences.regimeCode,fixture.preferences.jurisdictionCode,fixture.preferences.issCity,fixture.preferences.electronicBookState],
+    ['TESTE-FISCAL','SIMPLES','BR','3550308',undefined]);
+  await pickFrom(settings,'Tributo para lote validado','ibs','IBS');
   const selectAction=page.getByRole('combobox',{name:'Processo',exact:true});
   const amount=page.locator('.engine-fields label').filter({hasText:'Pró-labore bruto'}).locator('input');
   for(const value of ['2500,50','2680,15']){
@@ -360,7 +385,7 @@ try {
   await page.locator('summary').filter({hasText:fixture.name}).waitFor();
   await selectAction.selectOption('partnerPay');
   assert.equal(await amount.inputValue(),'2680,15');
-  assert.equal(fixture.revision,2);
+  assert.equal(fixture.revision,3);
   await selectAction.selectOption('accountingPayrollPost');
   assert.equal(await page.locator('.engine-fields').getByLabel('Despesa de remuneração').inputValue(),'TESTE-CONTABIL');
   await selectAction.selectOption('fiscalFromBatch');
@@ -405,8 +430,8 @@ try {
   await page.getByRole('button',{name:'Cancelar edição'}).click();
   await page.getByRole('button',{name:'Configurações de cálculo'}).click();
   await page.locator('summary').filter({hasText:fixture.name}).waitFor();
-  assert.equal(fixture.revision,2);
-  await page.getByText('Código do pacote fiscal',{exact:true}).waitFor();
+  assert.equal(fixture.revision,3);
+  await page.getByText('Pacote fiscal',{exact:true}).waitFor();
   assert.equal(await page.getByText('Folha e pró-labore',{exact:true}).count(),0);
   await page.unroute(dashboardUrl);
   current='Rotinas de Pessoal com cadastros isolados';
@@ -494,7 +519,7 @@ try {
   console.log('Movimentos de folha em dois CSVs agrupados por matrícula OK');
   await page.getByRole('button',{name:'Configurações de cálculo',exact:true}).click();
   await page.getByText('Folha e pró-labore',{exact:true}).waitFor();
-  assert.equal(await page.getByText('Código do pacote fiscal',{exact:true}).count(),0);
+  assert.equal(await page.getByText('Pacote fiscal',{exact:true}).count(),0);
   for(const path of mutations)await page.unroute(payrollBase+path);
   await page.unroute(payrollRoute);
   await page.unroute(leaveRoute);

@@ -75,6 +75,12 @@ export class PlatformAdminService {
     return this.withAdmin(userId, async () => (await this.db.query('SELECT * FROM core.admin_list_tenants()')).rows);
   }
 
+  /** Row security limits the result to the administrator and to people of the offices they manage. */
+  async listUsers(userId: string) {
+    return this.withAdmin(userId, async () => (await this.db.query(
+      `SELECT id,full_name AS "fullName",email FROM core.users WHERE status='active' ORDER BY full_name LIMIT 500`)).rows);
+  }
+
   async createTenant(userId: string, input: Record<string, unknown>) {
     const slug = stringField(input.slug, 'slug', 3, 60).toLowerCase().replace(/[^a-z0-9-]/g, '-');
     const legalName = stringField(input.legalName, 'legalName', 2, 180);

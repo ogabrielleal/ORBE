@@ -1,0 +1,15 @@
+.field{position:relative;min-width:0;align-self:start}
+:global(.foundation-form) .field,:global(.management-form) .field{align-self:end;margin:0}
+.field input{scroll-margin-bottom:330px}
+.field label b{color:#ac362c}
+.field input{margin-top:5px;padding-right:32px!important;text-overflow:ellipsis;
+  background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23536a7f' stroke-width='2'%3E%3Cpath d='m2 4 4 4 4-4'/%3E%3C/svg%3E") no-repeat right 12px center!important}
+.field input:disabled{background-color:#edf2f5!important;cursor:not-allowed}
+.list{position:absolute;z-index:30;top:calc(100% + 4px);left:0;right:0;max-height:280px;margin:0;padding:5px!important;overflow:auto;list-style:none;
+  border:1px solid #bdcedc;border-radius:10px;background:#fff;box-shadow:0 14px 36px #09243729}
+.list li{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:9px 10px;border-radius:7px;font-size:14px;font-weight:500;color:#153653;cursor:pointer;overflow-wrap:anywhere}
+.list li:hover,.list li[data-active]{background:#e7f5f4;color:#005f5b}
+.list li[aria-selected=true]{font-weight:700}
+.list li[aria-disabled]{background:none;color:#536a7f;cursor:default}
+.list small{margin:0!important;flex:none;font-size:12.5px;color:#577085}
+@media(max-width:640px){.list li{padding:12px 10px}}

@@ -8,6 +8,8 @@ function operation(label: string, method: 'GET'|'POST'|'PATCH', path: string, bo
 // The catalog has a dedicated editor and is not a generic process form.
 export const ruleReviewAction=operation('Regras · Conferir versão','GET','rules/versions/:id');
 export const catalogAction=operation('Fiscal · Preparar catálogo','POST','rules/catalog');
+export const decisionActions={list:operation('Fiscal · Decisões por produto','GET','fiscal/decisions'),
+  review:operation('Fiscal · Analisar decisão','POST','fiscal/decisions/:id/review'),end:operation('Fiscal · Encerrar decisão','POST','fiscal/decisions/:id/end')};
 export const statementLine = {lineCode:'', label:'', lineType:'DETAIL', accountCodes:[''], childLineCodes:[], sign:1};
 export const movement = {id:'', amountCents:'0', date:'', reference:''};
 export const specialEmployee = {
@@ -119,7 +121,7 @@ export const actions = {
   }),
   rulesApprove: operation('Regras · Aprovar versão', 'POST', 'rules/versions/:id/approve'),
   rulesActivate: operation('Regras · Ativar versão', 'POST', 'rules/versions/:id/activate'),
-  corporateValidate: operation('Societário · Abrir processo e validar checklist', 'POST', 'corporate/cases/validate', {establishmentId:'UUID-ESTABELECIMENTO',rulePackCode:'CORPORATE-DEFAULT',caseType:'ALTERACAO_CONTRATUAL',openedAt:'2026-12-09',documents:[]}),
+  corporateValidate: operation('Societário · Abrir processo e validar checklist', 'POST', 'corporate/cases/validate', {establishmentId:'',rulePackCode:'CORPORATE-DEFAULT',caseType:'ALTERACAO_CONTRATUAL',openedAt:'2026-12-09',documents:[]}),
   corporateTransition: operation('Societário · Movimentar processo/protocolo', 'POST', 'corporate/cases/:id/transition', {status:'protocolled',externalSystem:'',externalProtocol:'',note:''}),
   corporateCases: operation('Societário · Consultar processos', 'GET', 'corporate/cases'),
   corporateDocument: operation('Societário · Anexar documento ao processo', 'POST', 'corporate/cases/:id/documents', {
@@ -130,6 +132,9 @@ export const actions = {
   }),
   corporateProtocols: operation('Societário · Consultar protocolos do processo', 'GET', 'corporate/cases/:id/protocols'),
 };
+
+/** Documents attached to a corporate case. Feeds the list of the review form. */
+export const corporateDocumentsAction = operation('Societário · Documentos do processo', 'GET', 'corporate/cases/:id/documents');
 
 export type ActionKey = keyof typeof actions;
 

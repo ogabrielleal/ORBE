@@ -27,6 +27,7 @@ export class PlatformAdminController {
   @Patch('service-inquiries/:id') updateInquiry(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() body:unknown){
     return this.service.updateInquiry(req.user!.id,id,body);
   }
+  @Get('users') users(@Req() req: AuthenticatedRequest) { return this.service.listUsers(req.user!.id); }
   @Get('tenants') list(@Req() req: AuthenticatedRequest) { return this.service.listTenants(req.user!.id); }
   @Post('tenants') create(@Req() req: AuthenticatedRequest, @Body() body: Record<string, unknown>) { return this.service.createTenant(req.user!.id, body); }
   @Patch('tenants/:id') update(@Req() req: AuthenticatedRequest,@Param('id') id:string,@Body() body:Record<string,unknown>) { return this.service.updateTenantProfile(req.user!.id,id,body); }

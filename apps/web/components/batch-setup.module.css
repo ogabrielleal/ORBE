@@ -1,0 +1,18 @@
+.plain{min-width:0;margin:0;padding:0;border:0}
+.plain h3{margin:20px 0 6px}
+.model{display:grid;gap:6px;font-weight:650;color:#29445e}
+.model select{width:100%;min-height:44px;padding:8px 10px;border:1px solid #bdcedc;border-radius:8px;background:#fff;color:#153653;font:inherit}
+.plain small{display:block;font-size:13px;font-weight:500;color:#536a7f}
+.check{display:flex;align-items:flex-start;gap:12px;padding:8px 2px;cursor:pointer;color:#153653}
+.check input,.company>input{flex:none;width:20px;height:20px;margin:1px 0 0;accent-color:#00736f}
+.company{display:flex;align-items:flex-start;gap:12px;padding:12px 14px;margin-top:8px;border:1px solid #dce5ed;border-radius:11px}
+.company details{flex:1;min-width:0}
+.company summary{cursor:pointer;overflow-wrap:anywhere;color:#153653}
+.company summary small{margin-top:2px}
+.company ul{display:grid;gap:8px;margin:12px 0 4px;padding:0;list-style:none}
+.company li{display:grid;gap:1px;font-size:14px;overflow-wrap:anywhere}
+.company li span{font-size:13px;color:#577085}
+.company li s{color:#76410b;font-weight:500}
+.company p{margin:8px 0 0;font-size:13.5px;color:#536a7f}
+.total{position:sticky;bottom:0;margin:16px 0 0;padding:10px 12px;border-radius:8px;background:#eef6f7;color:#153653;font-weight:650}
+.error{padding:9px 12px;border-radius:7px;background:#fde8e8;color:#93273a}

@@ -47,6 +47,10 @@ const service='<NFSe><infNFSe Id="NFSe00000000000000000001"><nNFSe>2</nNFSe><dhE
 const state='c'.repeat(64);
 let connected=false,syncEnabled=false;
 await page.context().route('https://app.sieg.com/**',route=>route.fulfill({status:302,headers:{location:origin+'/sieg-callback.html?state='+state+'&accessToken=temporary'}}));
+const decision={description:'CANETA ESF AZUL',conditions:{operation:'venda',regime:'SIMPLES',origin:'SP',destination:'SP'},before:{ncm:'22030000',cfop:'5102'},
+  codes:{ncm:'96081000',cfop:'5102'},alerts:[],basis:'Conferido com o cadastro do produto',sourceUrl:'https://example.invalid/',validFrom:'2026-01-01',validTo:'2026-12-31',
+  status:'pending',createdAt:'2026-01-05T12:00:00Z',reviewedAt:null,reviewNote:null,endReason:null,mine:false,number:'31',model:'NFE'};
+const decisions=[{...decision,id:'d1'},{...decision,id:'d2',description:'BORRACHA ESC',mine:true}],decided=[];
 const uploads=[],stored=[],reviews=[],proposals=[];
 const pendingId='00000000-0000-4000-8000-000000002010';
 const guidance={pack:'TESTE',version:1,regime:'SIMPLES',sources:[{title:'Fonte sintética',url:'https://example.invalid'}],
@@ -58,11 +62,18 @@ await page.route(api+'**',async route=>{
    pending:[{id:pendingId,number:2,status:'draft',validFrom:'2026-02-01'}]}]);
  if(path==='engines/rules/versions/'+pendingId)return json({pack:'TESTE',version:2,rules:{rules:[{code:'CONFERE_RASCUNHO'}]}});
  if(path==='department-dashboard/fiscal-review')return json({checks:[],simple2026:true});
+ if(path==='engines/fiscal/decisions')return json(decisions);
+ if(path.startsWith('engines/fiscal/decisions/')){
+   const [id,action]=path.split('/').slice(-2),body=req.postDataJSON();decided.push({id,action,body});
+   decisions.find(d=>d.id===id).status=action==='end'?'revoked':body.decision==='approved'?'active':'rejected';
+   return json({id});
+ }
  if(path==='engines/rules/catalog'){proposals.push(req.postDataJSON());return json({versionNumber:2});}
  if(path==='department-dashboard/fiscal')return json({...header,guidance,documents:docs,bookSettings:{state:'SP',city:'3550308',code:'TESTE'},
    fiscal:{gross:'23000',regime:'SIMPLES',taxes,notices:[],closed:false,batches:1,validated:1,documents:4}});
  if(path==='department-dashboard/payroll')return json({...header,runs:[run,{...run,id:'draft2',status:'requires_review'}],
    staff:run.items.map(i=>({category:'CLT',id:i.employeeId,code:i.code,employer:'A',salary:'100000',admission:'2022-01-02'}))});
+ if(path==='calculation-defaults/options')return json({packs:[],accounts:[],obligations:[],categories:[]});
  if(path==='calculation-defaults')return json({offices:[{...company,revision:0,preferences:{}}],employers:[],partners:[]});
  if(path==='engines/fiscal/obligations')return json([{id:'1',obligationCode:'TESTE',status:'prepared',jurisdictionType:'STATE',dueDate:'2026-02-01'}]);
  if(path==='engines/fiscal/documents/'+pendingId+'/review'){reviews.push(req.postDataJSON());return json({decision:'validated'});}
@@ -254,6 +265,52 @@ assert.deepEqual(reviews.at(-1).siegReview,{key:'current-classification',reasons
 assert.deepEqual(reviews.at(-1).corrections,[{index:1,field:'ncm',before:'12345678',after:'01020304'}]);
 docs.pop();
 console.log('Conferência do SIEG, aplicação da sugestão e justificativa individual OK');
+docs.push({...automated,key:'MEMORIA-01',number:'32',analysis:{...automated.analysis,key:'memory',items:[
+  {index:1,ambiguous:false,issues:[],checks:[],evidence:[{code:'11111111',tax:'MEMÓRIA',memory:true,description:'Decisão aprovada em 10/01/2026',similarity:100,
+    proposed:{ncm:'01020304'},legalBasis:'Cadastro do produto conferido',sourceUrl:''}],changes:[{index:1,field:'ncm',before:'12345678',after:'01020304'}]},
+  {index:2,ambiguous:false,issues:['CFOP 5101 indica operação interna.'],changes:[],evidence:[],
+    checks:[{rule:'CFOP_DESTINO',level:'error',text:'CFOP 5101 indica operação interna.',basis:'Convênio s/nº de 1970',url:'https://example.invalid/cfop'}]}
+]}});
+await open('fiscal','docs');
+await page.getByRole('button',{name:/Revisar itens .2./}).click();
+await page.getByText('As correções de decisões aprovadas foram preenchidas automaticamente.',{exact:false}).waitFor();
+assert.match(await reason.inputValue(),/Cadastro do produto conferido/);
+await button('Conferir nota 1 item 1').click();
+await popup.getByText(/Decisão aprovada para este produto/).waitFor();
+assert.equal(await page.getByLabel('NCM · nota 1 item 1',{exact:true}).inputValue(),'01020304');
+assert.equal(await popup.getByLabel(/Lembrar nos próximos documentos/).count(),0);
+await popup.getByRole('button',{name:'Próximo →'}).click();
+await popup.getByRole('link',{name:/Convênio s\/nº de 1970/}).waitFor();
+await popup.getByLabel('Justificativa e base legal do item 2').fill('Entrega interna conferida');
+await popup.getByLabel(/Lembrar nos próximos documentos/).check();
+await checkWidth();
+if(process.env.ORBE_SHOTS)await page.screenshot({path:process.env.ORBE_SHOTS+'/item.png'});
+await closePopup();
+await page.locator('[data-action=execute]').click();
+await button('Conferir apurações →').waitFor();
+assert.deepEqual(reviews.at(-1).remember,[2]);
+assert.deepEqual(reviews.at(-1).corrections,[{index:1,field:'ncm',before:'12345678',after:'01020304'}]);
+docs.pop();
+await open('fiscal','catalog');
+await button('Decisões salvas').click();
+await page.getByText('Decisões por produto · 2 para aprovar').waitFor();
+await checkWidth();
+await button('Conferir decisão de BORRACHA ESC').click();
+assert.equal(await popup.getByRole('button',{name:'Aprovar',exact:true}).isDisabled(),true);
+await closePopup();
+await button('Conferir decisão de CANETA ESF AZUL').click();
+await popup.getByText('22030000 → 96081000').waitFor();
+await checkWidth();
+if(process.env.ORBE_SHOTS)await page.screenshot({path:process.env.ORBE_SHOTS+'/decisao.png'});
+await popup.getByRole('button',{name:'Aprovar',exact:true}).click();
+await page.getByText(/Decisão aprovada. As próximas notas/).waitFor();
+await button('Conferir decisão de CANETA ESF AZUL').click();
+assert.equal(await popup.getByRole('button',{name:'Deixar de usar'}).isDisabled(),true);
+await popup.getByLabel('Motivo para deixar de usar').fill('Produto reformulado');
+await popup.getByRole('button',{name:'Deixar de usar'}).click();
+await page.getByText(/Decisão encerrada/).waitFor();
+assert.deepEqual(decided,[{id:'d1',action:'review',body:{decision:'approved'}},{id:'d1',action:'end',body:{reason:'Produto reformulado'}}]);
+console.log('Memória por produto, conferência entre códigos, segunda aprovação e encerramento OK');
 await open('fiscal','catalog');
 await page.getByLabel('Produto ou NCM',{exact:true}).fill('cafe torrado');
 await page.getByText('0901.21.00',{exact:true}).first().waitFor();

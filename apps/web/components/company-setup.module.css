@@ -1,0 +1,11 @@
+.row{display:flex;align-items:flex-start;gap:12px;padding:12px 14px;margin-top:8px;border:1px solid #dce5ed;border-radius:11px}
+.row>input{flex:none;width:20px;height:20px;margin:2px 0 0;accent-color:#00736f}
+.row>div{flex:1;min-width:0;display:grid;gap:3px}
+.row strong{font-size:13px;color:#577085}
+.row span{font-size:15px;font-weight:650;color:#153653;overflow-wrap:anywhere}
+.row select{width:100%;min-height:42px;padding:8px 10px;border:1px solid #bdcedc;border-radius:8px;background:#fff;color:#153653;font:inherit}
+.row small{font-size:13px;color:#536a7f}
+.row .note{color:#76410b}
+.row[data-same]{background:#f8fafb}
+.row .mark{flex:none;width:20px;text-align:center;color:#0c5f45}
+.error{padding:9px 12px;border-radius:7px;background:#fde8e8;color:#93273a}

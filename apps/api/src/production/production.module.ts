@@ -1,3 +1,4 @@
+import { CompanySetupController } from './company-setup.js';
 import { SiegOAuth } from './sieg-oauth.js';
 import { EnginesModule } from '../engines/engines.module.js';
 import { SiegSync,SiegSyncController } from './sieg-sync.js';
@@ -13,7 +14,7 @@ import { ClamAvScannerService } from './antivirus/clamav-scanner.service.js';
 
 @Module({
   imports: [EnginesModule],
-  controllers: [SiegSyncController, SiegController, PortalController, DocumentsController, WorkflowController],
+  controllers: [CompanySetupController, SiegSyncController, SiegController, PortalController, DocumentsController, WorkflowController],
   providers: [SiegGateway, SiegSync, SiegOAuth, ProductionService, documentStorageProvider, SlaMonitorService, ClamAvScannerService],
   exports: [ProductionService, DOCUMENT_STORAGE]
 })

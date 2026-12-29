@@ -46,7 +46,8 @@ for (const [name, empty] of [['closeAccountingPeriod', accounting], ['closePayro
     ? [[],[],[{payroll:false,fiscal:false}],[],[]]
     : name==='closePayrollPeriod'
       ? [[{establishment_id:params.establishmentId}],[],[],[],[]]
-      : [[],[],[],[],[]];
+      // The last month of a quarter also looks for presumed-profit rules.
+      : [[],[],[],[],[],[]];
   if(name==='closeFiscalPeriod')test('Cancelamento do SIEG após validação bloqueia o fechamento fiscal',async()=>{
     const {service,calls}=serviceWithRows([],[],[{cancelled:true}]);
     await assert.rejects(service.closeFiscalPeriod('user',params),/Cancelamento recebido pelo SIEG/);

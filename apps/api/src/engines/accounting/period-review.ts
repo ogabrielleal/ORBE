@@ -141,6 +141,9 @@ export async function pendingSources(db:TenantDatabaseService,period:Period){
     EXISTS(SELECT 1 FROM payroll.employers e WHERE e.tenant_id=$1 AND e.establishment_id=$2
       AND NOT EXISTS(SELECT 1 FROM payroll.period_closures pc WHERE pc.tenant_id=e.tenant_id AND pc.employer_id=e.id AND pc.competence=$3)
       AND (EXISTS(SELECT 1 FROM payroll.runs r WHERE r.tenant_id=e.tenant_id AND r.employer_id=e.id AND r.competence=$3 AND r.status<>'cancelled')
+        -- Same people the payroll close demands: an employee without any run must not go unnoticed.
+        OR EXISTS(SELECT 1 FROM payroll.employees emp WHERE emp.tenant_id=e.tenant_id AND emp.employer_id=e.id
+          AND emp.admission_date<(($3||'-01')::date+interval '1 month') AND (emp.termination_date IS NULL OR emp.termination_date>=($3||'-01')::date))
         OR EXISTS(SELECT 1 FROM payroll.employees emp JOIN payroll.leave_periods l ON l.tenant_id=emp.tenant_id AND l.employee_id=emp.id
           WHERE emp.tenant_id=e.tenant_id AND emp.employer_id=e.id AND l.status IN ('requested','approved')
             AND l.starts_on < (($3||'-01')::date+interval '1 month') AND l.ends_on>=($3||'-01')::date)

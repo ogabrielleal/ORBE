@@ -1,3 +1,4 @@
+import { isRevenue } from '@/lib/revenue';
 import {codeLabels,type Code} from '@/lib/fiscal-guidance';
 import {analyzeItem,type Source,type TaxItem} from '@/lib/item-analysis';
 import {brl,date,title,type Records,type Report,type Row,type Tax} from './reports';
@@ -29,7 +30,7 @@ export function fiscalBooks(data:Records,taxes:Tax[]):Report[]{
     const decision=d.reviewed?.decisions[i.index-1];
     if(entry){
       const changes=entry.changes.map(c=>codeLabels[c.field as Code]+' '+(c.before||'—')+' → '+c.after);
-      notes.push(['SIEG',analysis?.version?'v'+analysis.version:'',decision?(decision.accepted?'Catálogo confirmado':'Decisão manual'):'A conferir',
+      notes.push([d.synced?'SIEG':'Análise fiscal',analysis?.version?'v'+analysis.version:'',decision?(decision.accepted?'Catálogo confirmado':'Decisão manual'):'A conferir',
         changes.length?'Sugestão original · '+changes.join(', '):'',decision?.reason].filter(Boolean).join(' · '));
       if(!decision)notes.push(...entry.issues);
     }
@@ -38,7 +39,7 @@ export function fiscalBooks(data:Records,taxes:Tax[]):Report[]{
     if(a.cancelled)notes.push('Cancelado. Fora da escrituração válida.');
     if(!d.eligible&&!a.cancelled)notes.push('Fora do total validado. Confira lote e arquivo de origem.');
     const rules=applied.map(({l,t})=>[t.code,l.ruleCode,t.version?'v'+t.version:'',title(t.status),brl(l.taxCents)].filter(Boolean).join(' · ')).join(' / ');
-    const evidence=entry?.evidence.map(e=>({title:e.legalBasis,url:e.sourceUrl}))??[];
+    const evidence=[...entry?.evidence??[],...(entry?.checks??[]).map(c=>({legalBasis:c.basis,sourceUrl:c.url}))].filter(e=>e.sourceUrl).map(e=>({title:e.legalBasis,url:e.sourceUrl}));
     const refs=distinct([...evidence,...applied.flatMap(x=>x.t.sources??[]),...a.references]);
     const party=a.direction==='Entrada'?d.issuer:a.direction==='Saída'?d.recipient:d.recipient||d.issuer;
     const status=a.cancelled?'Cancelado':title(d.status);
@@ -122,11 +123,10 @@ export function fiscalBooks(data:Records,taxes:Tax[]):Report[]{
       const x=g[0]!;return {cells:[x.party,x.i.cfop||'—',x.i.accumulator||'—',x.status,new Set(g.map(y=>y.d.id)).size,total(g,'gross'),total(g,'base'),total(g,'icms'),total(g,'iss')]};
     }));
   add('out-2','Saídas · Modelo 2','docs',dcols,outgoing.map(detail),allNote);
-  const revenueKinds=new Set(['VENDA','REVENDA','VENDA DE MERCADORIA','VENDA DE MERCADORIAS','VENDA DE PRODUTOS','SERVICO PRESTADO','PRESTACAO DE SERVICOS']);
-  const revenue=(x:Line)=>x.a.direction==='Saída'&&revenueKinds.has((x.i.operation||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[_\s]+/g,' ').trim());
+  const revenue=(x:Line)=>isRevenue(x.a.direction,x.i.operation,x.i.cfop);
   add('billing','Demonstrativo de faturamento','docs close','Movimento|Natureza|Notas|Valor bruto|Vendas e serviços|Base|ICMS|ISS|Retido',
-    accepted.map(source),'Vendas e serviços soma apenas saídas válidas com natureza reconhecida de venda, revenda ou serviço prestado. Confira as demais naturezas no valor bruto. Não equivale à receita líquida.',
-    rs=>groups(expand(rs),x=>JSON.stringify([x.kind,x.i.operation])).map(g=>({cells:[g[0]!.kind,g[0]!.i.operation||'A verificar',new Set(g.map(x=>x.d.id)).size,
+    accepted.map(source),'Vendas e serviços soma apenas saídas válidas com natureza reconhecida de venda, revenda ou serviço prestado. Industrialização entra quando o CFOP é de venda de produção ou de serviço para terceiros. Confira as demais naturezas no valor bruto. Não equivale à receita líquida.',
+    rs=>groups(expand(rs),x=>JSON.stringify([x.kind,x.i.operation,revenue(x)])).map(g=>({cells:[g[0]!.kind,g[0]!.i.operation||'A verificar',new Set(g.map(x=>x.d.id)).size,
       total(g,'gross'),revenue(g[0]!)?total(g,'gross'):'—',total(g,'base'),total(g,'icms'),total(g,'iss'),total(g,'retained')]})));
   add('products','Produtos e estoque','docs','Produto|NCM|Unidade|Documentos|Entradas|Saídas|Variação|Inicial|Final estimado|ICMS|PIS|COFINS',
     accepted.filter(x=>!x.a.service).map(source),'Movimentação fiscal da seleção, sem conversão de unidades. O saldo exige quantidade, unidade, código do produto e um saldo inicial consistente.',

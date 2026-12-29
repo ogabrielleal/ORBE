@@ -2,7 +2,7 @@ import { reformTax, type ReformParameters } from './reform.js';
 import { selectRule, validateSelector, type FiscalMatch } from './select-rule.js';
 import { assertNonNegative, asCents, mulBps, roundRatio, progressiveTax, toBigIntCents, type Cents, assertValidCompetence } from '../money.js';
 
-export type FiscalMethod = 'PERCENTAGE' | 'SIMPLES_PROGRESSIVE' | 'IBS' | 'CBS' | 'SELECTIVE' | 'ACTUAL_PROFIT' | 'PRESUMPTIVE' | 'MVA_ST' | 'DIFAL' | 'ANTICIPATION_PARTIAL' | 'ANTICIPATION_TOTAL' | 'WITHHOLDING' | 'CREDIT';
+export type FiscalMethod = 'PERCENTAGE' | 'SIMPLES_PROGRESSIVE' | 'IBS' | 'CBS' | 'SELECTIVE' | 'ACTUAL_PROFIT' | 'PRESUMPTIVE' | 'MVA_ST' | 'DIFAL' | 'ANTICIPATION_PARTIAL' | 'ANTICIPATION_TOTAL' | 'WITHHOLDING' | 'CREDIT' | 'NO_INCIDENCE';
 type Band={upToCents:Cents|null;rateBps:number;deductionCents?:Cents;annex?:string;dasSharesBps?:Record<string,number>};
 // Allocate the net line in cents, only when the approved band explicitly supplies its composition.
 // Taxes collected outside the DAS (e.g. ICMS under substitution) receive no share.
@@ -52,6 +52,12 @@ function requiredRate(value: number | undefined, field: string): number {
   return value as number;
 }
 
+/** An operation that owes nothing and gives no credit for this tax. The approved reason stays in the calculation memory. */
+export function validateNoIncidence(rule:FiscalRule){
+  if(!rule.taxCode?.trim()||!rule.match?.operation||!rule.description?.trim())
+    throw new Error('Regra sem incidência '+rule.code+' exige tributo, natureza da operação e justificativa em description.');
+}
+
 function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<string,bigint>,periodRevenue:bigint): FiscalLineResult {
   const amount = toBigIntCents(item.amountCents, 'amountCents');
   assertNonNegative(amount, 'amountCents');
@@ -80,6 +86,11 @@ function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<s
       if (rule.method === 'WITHHOLDING') components.balanceTreatment = rule.balanceTreatment!;
       break;
     }
+    case 'NO_INCIDENCE':
+      validateNoIncidence(rule);
+      components.operationCents=asCents(amount);
+      base=0n;
+      break;
     case 'SIMPLES_PROGRESSIVE': {
       if (!item.rbt12Cents || !rule.bands?.length) throw new Error('SIMPLES_PROGRESSIVE requires rbt12Cents and approved progressive bands.');
       const rbt12 = toBigIntCents(item.rbt12Cents, 'rbt12Cents'); assertNonNegative(rbt12, 'rbt12Cents');
@@ -241,7 +252,9 @@ function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<s
   return { lineId:item.lineId,ruleCode:rule.code,method:rule.method,balanceTreatment,baseCents:asCents(base),taxCents:asCents(tax),components,formula:rule.description??rule.method };
 }
 
-export function batchRounding(rules:FiscalRule[]) {
+export function batchRounding(all:FiscalRule[]) {
+  const rules=all.filter(r=>r.method!=='NO_INCIDENCE');
+  if(all.length&&!rules.length)return 'BATCH';
   const scopes=new Set(rules.map(r=>r.roundingScope??(r.method==='SIMPLES_PROGRESSIVE'?'PERIOD':'BATCH')));
   const scope=[...scopes][0];
   if(scopes.size!==1||!scope||!['PERIOD','BATCH'].includes(scope))

@@ -192,11 +192,11 @@ export class ProductionService {
     const result = await this.db.query<{
       id: string; fileName: string; mediaType: string; storageKey: string;
       byteSize: string; sha256: string; classification: string; status: string;
-      uploadedAt: Date; retentionUntil: string | null
+      uploadedAt: Date; retentionUntil: string | null; departmentCode: string
     }>(`
       SELECT d.id,d.file_name AS "fileName",d.media_type AS "mediaType",d.storage_key AS "storageKey",
              d.byte_size AS "byteSize",d.sha256,d.classification,d.status,d.uploaded_at AS "uploadedAt",
-             d.retention_until AS "retentionUntil"
+             d.retention_until AS "retentionUntil",d.department_code AS "departmentCode"
       FROM docs.documents d
       WHERE d.tenant_id=$1
         AND ((($2::uuid[] IS NULL OR ($4 AND d.id=ANY($2))) AND d.status IN ('active','archived'))

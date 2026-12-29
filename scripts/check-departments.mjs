@@ -499,7 +499,21 @@ async function exercise() {
     VALUES ($1,$2,'teste.pdf','application/pdf',1,repeat('a',64),'CORPORATE','clean') RETURNING id`,[tenant,key]);
   await engine.attachCorporateDocument(user,caseId,{documentId:doc.id,requirementCode:'ATO'});
   await as(reviewer);
+  const attached=async()=>(await engine.listCorporateDocuments(caseId)).map(d=>[d.documentId,d.fileName,d.requirementCode,d.status]);
+  assert.deepEqual(await attached(),[[doc.id,'teste.pdf','ATO','received']]);
+  await as(user);
+  await db.query('SAVEPOINT restricted');
+  await db.query("UPDATE docs.documents SET classification='sensitive' WHERE id=$1",[doc.id]);
+  const allowed=(await db.query(`SELECT 1 FROM core.membership_roles m JOIN core.roles r ON r.id=m.role_id WHERE m.tenant_id=$1 AND m.user_id=$2
+    AND r.code IN ('partner-admin','orbe-manager','orbe-coordinator')`,[tenant,reviewer])).rowCount>0;
+  await as(reviewer);
+  assert.equal((await attached())[0][1],allowed?'teste.pdf':null);
+  await as(user);
+  await db.query('ROLLBACK TO SAVEPOINT restricted');
+  await assert.rejects(engine.listCorporateDocuments(randomUUID()),{status:404});
+  await as(reviewer);
   await engine.reviewCorporateDocument(reviewer,caseId,doc.id,'validated');
+  assert.equal((await attached())[0][3],'validated');
   await as(user);
   await engine.transitionCorporateCase(user,caseId,{status:'protocolled',externalSystem:'SIMULACAO',externalProtocol:key});
   for (const status of ['under_analysis','approved','closed']) await engine.transitionCorporateCase(user,caseId,{status});

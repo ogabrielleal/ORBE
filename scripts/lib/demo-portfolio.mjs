@@ -13,14 +13,16 @@ const annexes={
   INDUSTRIALIZACAO:[[450,780,1000,1120,1470,3000],[0,5940,13860,22500,85500,720000]],
   SERVICO_PRESTADO:[[600,1120,1350,1600,2100,3300],[0,9360,17640,35640,125640,648000]]
 };
-function fiscalRules(regime){
-  if(regime==='SIMPLES')return Object.entries(annexes).map(([operation,[rates,deductions]])=>({
+const purchases=['COMPRA','SERVICO_TOMADO'];
+export function fiscalRules(regime){
+  if(regime==='SIMPLES')return [...purchases.map(operation=>({code:'DAS_'+operation,taxCode:'DAS',method:'NO_INCIDENCE',match:{operation},
+    description:'Simulação: entradas não compõem a receita bruta do Simples Nacional'})),...Object.entries(annexes).map(([operation,[rates,deductions]])=>({
     // Each period has one sales batch and a separate purchases batch.
     code:'DAS_'+operation,taxCode:'DAS',method:'SIMPLES_PROGRESSIVE',match:{operation},roundingScope:'BATCH',revenueLimitCents:'480000000',
     bands:[180000,360000,720000,1800000,3600000,null].map((limit,i)=>({
       upToCents:limit===null?null:String(limit*100),rateBps:rates[i],deductionCents:String(deductions[i]*100)
     }))
-  }));
+  }))];
   const income=regime==='REAL'?[{method:'ACTUAL_PROFIT',code:'RESULTADO',lossOffsetCapBps:3000}]:
     Object.keys(annexes).map(operation=>({method:'PRESUMPTIVE',code:'BASE_'+operation,
       presumptionRateBps:operation==='SERVICO_PRESTADO'?3200:800,match:{operation}}));
@@ -29,6 +31,11 @@ function fiscalRules(regime){
     ...Object.keys(annexes).flatMap(operation=>['IBS','CBS'].map(taxCode=>({
       method:taxCode,taxCode,code:taxCode+'_'+operation,match:{operation,taxClass:'000001',reformCst:'000'},
       ...(taxCode==='IBS'?{stateRateBps:10,municipalRateBps:0}:{rateBps:90})
+    }))),
+    // Assumes that every purchase gives credit. Real use depends on the supplier, the document and the payment.
+    ...purchases.flatMap(operation=>['IBS','CBS'].map(taxCode=>({
+      method:'CREDIT',taxCode,code:'CREDITO_'+taxCode+'_'+operation,match:{operation,taxClass:'000001',reformCst:'000'},
+      rateBps:taxCode==='IBS'?10:90,description:'Simulação: crédito integral sobre entradas tributadas'
     })))
   ];
 }

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {calculateFiscal,type FiscalRule} from '../src/engines/fiscal/fiscal.engine.js';
+import {batchRounding,calculateFiscal,type FiscalRule} from '../src/engines/fiscal/fiscal.engine.js';
+import {batchItems} from '../src/engines/fiscal/batch-items.js';
 const template={competence:'2026-12',regimeCode:'TEST',jurisdiction:{type:'FEDERAL' as const,code:'BR'}};
 const run=(rules:FiscalRule[],items:any[])=>calculateFiscal({...template,items},{schemaVersion:1,currency:'BRL',rules});
 test('enquadramento exige uma única combinação e impede substituição manual incoerente',()=>{
@@ -13,6 +14,31 @@ test('enquadramento exige uma única combinação e impede substituição manual
  assert.throws(()=>run([sale,{...sale,code:'S2'}],[item]),/ambíguo/);
  assert.throws(()=>run([sale],[{...item,metadata:{}}]),/Nenhum/);
  assert.throws(()=>run([{...sale,match:{cfop:'610'}}],[item]),/Formato/);
+});
+test('regra pedida disputa só com regras do mesmo tributo',()=>{
+ const result:FiscalRule={code:'RESULTADO',method:'ACTUAL_PROFIT',taxCode:'IRPJ',rateBps:1500,lossOffsetCapBps:3000};
+ const cbs:FiscalRule={code:'CBS_VENDA',method:'CBS',taxCode:'CBS',rateBps:90,match:{operation:'VENDA',taxClass:'000001'}};
+ const profit={lineId:'1',ruleCode:'RESULTADO',amountCents:'10000000',accountingLossCents:'0',additionsCents:'0',exclusionsCents:'0',lossCarryforwardCents:'0'};
+ assert.equal(run([result,cbs],[profit]).netTaxCents,'1500000');
+ // A rule with a selector in the same tax still has to match.
+ assert.throws(()=>run([{...result,code:'A'},{...cbs,taxCode:'IRPJ',method:'PERCENTAGE'}],[{...profit,ruleCode:'A'}]),/Nenhum/);
+});
+test('entrada sem incidência exige justificativa e não gera imposto nem crédito',()=>{
+ const none:FiscalRule={code:'N',method:'NO_INCIDENCE',taxCode:'DAS',match:{operation:'COMPRA'},description:'Entrada fora da receita bruta'};
+ const sale:FiscalRule={code:'S',method:'PERCENTAGE',taxCode:'DAS',roundingScope:'PERIOD',rateBps:400,match:{operation:'VENDA'}};
+ const item=(lineId:string,operation:string)=>({lineId,amountCents:'10000',metadata:{operation}});
+ const out=run([none,sale],[item('1','COMPRA'),item('2','VENDA')]);
+ assert.deepEqual([out.totalTaxCents,out.totalCreditsCents,out.lines[0]!.baseCents,out.lines[0]!.components.operationCents],['400','0','0','10000']);
+ assert.equal(out.lines[0]!.formula,'Entrada fora da receita bruta');
+ assert.throws(()=>run([{...none,description:' '}],[item('1','COMPRA')]),/justificativa/);
+ assert.throws(()=>run([none,sale],[item('1','OUTRA')]),/Nenhum/);
+ assert.equal(batchRounding([none,sale]),'PERIOD');
+ assert.equal(batchRounding([none]),'BATCH');
+ const doc={id:'d',gross:'10000',status:'validated',payload:{xmlOrigin:true,items:[{grossCents:'10000',metadata:{operation:'COMPRA'}}]}};
+ const pack=(rules:FiscalRule[])=>({pack:{schemaVersion:1 as const,currency:'BRL' as const,rules},regime:'TEST'});
+ assert.equal(batchItems([doc],{taxCode:'PIS'},pack([{...none,taxCode:'PIS'}])).length,1);
+ // No incidence in one tax says nothing about another.
+ assert.throws(()=>batchItems([doc],{taxCode:'DAS'},pack([sale,{...none,taxCode:'PIS'}])),/sem enquadramento/);
 });
 test('Simples diferencia o limite do fator R sem arredondar o quociente',()=>{
  const rule:FiscalRule={code:'S',method:'SIMPLES_PROGRESSIVE',bands:[{upToCents:null,rateBps:600}],

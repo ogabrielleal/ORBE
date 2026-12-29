@@ -1,0 +1,21 @@
+.form{min-width:0;margin:0;padding:0;border:0}
+.group{min-width:0;margin:18px 0 0;padding:14px 16px 16px;border:1px solid #d5e0e8;border-radius:12px;background:#fafcfd}
+.group legend{padding:0 6px;font-weight:700;font-size:14px;color:#193b57}
+.group p{margin:0 0 12px;font-size:13.5px;color:#536a7f}
+.row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 43px;gap:6px 10px;align-items:end;margin-bottom:14px}
+.row b{grid-column:1/-1;font-size:13px;color:#577085}
+.form .remove{width:43px;min-width:43px;min-height:43px;padding:0;border:1px solid #c8d6e0;border-radius:8px;background:#fff;color:#5a3230;font-size:20px;line-height:1;cursor:pointer}
+.form .add{min-height:40px;padding:8px 14px;border:1px solid #b5c7d6;border-radius:8px;background:#fff;color:#193b57;font-weight:700;cursor:pointer}
+.notes,.errors{margin-top:16px;padding:10px 14px;border-radius:9px;font-size:14px}
+.notes{background:#fff6e6;color:#76410b}
+.errors{background:#fde8e8;color:#93273a}
+.notes ul,.errors ul{margin:6px 0 0;padding-left:20px}
+.scroll{overflow-x:auto}
+.scroll table{width:100%;border-collapse:collapse}
+.scroll th,.scroll td{padding:9px 10px;border-bottom:1px solid #dce5ed;text-align:right;white-space:nowrap;font-size:14px}
+.raw{max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+@media(max-width:640px){
+  .row{grid-template-columns:minmax(0,1fr) 43px}
+  .row>label{grid-column:1/-1}
+  .row>label:last-of-type{grid-column:1}
+}

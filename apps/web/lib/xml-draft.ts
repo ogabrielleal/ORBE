@@ -32,7 +32,7 @@ function product(det:Element,operation:string,origin:string,destination:string){
   if(net<0n)throw new Error('Desconto maior que o valor do item.');
   Object.assign(meta,{...codes,origin,destination,operation,cfop:field(prod,'CFOP'),ncm:field(prod,'NCM'),cest:field(prod,'CEST'),
     cst:field(icms,'CST'),csosn:field(icms,'CSOSN')});
-  return {...line,...amounts,description:field(prod,'xProd'),sku:field(prod,'cProd'),unit:field(prod,'uCom'),
+  return {...line,...amounts,description:field(prod,'xProd'),sku:field(prod,'cProd'),...(/^\d+$/.test(field(prod,'cEAN'))?{gtin:field(prod,'cEAN')}:{}),unit:field(prod,'uCom'),
     quantityMilli:decimal(field(prod,'qCom'),3),grossCents:gross?net.toString():'',icmsBaseCents:money(icms,'vBC'),
     pisBaseCents:money(first(tax,'PIS'),'vBC'),cofinsBaseCents:money(first(tax,'COFINS'),'vBC'),
     ipiBaseCents:money(first(tax,'IPI'),'vBC'),
@@ -104,7 +104,7 @@ export function xmlDraft(xml:string,period:string,cnpj:string){
     if(!items.length||items.length>990||!money(total,'vNF')||items.some(i=>!i.grossCents))throw new Error('Confira os itens e o total do XML.');
     draft.grossAmountCents=money(total,'vNF');
     draft.taxAmountCents=money(total,'vTotTrib')||'0';
-    draft.normalizedPayload={items,xmlOrigin:true};
+    draft.normalizedPayload={items,xmlOrigin:true,crt:field(issuer,'CRT'),idDest:field(ide,'idDest')};
   }else{
     const line=newTaxItem(),amount=money(root,national?'vServ':'ValorServicos');
     if(!amount)throw new Error('Valor do serviço ausente no XML.');

@@ -3,6 +3,7 @@ import {siegClassifier,confirmSieg,currentReview,type Analysis} from './fiscal/s
 import { checkOfficialProducts,productIndex } from './fiscal/product-reference.js';
 import { transitionIssue } from './fiscal/verification.js';
 import { catalogDraft,classificationRules } from './fiscal/classification.js';
+import { activeDecisions,endDecision,listDecisions,proposeDecisions,rememberInput,reviewDecision } from './fiscal/product-decisions.js';
 import { applyCorrections } from './fiscal/code-corrections.js';
 import { documentItems } from './fiscal/document-review.js';
 import { statementSnapshot, statementReviews, reconciliationSnapshot, reconciliationReviews, pendingSources,
@@ -19,7 +20,7 @@ import { validateSelector } from './fiscal/select-rule.js';
 import { calculateDifference } from './payroll/difference.js';
 import { simplesWarnings,validateSimples } from './fiscal/validate-simples.js';
 import { vacationParts } from './payroll/vacation-split.js';
-import { vacationTaxPlan,type VacationPart,type VacationTaxPlan,partnerNet,vacationNet,thirteenthNet,terminationNet,type SettlementInput,type TerminationProfile } from './payroll/settlement.js';
+import { vacationTaxPlan,vacationShift,type VacationShift,type VacationPart,type VacationTaxPlan,partnerNet,vacationNet,thirteenthNet,terminationNet,type SettlementInput,type TerminationProfile } from './payroll/settlement.js';
 import { requiredRow } from '../database/required-row.js';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -27,7 +28,7 @@ import { isUUID } from 'class-validator';
 import { PayrollPiiCryptoService } from './payroll/pii-crypto.service.js';
 import { TenantDatabaseService } from '../database/tenant-database.service.js';
 import { canonicalize, sha256 } from './canonical.js';
-import { calculateFiscal, batchRounding, type FiscalInput, type FiscalRule, type FiscalRulePack } from './fiscal/fiscal.engine.js';
+import { validateNoIncidence,  calculateFiscal, batchRounding, type FiscalInput, type FiscalRule, type FiscalRulePack } from './fiscal/fiscal.engine.js';
 import { calculatePayroll, calculateThirteenth, calculateVacation, calculateTermination, type PayrollRulePack } from './payroll/payroll.engine.js';
 import { calculateTrialBalance, calculateStraightLineDepreciation, validateJournalEntry, type TrialBalanceLine } from './accounting/accounting.engine.js';
 import { validateCorporateCase, type CorporateCaseInput } from './corporate/corporate.engine.js';
@@ -159,6 +160,21 @@ export class EnginesService {
     const version=await this.activeRule({...input,departmentCode:'FISCAL'});
     return {pack:version.rulesJson as FiscalRulePack,version:version.versionNumber,sources:version.sources};
   }
+  productMemory(establishmentId:string){return activeDecisions(this.db,this.tenant(),establishmentId);}
+  async productDecisions(userId:string,establishmentId?:string){
+    if(!establishmentId||!/^[0-9a-f-]{36}$/i.test(establishmentId))throw new BadRequestException('Selecione a empresa.');
+    return listDecisions(this.db,this.tenant(),establishmentId,userId);
+  }
+  async reviewProductDecision(userId:string,id:string,body:unknown){
+    const result=await reviewDecision(this.db,this.tenant(),userId,id,body);
+    await this.audit('fiscal.product_decision.'+result.status,'product_decision',id,{});
+    return result;
+  }
+  async endProductDecision(userId:string,id:string,body:unknown){
+    const result=await endDecision(this.db,this.tenant(),userId,id,body);
+    await this.audit('fiscal.product_decision.revoked','product_decision',id,{});
+    return result;
+  }
   async siegCatalog(establishmentId:string,competence:string){
     const {rows}=await this.db.query('SELECT preferences FROM engine.calculation_defaults WHERE tenant_id=$1 AND establishment_id=$2',
       [this.tenant(),establishmentId]);
@@ -166,7 +182,7 @@ export class EnginesService {
     if(!fiscalPack||!regimeCode||!jurisdictionType||!jurisdictionCode)return siegClassifier();
     try{
       const {pack,version,sources}=await this.fiscalPack({rulePackCode:fiscalPack,competence,regimeCode,jurisdictionType,jurisdictionCode});
-      return siegClassifier({index:await productIndex(),pack:fiscalPack,version,regime:regimeCode,rules:classificationRules(pack,sources,establishmentId)});
+      return siegClassifier({index:await productIndex(),pack:fiscalPack,version,regime:regimeCode,rules:classificationRules(pack,sources,establishmentId),memory:await this.productMemory(establishmentId)});
     }catch(e){
       if(e instanceof ConflictException)return siegClassifier();
       throw e;
@@ -601,7 +617,7 @@ export class EnginesService {
           catch(error){throw new ConflictException((error as Error).message);}
         }
       }
-      if(rules.currency!=='BRL'||!Array.isArray(rules.rules)||rules.rules.length===0)throw new ConflictException('Fiscal rule pack requires currency BRL and at least one tax rule.');const codes=new Set<string>();for(const item of rules.rules as Array<Record<string,unknown>>){if(typeof item.code!=='string'||!item.code.trim()||codes.has(item.code)||typeof item.method!=='string')throw new ConflictException('Fiscal rules require unique non-empty codes and a method.');codes.add(item.code);try{validateSelector(item as any);validateReform(item as any);}catch(error){throw new ConflictException((error as Error).message);}if(!['PERCENTAGE','SIMPLES_PROGRESSIVE','IBS','CBS','SELECTIVE','ACTUAL_PROFIT','PRESUMPTIVE','MVA_ST','DIFAL','ANTICIPATION_PARTIAL','ANTICIPATION_TOTAL','WITHHOLDING','CREDIT'].includes(item.method))throw new ConflictException(`Unsupported fiscal method ${String(item.method)}.`);const validRate=(v:unknown)=>Number.isSafeInteger(v)&&(v as number)>=0&&(v as number)<=100000;if(['PERCENTAGE','WITHHOLDING','CREDIT'].includes(String(item.method))&&!validRate(item.rateBps))throw new ConflictException(`Fiscal rule ${item.code} requires rateBps.`);if(item.method==='WITHHOLDING'&&!['LIABILITY','CREDIT'].includes(String(item.balanceTreatment)))throw new ConflictException(`Fiscal withholding rule ${item.code} must declare balanceTreatment.`);if(item.method==='SIMPLES_PROGRESSIVE'){
+      if(rules.currency!=='BRL'||!Array.isArray(rules.rules)||rules.rules.length===0)throw new ConflictException('Fiscal rule pack requires currency BRL and at least one tax rule.');const codes=new Set<string>();for(const item of rules.rules as Array<Record<string,unknown>>){if(typeof item.code!=='string'||!item.code.trim()||codes.has(item.code)||typeof item.method!=='string')throw new ConflictException('Fiscal rules require unique non-empty codes and a method.');codes.add(item.code);try{validateSelector(item as any);validateReform(item as any);if(item.method==='NO_INCIDENCE')validateNoIncidence(item as unknown as FiscalRule);}catch(error){throw new ConflictException((error as Error).message);}if(!['PERCENTAGE','SIMPLES_PROGRESSIVE','IBS','CBS','SELECTIVE','ACTUAL_PROFIT','PRESUMPTIVE','MVA_ST','DIFAL','ANTICIPATION_PARTIAL','ANTICIPATION_TOTAL','WITHHOLDING','CREDIT','NO_INCIDENCE'].includes(item.method))throw new ConflictException(`Unsupported fiscal method ${String(item.method)}.`);const validRate=(v:unknown)=>Number.isSafeInteger(v)&&(v as number)>=0&&(v as number)<=100000;if(['PERCENTAGE','WITHHOLDING','CREDIT'].includes(String(item.method))&&!validRate(item.rateBps))throw new ConflictException(`Fiscal rule ${item.code} requires rateBps.`);if(item.method==='WITHHOLDING'&&!['LIABILITY','CREDIT'].includes(String(item.balanceTreatment)))throw new ConflictException(`Fiscal withholding rule ${item.code} must declare balanceTreatment.`);if(item.method==='SIMPLES_PROGRESSIVE'){
       validateBands(item.bands,'Simples');
       if(item.factorR)validateBands((item.factorR as Record<string,unknown>).belowBands,'Simples abaixo do fator R');
       try{validateSimples(item as unknown as FiscalRule);}catch(error){throw new ConflictException((error as Error).message);}
@@ -755,13 +771,13 @@ export class EnginesService {
   }
   // IRRF is due once on the whole receipt, so later months reuse the plan stored by the first one.
   private async vacationSplits(coverage:Awaited<ReturnType<EnginesService['vacationContext']>>,competence:string){
-    const splits=new Map<string,{parts:VacationPart[];index:number;plan?:VacationTaxPlan}>();
+    const splits=new Map<string,{parts:VacationPart[];index:number;plan?:VacationTaxPlan;before?:VacationShift}>();
     for(const [employeeId,{periods}] of coverage){
       if(!periods.some(p=>p.startsOn.slice(0,7)!==p.endsOn.slice(0,7)))continue;
       if(periods.length>1)throw new ConflictException('Há mais de um período de férias na competência e um deles alcança outro mês. Calcule os recibos separadamente.');
       const period=periods[0]!,parts=vacationParts(period.startsOn,period.endsOn);
       const index=parts.findIndex(p=>p.competence===competence);
-      const related=await this.db.query<{competence:string;plan:VacationTaxPlan|null}>(`SELECT r.competence,i.result_payload->'incomeTaxPlan' AS plan
+      const related=await this.db.query<{competence:string;plan:VacationTaxPlan|null;result:Parameters<typeof vacationShift>[1][number]['result']}>(`SELECT r.competence,i.result_payload AS result,i.result_payload->'incomeTaxPlan' AS plan
         FROM payroll.runs r JOIN payroll.run_items i ON i.tenant_id=r.tenant_id AND i.payroll_run_id=r.id
         WHERE r.tenant_id=$1 AND i.employee_id=$2 AND r.run_type='VACATION' AND r.status<>'cancelled' AND r.competence<>$4
           AND i.result_payload->'leavePeriodIds' @> jsonb_build_array($3::text)`,[this.tenant(),employeeId,period.id,competence]);
@@ -772,7 +788,9 @@ export class EnginesService {
       }
       const start=related.rows.find(r=>r.competence===parts[0]!.competence);
       if(!start)throw new ConflictException('Calcule primeiro as férias na competência de início, '+parts[0]!.competence+'. O IRRF incide sobre o recibo inteiro.');
-      splits.set(employeeId,{parts,index,plan:start.plan??undefined});
+      // Raises already taxed in the other months of this receipt.
+      const before=start.plan?vacationShift(start.plan,related.rows.map(r=>({index:parts.findIndex(p=>p.competence===r.competence),result:r.result}))):undefined;
+      splits.set(employeeId,{parts,index,plan:start.plan??undefined,before});
     }
     return splits;
   }
@@ -942,7 +960,7 @@ export class EnginesService {
         if(plan&&split.index&&Number(employee.alimonyCents??0)!==0)
           throw new ConflictException('A pensão destas férias foi informada na competência de início. Deixe o campo em zero.');
         return {collective,leavePeriodIds:leave.ids,
-          ...vacationNet({...employee,days,...(plan?{tax:{plan,index:split.index}}:{})},salary,payrollPack,eventRules.vacation),
+          ...vacationNet({...employee,days,...(plan?{tax:{plan,index:split.index,before:split.before}}:{})},salary,payrollPack,eventRules.vacation),
           ...(plan?{incomeTaxPlan:plan}:{}),
           ...(split&&!plan?{warnings:['A primeira parcela destas férias é anterior ao cálculo único do IRRF. Confira a retenção sobre o recibo inteiro.']}:{})};
       }
@@ -987,6 +1005,27 @@ export class EnginesService {
     for(const doc of documents){await this.db.query(`INSERT INTO corporate.case_documents(tenant_id,case_id,document_id,requirement_code,status) VALUES($1,$2,$3,$4,'received')`,[this.tenant(),requiredRow(row).id,doc.documentId,doc.requirementCode]);}
     await this.db.query(`INSERT INTO corporate.case_events(tenant_id,case_id,event_type,description,actor_user_id,metadata) VALUES($1,$2,'engine.validated','Checklist societário validado pelo motor determinístico; documentos aguardam revisão humana.',$3,$4::jsonb)`,[this.tenant(),requiredRow(row).id,userId,JSON.stringify({executionId:saved.executionId,blockers:result.blockers})]);return {...saved,corporateCase:row.rows[0]};
   }
+  // The file name follows the access rules of the document library. Without access only the link and its status are returned.
+  async listCorporateDocuments(caseId: string) {
+    if (!isUUID(caseId)) throw new BadRequestException('Expected a case ID.');
+    const found = await this.db.query('SELECT 1 FROM corporate.cases WHERE tenant_id=$1 AND id=$2', [this.tenant(), caseId]);
+    if (!found.rowCount) throw new NotFoundException('Corporate case not found.');
+    const { rows } = await this.db.query(`
+      SELECT cd.document_id AS "documentId",cd.requirement_code AS "requirementCode",cd.status,cd.validated_at AS "validatedAt",
+        CASE WHEN EXISTS (
+          SELECT 1 FROM core.membership_roles mr JOIN core.roles r ON r.id=mr.role_id
+          JOIN core.role_permissions rp ON rp.role_id=r.id JOIN core.permissions p ON p.id=rp.permission_id
+          WHERE mr.tenant_id=d.tenant_id AND mr.user_id=core.current_user_id() AND p.code='documents.read' AND r.code<>'partner-operator'
+            AND (d.department_code='GENERAL' OR mr.department_code IN ('ALL','ADMIN',d.department_code))
+        ) AND (d.classification<>'sensitive' OR EXISTS (
+          SELECT 1 FROM core.membership_roles m JOIN core.roles r ON r.id=m.role_id
+          WHERE m.tenant_id=d.tenant_id AND m.user_id=core.current_user_id() AND r.code IN ('partner-admin','orbe-manager','orbe-coordinator')
+        )) THEN d.file_name END AS "fileName"
+      FROM corporate.case_documents cd JOIN docs.documents d ON d.tenant_id=cd.tenant_id AND d.id=cd.document_id
+      WHERE cd.tenant_id=$1 AND cd.case_id=$2 ORDER BY cd.requirement_code,d.uploaded_at,d.id`, [this.tenant(), caseId]);
+    return rows;
+  }
+
   private async assertCorporateDocuments(documentIds: string[]) {
     if (documentIds.some(id => !isUUID(id))) throw new BadRequestException('Invalid GED document identifier.');
     const docs = await this.db.query(`
@@ -1070,7 +1109,7 @@ export class EnginesService {
   }
   async listFiscalBatches(input:{establishmentId?:string;competence?:string}){const r=await this.db.query(`SELECT b.id,b.establishment_id AS "establishmentId",b.competence,b.source_code AS "sourceCode",b.status,b.received_count AS "receivedCount",b.accepted_count AS "acceptedCount",b.rejected_count AS "rejectedCount",b.created_at AS "createdAt" FROM tax.fiscal_document_batches b WHERE b.tenant_id=$1 AND ($2::uuid IS NULL OR b.establishment_id=$2) AND ($3::text IS NULL OR b.competence=$3) ORDER BY b.created_at DESC LIMIT 200`,[this.tenant(),input.establishmentId??null,input.competence??null]);return r.rows;}
   async listFiscalDocuments(input:{establishmentId?:string;competence?:string;batchId?:string}){const r=await this.db.query(`SELECT id,batch_id AS "batchId",establishment_id AS "establishmentId",source_document_id AS "sourceDocumentId",document_type AS "documentType",document_key AS "documentKey",integration.sieg_cancelled(tenant_id,establishment_id,document_key) AS cancelled,document_number AS "documentNumber",series,issued_at AS "issuedAt",competence,issuer_cnpj AS "issuerCnpj",recipient_cnpj AS "recipientCnpj",gross_amount_cents AS "grossAmountCents",tax_amount_cents AS "taxAmountCents",status,validation_message AS "validationMessage",created_at AS "createdAt" FROM tax.fiscal_documents WHERE tenant_id=$1 AND ($2::uuid IS NULL OR establishment_id=$2) AND ($3::text IS NULL OR competence=$3) AND ($4::uuid IS NULL OR batch_id=$4) ORDER BY issued_at DESC,created_at DESC LIMIT 500`,[this.tenant(),input.establishmentId??null,input.competence??null,input.batchId??null]);return r.rows;}
-  async reviewFiscalDocument(userId:string,id:string,decision:'validated'|'rejected',message?:string,corrections?:unknown,siegReview?:unknown){if(!['validated','rejected'].includes(decision))throw new BadRequestException('Invalid fiscal document review decision.');
+  async reviewFiscalDocument(userId:string,id:string,decision:'validated'|'rejected',message?:string,corrections?:unknown,siegReview?:unknown,remember?:unknown){if(!['validated','rejected'].includes(decision))throw new BadRequestException('Invalid fiscal document review decision.');
     const scope=await this.db.query('SELECT establishment_id,competence FROM tax.fiscal_documents WHERE tenant_id=$1 AND id=$2',[this.tenant(),id]);
     if(!scope.rowCount)throw new NotFoundException('Fiscal document not found.');
     await this.openBooks(requiredRow(scope).establishment_id,requiredRow(scope).competence);
@@ -1094,6 +1133,9 @@ export class EnginesService {
       if(used.rowCount)throw new ConflictException('Há apurações nesta competência. Confira e regularize os registros antes de alterar a validação.');
     }
     const closed=await this.db.query(`SELECT id FROM tax.period_closures WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3`,[this.tenant(),requiredRow(doc).establishmentId,requiredRow(doc).competence]);if(closed.rowCount)throw new ConflictException('Fiscal competence is closed.');if(decision==='rejected'&&!message?.trim())throw new BadRequestException('A rejection reason is required.');
+    const lines=rememberInput.safeParse(remember??[]);
+    if(!lines.success||(lines.data.length&&decision!=='validated'))throw new BadRequestException('Confira os itens que devem ser lembrados.');
+    let remembered:{created:number;existing:number}|undefined;
     if(decision==='validated'){
       const event=await this.db.query('SELECT 1 FROM tax.fiscal_documents WHERE tenant_id=$1 AND id=$2 AND integration.sieg_cancelled(tenant_id,establishment_id,document_key)',[this.tenant(),id]);
       if(event.rowCount)throw new ConflictException('O SIEG registrou um cancelamento. Confira a origem e rejeite a nota cancelada.');
@@ -1102,19 +1144,28 @@ export class EnginesService {
       const payload=correction?.payload??record.payload;
       const detail=documentItems(payload,String(record.gross));
       if(detail.cancelled||!detail.balanced)throw new ConflictException('Confira o cancelamento e o total dos itens antes de validar.');
-      if(record.synced){
+      if(record.synced||lines.data.length){
         const classify=await this.siegCatalog(record.establishmentId,record.competence);
         const analysis=classify(record.model,record.payload,record.gross,record.day,record.key);
-        const decisions=confirmSieg(analysis,record.model,payload,record.gross,siegReview);
+        const final=classify(record.model,payload,record.gross,record.day,record.key);
+        const decisions=record.synced?confirmSieg(analysis,record.model,payload,record.gross,siegReview,final):[];
+        if(lines.data.length){
+          remembered=await proposeDecisions(this.db,this.tenant(),userId,lines.data,{id,establishmentId:record.establishmentId,model:record.model,key:record.key,
+            day:record.day.slice(0,10),gross:record.gross,before:record.payload,after:payload,analysis,final,message,
+            reasons:(siegReview as {reasons?:Record<string,string>}|undefined)?.reasons??{}});
+          await this.audit('fiscal.product_decision.proposed','fiscal_document',id,remembered);
+        }
+        if(record.synced){
         if(record.status==='validated')await this.audit('fiscal.sieg.previous_review','fiscal_document',id,{review:record.payload.siegReview,message:record.previous_message});
         payload.siegReview={analysis,decisions,userId};
         await this.audit('fiscal.sieg.reviewed','fiscal_document',id,{analysisKey:analysis.key,version:analysis.version,pack:analysis.pack,decisions});
+        }
       }
       if(correction||record.synced)await this.db.query('UPDATE tax.fiscal_documents SET normalized_payload=$3::jsonb WHERE tenant_id=$1 AND id=$2 AND status=$4',
         [this.tenant(),id,JSON.stringify(payload),record.status]);
       if(correction)await this.audit('fiscal.document.codes_corrected','fiscal_document',id,{changes:correction.changes,reason:message,userId});
     }
-    await this.db.query(`UPDATE tax.fiscal_documents SET status=$3,validation_message=$4 WHERE tenant_id=$1 AND id=$2`,[this.tenant(),id,decision,message??null]);const counts=await this.db.query(`SELECT count(*)::int AS total,count(*) FILTER(WHERE status='validated')::int AS valid,count(*) FILTER(WHERE status='rejected')::int AS rejected,count(*) FILTER(WHERE status='received')::int AS pending FROM tax.fiscal_documents WHERE tenant_id=$1 AND batch_id=$2`,[this.tenant(),requiredRow(doc).batchId]);const c=requiredRow(counts);const batchStatus=Number(c.pending)>0?'received':Number(c.rejected)>0?(Number(c.valid)>0?'partially_rejected':'rejected'):'validated';await this.db.query(`UPDATE tax.fiscal_document_batches SET status=$3,accepted_count=$4,rejected_count=$5 WHERE tenant_id=$1 AND id=$2`,[this.tenant(),requiredRow(doc).batchId,batchStatus,c.valid,c.rejected]);await this.audit(`fiscal.document.${decision}`,'fiscal_document',id,{batchId:requiredRow(doc).batchId,message:message??null});return {id,decision,batchStatus,counts:c};}
+    await this.db.query(`UPDATE tax.fiscal_documents SET status=$3,validation_message=$4 WHERE tenant_id=$1 AND id=$2`,[this.tenant(),id,decision,message??null]);const counts=await this.db.query(`SELECT count(*)::int AS total,count(*) FILTER(WHERE status='validated')::int AS valid,count(*) FILTER(WHERE status='rejected')::int AS rejected,count(*) FILTER(WHERE status='received')::int AS pending FROM tax.fiscal_documents WHERE tenant_id=$1 AND batch_id=$2`,[this.tenant(),requiredRow(doc).batchId]);const c=requiredRow(counts);const batchStatus=Number(c.pending)>0?'received':Number(c.rejected)>0?(Number(c.valid)>0?'partially_rejected':'rejected'):'validated';await this.db.query(`UPDATE tax.fiscal_document_batches SET status=$3,accepted_count=$4,rejected_count=$5 WHERE tenant_id=$1 AND id=$2`,[this.tenant(),requiredRow(doc).batchId,batchStatus,c.valid,c.rejected]);await this.audit(`fiscal.document.${decision}`,'fiscal_document',id,{batchId:requiredRow(doc).batchId,message:message??null});return {id,decision,batchStatus,counts:c,...(remembered?{remembered}:{})};}
   async createTaxObligation(userId:string,input:{establishmentId:string;competence:string;obligationCode:string;jurisdictionType:'FEDERAL'|'STATE'|'MUNICIPAL'|'OTHER';dueDate:string}){await this.openBooks(input.establishmentId,input.competence);assertValidCompetence(input.competence);if(!input.obligationCode?.trim()||!this.validDate(input.dueDate))throw new BadRequestException('Obligation code and a real due date are required.');const establishment=await this.db.query(`SELECT id FROM core.establishments WHERE tenant_id=$1 AND id=$2 AND status='active'`,[this.tenant(),input.establishmentId]);if(!establishment.rowCount)throw new NotFoundException('Active establishment not found.');const closed=await this.db.query(`SELECT id FROM tax.period_closures WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3`,[this.tenant(),input.establishmentId,input.competence]);if(closed.rowCount)throw new ConflictException('Fiscal competence is closed.');const r=await this.db.query(`INSERT INTO tax.obligations(tenant_id,establishment_id,competence,obligation_code,jurisdiction_type,due_date,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,establishment_id AS "establishmentId",competence,obligation_code AS "obligationCode",jurisdiction_type AS "jurisdictionType",due_date AS "dueDate",status`,[this.tenant(),input.establishmentId,input.competence,input.obligationCode.trim().toUpperCase(),input.jurisdictionType,input.dueDate,userId]);await this.audit('fiscal.obligation.created','tax_obligation',requiredRow(r).id,{});return r.rows[0];}
   async listTaxObligations(input:{establishmentId?:string;competence?:string;status?:string}){const r=await this.db.query(`SELECT id,establishment_id AS "establishmentId",competence,obligation_code AS "obligationCode",jurisdiction_type AS "jurisdictionType",due_date AS "dueDate",status,external_protocol AS "externalProtocol",prepared_document_id AS "preparedDocumentId",receipt_document_id AS "receiptDocumentId" FROM tax.obligations WHERE tenant_id=$1 AND ($2::uuid IS NULL OR establishment_id=$2) AND ($3::text IS NULL OR competence=$3) AND ($4::text IS NULL OR status=$4) ORDER BY due_date,id LIMIT 500`,[this.tenant(),input.establishmentId??null,input.competence??null,input.status??null]);return r.rows;}
   async transitionTaxObligation(userId:string,id:string,input:{status:'in_progress'|'prepared'|'reviewed'|'approved'|'transmitted'|'cancelled';preparedDocumentId?:string;receiptDocumentId?:string;externalProtocol?:string}){const row=await this.db.query(`SELECT id,status,created_by AS "createdBy",reviewed_by AS "reviewedBy",approved_by AS "approvedBy",establishment_id AS "establishmentId",competence FROM tax.obligations WHERE tenant_id=$1 AND id=$2 FOR UPDATE`,[this.tenant(),id]);if(!row.rowCount)throw new NotFoundException('Tax obligation not found.');const current=String(requiredRow(row).status);const closedPeriod=await this.db.query(`SELECT id FROM tax.period_closures WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3`,[this.tenant(),requiredRow(row).establishmentId,requiredRow(row).competence]);if(closedPeriod.rowCount&&!(current==='approved'&&input.status==='transmitted'))throw new ConflictException('Fiscal competence is closed.');if(input.preparedDocumentId&&input.status!=='prepared')throw new BadRequestException('Prepared evidence can only be linked during preparation.');if((input.receiptDocumentId||input.externalProtocol)&&input.status!=='transmitted')throw new BadRequestException('A receipt and protocol belong to the transmission step.');const allowed:Record<string,string[]>={pending:['in_progress','cancelled'],in_progress:['prepared','cancelled'],prepared:['reviewed','in_progress','cancelled'],reviewed:['approved','in_progress'],approved:['transmitted'],overdue:['in_progress','cancelled']};if(!allowed[current]?.includes(input.status))throw new ConflictException(`Invalid tax obligation transition ${current} -> ${input.status}.`);if(input.status==='prepared'&&!input.preparedDocumentId)throw new BadRequestException('A prepared document is required for the prepared state.');if(input.status==='transmitted'&&(!input.externalProtocol?.trim()||!input.receiptDocumentId))throw new BadRequestException('Official transmission requires an external protocol and a receipt document reference.');if(input.status==='reviewed'&&requiredRow(row).createdBy===userId)throw new ForbiddenException('The preparer cannot review their own obligation.');if(input.status==='approved'&&(requiredRow(row).reviewedBy===userId||requiredRow(row).createdBy===userId))throw new ForbiddenException('The preparer and reviewer cannot approve the same obligation.');if(input.status==='transmitted'&&requiredRow(row).approvedBy===userId)throw new ForbiddenException('The approver cannot transmit the same obligation.');const docIds=[input.preparedDocumentId,input.receiptDocumentId].filter(Boolean);if(docIds.length){const docs=await this.db.query(`SELECT id FROM docs.documents WHERE tenant_id=$1 AND id=ANY($2::uuid[]) AND status='active'`,[this.tenant(),docIds]);if(docs.rowCount!==new Set(docIds).size)throw new NotFoundException('Prepared or receipt document does not exist in this tenant.');}const r=await this.db.query(`UPDATE tax.obligations SET status=$3,prepared_document_id=COALESCE($4,prepared_document_id),receipt_document_id=COALESCE($5,receipt_document_id),external_protocol=COALESCE($6,external_protocol),reviewed_by=CASE WHEN $3='reviewed' THEN $7 ELSE reviewed_by END,approved_by=CASE WHEN $3='approved' THEN $7 ELSE approved_by END,transmitted_by=CASE WHEN $3='transmitted' THEN $7 ELSE transmitted_by END,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING id,status,external_protocol AS "externalProtocol"`,[this.tenant(),id,input.status,input.preparedDocumentId??null,input.receiptDocumentId??null,input.externalProtocol??null,userId]);await this.audit('fiscal.obligation.transitioned','tax_obligation',id,{from:current,to:input.status});return r.rows[0];}
@@ -1151,13 +1202,37 @@ export class EnginesService {
       catch{gaps.push(label+' com dados fiscais incompletos ou inconsistentes');continue;}
       const missing=new Set<string>();
       for(const rule of batch.rules??[]){
-        if(!rule.taxCode||!rule.match||batch.covered.includes(rule.taxCode)||transitionIssue(competence,batch.regime,rule.taxCode))continue;
+        // Presumed and actual profit are assessed for the whole period, never by lot. See profitGaps.
+        if(!rule.taxCode||!rule.match||['PRESUMPTIVE','ACTUAL_PROFIT','NO_INCIDENCE'].includes(rule.method)||batch.covered.includes(rule.taxCode)||transitionIssue(competence,batch.regime,rule.taxCode))continue;
         if(lines.some(line=>Object.entries(rule.match!).every(([key,v])=>
           (key==='regimeCode'?batch.regime:line.metadata?.[rule.taxCode==='IS'&&key==='taxClass'?'isClass':key])===v)))missing.add(rule.taxCode);
       }
       if(missing.size)gaps.push(label+' sem apuração de '+[...missing].join(', '));
     }
-    return gaps;
+    return [...gaps,...await this.profitGaps(establishmentId,competence)];
+  }
+  // Presumed profit is due by calendar quarter: the last month needs an approved assessment when the quarter had matching operations.
+  private async profitGaps(establishmentId:string,competence:string){
+    const month=Number(competence.slice(5));
+    if(month%3)return [];
+    const quarter=[2,1,0].map(n=>competence.slice(0,5)+String(month-n).padStart(2,'0')),args=[this.tenant(),establishmentId,quarter];
+    const packs=await this.db.query<{rules:FiscalRulePack['rules'];regime:string}>(`SELECT DISTINCT v.rules_json->'rules' AS rules,a.regime_code AS regime
+      FROM tax.assessments a JOIN engine.executions x ON x.tenant_id=a.tenant_id AND x.id=a.execution_id
+      JOIN engine.rule_versions v ON v.tenant_id=x.tenant_id AND v.id=x.rule_version_id
+      WHERE a.tenant_id=$1 AND a.establishment_id=$2 AND a.competence=ANY($3::text[]) AND a.status IN ('approved','transmitted')`,args);
+    const rules=packs.rows.flatMap(({rules,regime})=>(rules??[]).filter(r=>r.method==='PRESUMPTIVE'&&r.taxCode&&r.match).map(rule=>({rule,regime})));
+    if(!rules.length)return [];
+    const done=await this.db.query<{code:string}>(`SELECT DISTINCT x.result_payload->>'taxCode' AS code FROM tax.assessments a
+      JOIN engine.executions x ON x.tenant_id=a.tenant_id AND x.id=a.execution_id
+      WHERE a.tenant_id=$1 AND a.establishment_id=$2 AND a.competence=$3 AND a.status IN ('approved','transmitted')`,[this.tenant(),establishmentId,competence]);
+    const docs=await this.db.query<BatchDocument>(`SELECT id,'validated' AS status,gross_amount_cents::text AS gross,normalized_payload AS payload
+      FROM tax.fiscal_documents WHERE tenant_id=$1 AND establishment_id=$2 AND competence=ANY($3::text[]) AND status IN ('validated','posted')`,args);
+    if(!docs.rowCount)return [];
+    let lines;
+    try{lines=batchItems(docs.rows,{});}catch{return ['Documentos do trimestre com dados fiscais incompletos ou inconsistentes'];}
+    const missing=new Set(rules.filter(({rule,regime})=>!done.rows.some(d=>d.code===rule.taxCode)&&
+      lines.some(line=>Object.entries(rule.match!).every(([key,v])=>(key==='regimeCode'?regime:line.metadata?.[key])===v))).map(({rule})=>rule.taxCode));
+    return [...missing].map(code=>'Trimestre sem apuração consolidada aprovada de '+code);
   }
 
   async closeFiscalPeriod(userId:string,input:{establishmentId:string;competence:string}){

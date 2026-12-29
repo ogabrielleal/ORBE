@@ -54,11 +54,14 @@ export function batchItems(documents:BatchDocument[],inputs:Inputs,scope?:{pack:
         else delete metadata.taxClass;
       }
       if(metadata.operation===undefined)throw new Error('Informe a natureza da operação no documento normalizado.');
+      const applies=(match:NonNullable<FiscalRulePack['rules'][number]['match']>)=>Object.entries(match)
+        .every(([key,value])=>(key==='regimeCode'?scope?.regime:metadata[key])===value);
+      const exempt=selectors?.some(r=>r.method==='NO_INCIDENCE'&&r.match&&applies(r.match));
       // Only a different operation explicitly covered by another automatic tax can be omitted.
       // A wrong NCM, missing selector or unknown operation must still block assessment.
       if(scope&&byOperation&&!selectors!.some(r=>r.match!.operation===metadata.operation)){
         const other=scope.pack.rules.some(r=>r.taxCode&&r.taxCode!==code&&r.match?.operation===metadata.operation&&
-          !['ACTUAL_PROFIT','PRESUMPTIVE'].includes(r.method)&&Object.entries(r.match!).every(([key,value])=>
+          !['ACTUAL_PROFIT','PRESUMPTIVE','NO_INCIDENCE'].includes(r.method)&&Object.entries(r.match!).every(([key,value])=>
             (key==='regimeCode'?scope.regime:key==='taxClass'?(r.taxCode==='IS'?metadata.isClass:part.metadata?.taxClass):metadata[key])===value));
         if(!other)throw new Error('Operação sem enquadramento no item '+(index+1)+' do documento '+doc.id+'.');
         return null;
@@ -69,7 +72,7 @@ export function batchItems(documents:BatchDocument[],inputs:Inputs,scope?:{pack:
           const rule=selectRule(selectors,{...metadata,regimeCode:scope.regime});
           unitOnly=rule.method==='SELECTIVE'&&rule.unitCents!==undefined&&rule.rateBps===undefined;
         }
-        if(!unitOnly)throw new Error('Informe a base específica de '+code+' no item '+(index+1)+' do documento '+doc.id+'.');
+        if(!unitOnly&&!exempt)throw new Error('Informe a base específica de '+code+' no item '+(index+1)+' do documento '+doc.id+'.');
       }
       return {lineId:doc.id+'-'+(index+1),ruleCode:'',amountCents:asCents(unitOnly?0n:base),metadata,
         rbt12Cents:inputs.rbt12Cents,fs12Cents:inputs.fs12Cents,quantityMilli:part.quantityMilli,unit:part.unit};

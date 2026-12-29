@@ -53,7 +53,7 @@ O ORBE reúne em um só sistema a rotina de um escritório de contabilidade: not
 
 | Área | Recursos |
 |---|---|
-| **Fiscal** | Notas e lotes, catálogo, apurações, créditos, obrigações e fechamento |
+| **Fiscal** | Notas e lotes, catálogo, análise dos códigos por item, decisões por produto, apurações, créditos, obrigações e fechamento |
 | **Contábil** | Lançamentos, conciliação, balanço e integração com fiscal e folha |
 | **Pessoal** | Folha, férias, 13º, rescisões e convenções coletivas |
 | **Societário** | Abertura, alterações, exigências e protocolos |
@@ -188,10 +188,12 @@ Os testes de departamentos usam a API compilada. Os de interface usam o Chrome n
 | Quero… | Leia |
 |---|---|
 | Usar as telas e os menus | [Interface](docs/INTERFACE_E_PAGINA_INICIAL.md) · [Menus e portal](docs/MENUS_E_PORTAL.md) |
-| Entender os cálculos | [Guia de cálculo](docs/GUIA_CALCULOS.md) · [Auditoria dos motores](docs/AUDITORIA_MOTORES.md) |
+| Configurar empresas por lista, notas ou CNPJ | [Configuração das empresas](docs/CONFIGURACAO_EMPRESAS.md) |
+| Conferir os códigos das notas | [Análise fiscal por item](docs/ANALISE_FISCAL.md) |
+| Entender os cálculos | [Guia de cálculo](docs/GUIA_CALCULOS.md) · [Auditoria dos motores](docs/AUDITORIA_MOTORES.md) · [Auditoria operacional](docs/AUDITORIA_OPERACIONAL.md) |
 | Fechar uma competência | [Fechamentos](docs/FECHAMENTOS.md) · [Painéis departamentais](docs/PAINEIS_DEPARTAMENTAIS.md) |
 | Conhecer a arquitetura | [Visão geral](docs/architecture/overview.md) · [Decisões](docs/adr) |
-| Revisar acesso e isolamento | [Acesso e carga](docs/ACESSO_E_CARGA.md) · [Matriz das 487 rotas](docs/PERMISSOES_API.tsv) · [Isolamento](docs/security/tenant-isolation.md) |
+| Revisar acesso e isolamento | [Acesso e carga](docs/ACESSO_E_CARGA.md) · [Matriz das 501 rotas](docs/PERMISSOES_API.tsv) · [Isolamento](docs/security/tenant-isolation.md) |
 | Integrar com terceiros | [SIEG Hub](docs/SIEG_HUB.md) · [Pix](docs/PIX_E_HOMOLOGACAO.md) |
 | Homologar obrigações oficiais | [Checklist](docs/official-layouts/P3_OFFICIAL_HOMOLOGATION_CHECKLIST.md) · [Homologação 2026](docs/HOMOLOGACAO_2026.md) |
 | Saber o que falta | [Plano de melhorias](docs/PLANO_MELHORIAS_ORBE.md) · [Limites da validação](docs/VALIDACAO_LOCAL.md) |

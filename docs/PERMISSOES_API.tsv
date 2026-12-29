@@ -5,6 +5,7 @@ DELETE	/tenants/current/establishments/:id	tenant	portfolio.delete		portfolio/es
 GET	/admin/platform/integration-settings	platform			admin/platform-admin.controller.ts	PlatformAdminController	settings
 GET	/admin/platform/service-inquiries	platform			admin/platform-admin.controller.ts	PlatformAdminController	inquiries
 GET	/admin/platform/tenants	platform			admin/platform-admin.controller.ts	PlatformAdminController	list
+GET	/admin/platform/users	platform			admin/platform-admin.controller.ts	PlatformAdminController	users
 GET	/checkout/pix/plans	public			saas/pix-checkout.controller.ts	PixCheckoutController	plans
 GET	/health	public			health/health.controller.ts	HealthController	getHealth
 GET	/health/ready	public			health/health.controller.ts	HealthController	getReadiness
@@ -49,6 +50,7 @@ GET	/platform/technology/bi/dashboard	platform			technology/technology.controlle
 GET	/platform/technology/bi/dashboards	platform			technology/technology.controller.ts	TechnologyController	dashboards
 GET	/platform/technology/bi/report-runs	platform			technology/technology.controller.ts	TechnologyController	reportRuns
 GET	/platform/technology/bi/report-runs/:id	platform			technology/technology.controller.ts	TechnologyController	reportRunDetails
+GET	/platform/technology/bi/reports	platform			technology/technology.controller.ts	TechnologyController	reports
 GET	/platform/technology/dashboard	platform			technology/technology.controller.ts	TechnologyController	dashboard
 GET	/platform/technology/integrations/connections	platform			technology/technology.controller.ts	TechnologyController	connections
 GET	/platform/technology/integrations/providers	platform			technology/technology.controller.ts	TechnologyController	providers
@@ -72,8 +74,12 @@ GET	/tenants/current/billing/payment-methods	tenant	billing.read		saas/saas-bill
 GET	/tenants/current/billing/plans	tenant	billing.read		saas/saas-billing.controller.ts	SaasPartnerController	plans
 GET	/tenants/current/billing/subscription	tenant	billing.read		saas/saas-billing.controller.ts	SaasPartnerController	subscription
 GET	/tenants/current/billing/usage	tenant	billing.read		saas/saas-billing.controller.ts	SaasPartnerController	usage
-GET	/tenants/current/calculation-defaults	tenant	engine.rules.manage,payroll.engine.calculate	department.payroll,engine.rules	engines/calculation-defaults.controller.ts	CalculationDefaultsController	list
+GET	/tenants/current/calculation-defaults	tenant	engine.rules.read	engine.rules	engines/calculation-defaults.controller.ts	CalculationDefaultsController	list
+GET	/tenants/current/calculation-defaults/:id/suggestions	tenant	documents.read,engine.rules.read,fiscal.documents.read	department.fiscal,engine.rules	production/company-setup.ts	CompanySetupController	suggestions
+GET	/tenants/current/calculation-defaults/options	tenant	engine.rules.read	engine.rules	engines/calculation-defaults.controller.ts	CalculationDefaultsController	options
 GET	/tenants/current/client-accounts	tenant	portfolio.read		portfolio/client-accounts.controller.ts	ClientAccountsController	list
+GET	/tenants/current/company-lookup	tenant	portfolio.write		portfolio/company-lookup.ts	CompanyLookupController	status
+GET	/tenants/current/company-lookup/:cnpj	tenant	portfolio.write		portfolio/company-lookup.ts	CompanyLookupController	find
 GET	/tenants/current/contracts	tenant	contracts.read	contracts.core	admin/foundation.controller.ts	FoundationController	contracts
 GET	/tenants/current/contracts/:id/establishments	tenant	contracts.read	contracts.core	admin/foundation.controller.ts	FoundationController	contractEstablishments
 GET	/tenants/current/contracts/:id/services	tenant	contracts.read	contracts.core	admin/foundation.controller.ts	FoundationController	contractServices
@@ -102,8 +108,10 @@ GET	/tenants/current/engines/accounting/depreciations	tenant	accounting.engine.c
 GET	/tenants/current/engines/accounting/journals	tenant	accounting.journal.read	department.accounting	engines/engines.controller.ts	EnginesController	journals
 GET	/tenants/current/engines/accounting/source-postings	tenant	accounting.journal.read	department.accounting	engines/engines.controller.ts	EnginesController	sourcePostings
 GET	/tenants/current/engines/corporate/cases	tenant	corporate.case.read	department.corporate	engines/engines.controller.ts	EnginesController	corporateCases
+GET	/tenants/current/engines/corporate/cases/:caseId/documents	tenant	corporate.case.read	department.corporate	engines/engines.controller.ts	EnginesController	corporateDocuments
 GET	/tenants/current/engines/corporate/cases/:caseId/protocols	tenant	corporate.case.read	department.corporate	engines/engines.controller.ts	EnginesController	corporateProtocols
 GET	/tenants/current/engines/fiscal/assessments	tenant	fiscal.assessment.read	department.fiscal	engines/engines.controller.ts	EnginesController	assessments
+GET	/tenants/current/engines/fiscal/decisions	tenant	fiscal.documents.read	department.fiscal	engines/engines.controller.ts	EnginesController	productDecisions
 GET	/tenants/current/engines/fiscal/documents	tenant	fiscal.documents.read	department.fiscal	engines/engines.controller.ts	EnginesController	fiscalDocuments
 GET	/tenants/current/engines/fiscal/documents/batches	tenant	fiscal.documents.read	department.fiscal	engines/engines.controller.ts	EnginesController	fiscalBatches
 GET	/tenants/current/engines/fiscal/obligations	tenant	fiscal.obligations.read	department.fiscal	engines/engines.controller.ts	EnginesController	taxObligations
@@ -152,8 +160,10 @@ GET	/tenants/current/official/credentials	tenant	official.credentials.manage		of
 GET	/tenants/current/official/esocial/submissions	tenant	official.submission.read	department.payroll	official/official-integrations.controller.ts	OfficialIntegrationsController	esocialSubmissions
 GET	/tenants/current/official/fiscal/xml/imports	tenant	fiscal.xml.read	department.fiscal	official/official-integrations.controller.ts	OfficialIntegrationsController	fiscalXmlImports
 GET	/tenants/current/official/submissions	tenant	official.submission.read		official/official-integrations.controller.ts	OfficialIntegrationsController	submissions
+GET	/tenants/current/onboarding/go-live-approvals	tenant	onboarding.read	onboarding.core	admin/foundation.controller.ts	FoundationController	goLiveApprovals
 GET	/tenants/current/onboarding/projects	tenant	onboarding.read	onboarding.core	admin/foundation.controller.ts	FoundationController	projects
 GET	/tenants/current/onboarding/projects/:id/checklist	tenant	onboarding.read	onboarding.core	admin/foundation.controller.ts	FoundationController	checklist
+GET	/tenants/current/onboarding/projects/:id/migration-batches	tenant	onboarding.read	onboarding.core	admin/foundation.controller.ts	FoundationController	migrationBatches
 GET	/tenants/current/portal/intake	tenant	portal.intake.read	portal.access	production/portal.controller.ts	PortalController	list
 GET	/tenants/current/portal/intake-options	tenant	portal.intake.read,portfolio.read	portal.access	production/portal.controller.ts	PortalController	options
 GET	/tenants/current/portal/notifications	tenant	portal.intake.read	portal.access	production/portal.controller.ts	PortalController	notifications
@@ -166,6 +176,7 @@ GET	/tenants/current/quality/risks	tenant	quality.read	quality.controls	manageme
 GET	/tenants/current/services	tenant	contracts.read	contracts.core	admin/foundation.controller.ts	FoundationController	services
 GET	/tenants/current/settings	tenant	tenant.settings.read		admin/foundation.controller.ts	FoundationController	settings
 GET	/tenants/current/summary	tenant	tenant.read		tenants/tenants.controller.ts	TenantsController	getSummary
+GET	/tenants/current/support-grants	tenant	identity.read		admin/foundation.controller.ts	FoundationController	supportGrants
 GET	/tenants/current/support/dashboard	tenant	support.read	partner.success	management/management.controller.ts	SupportController	dashboard
 GET	/tenants/current/support/health	tenant	support.read	partner.success	management/management.controller.ts	SupportController	health
 GET	/tenants/current/support/tickets	tenant	support.read	partner.success	management/management.controller.ts	SupportController	list
@@ -348,6 +359,8 @@ POST	/tenants/current/engines/corporate/cases/validate	tenant	corporate.case.man
 POST	/tenants/current/engines/fiscal/assessments/:id/approve	tenant	tax.assessment.approve	department.fiscal	engines/engines.controller.ts	EnginesController	approveAssessment
 POST	/tenants/current/engines/fiscal/assessments/:id/reject	tenant	tax.assessment.approve	department.fiscal	engines/engines.controller.ts	EnginesController	rejectFiscal
 POST	/tenants/current/engines/fiscal/calculate	tenant	fiscal.engine.calculate	department.fiscal	engines/engines.controller.ts	EnginesController	fiscal
+POST	/tenants/current/engines/fiscal/decisions/:id/end	tenant	fiscal.documents.manage	department.fiscal	engines/engines.controller.ts	EnginesController	endProductDecision
+POST	/tenants/current/engines/fiscal/decisions/:id/review	tenant	fiscal.documents.manage,tax.assessment.approve	department.fiscal	engines/engines.controller.ts	EnginesController	reviewProductDecision
 POST	/tenants/current/engines/fiscal/documents/:id/review	tenant	fiscal.documents.manage	department.fiscal	engines/engines.controller.ts	EnginesController	reviewFiscalDocument
 POST	/tenants/current/engines/fiscal/documents/batches	tenant	fiscal.documents.manage	department.fiscal	engines/engines.controller.ts	EnginesController	createFiscalBatch
 POST	/tenants/current/engines/fiscal/obligations	tenant	fiscal.obligations.manage	department.fiscal	engines/engines.controller.ts	EnginesController	createTaxObligation
@@ -482,7 +495,8 @@ POST	/tenants/current/workflow/tasks/:id/assignments	tenant	workflow.assign	work
 POST	/tenants/current/workflow/tasks/:id/comments	tenant	workflow.comment	workflow.core	production/workflow.controller.ts	WorkflowController	comment
 POST	/tenants/current/workflow/tasks/:id/dependencies	tenant	workflow.dependency	workflow.core	production/workflow.controller.ts	WorkflowController	dependency
 POST	/tenants/current/workflow/tasks/:id/transitions	tenant	workflow.transition	workflow.core	production/workflow.controller.ts	WorkflowController	transition
-PUT	/tenants/current/calculation-defaults	tenant	engine.rules.manage,payroll.engine.calculate	department.payroll,engine.rules	engines/calculation-defaults.controller.ts	CalculationDefaultsController	save
+PUT	/tenants/current/calculation-defaults	tenant	engine.rules.read	engine.rules	engines/calculation-defaults.controller.ts	CalculationDefaultsController	save
+PUT	/tenants/current/calculation-defaults/batch	tenant	engine.rules.read	engine.rules	engines/calculation-defaults.controller.ts	CalculationDefaultsController	saveBatch
 PUT	/tenants/current/establishments/:id/accounting-profile	tenant	portfolio.write		portfolio/profiles.controller.ts	ProfilesController	accounting
 PUT	/tenants/current/establishments/:id/payroll-profile	tenant	portfolio.write		portfolio/profiles.controller.ts	ProfilesController	payroll
 PUT	/tenants/current/establishments/:id/tax-profile	tenant	portfolio.write		portfolio/profiles.controller.ts	ProfilesController	tax

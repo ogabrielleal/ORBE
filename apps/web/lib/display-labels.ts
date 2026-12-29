@@ -54,7 +54,7 @@ const statuses:Record<string,string>={
   succeeded:'Concluído',success:'Concluído',failed:'Falhou',dead_letter:'Falhou',sent:'Enviado',delivered:'Entregue',read:'Lido',planned:'Planejado',planning:'Em planejamento',
   documents_pending:'Aguardando documentos',awaiting_documents:'Aguardando documentos',pending_documents:'Aguardando documentos',intake:'Triagem',collecting:'Coleta de documentos',
   onboarding:'Em implantação',offboarding:'Em encerramento',suspended:'Suspenso',terminated:'Desligado',preboarding:'Em admissão',leave:'Afastado',retired:'Desativado',
-  disabled:'Desativado',error:'Com falha',expired:'Vencido',validated:'Validado',transmitted:'Transmitido',not_applicable:'Não se aplica',reopened:'Reaberto',verified:'Verificado'
+  disabled:'Desativado',error:'Com falha',expired:'Vencido',validated:'Validado',transmitted:'Transmitido',not_applicable:'Não se aplica',reopened:'Reaberto',verified:'Verificado',ready_review:'Pronto para revisão',protocolled:'Protocolado',requirement:'Em exigência'
 };
 const kinds:Record<string,string>={
   expense:'Despesa',income:'Receita',transfer:'Transferência',adjustment:'Ajuste',operational:'Operacional',fiscal:'Fiscal',accounting:'Contábil',payroll:'Departamento Pessoal',

@@ -42,3 +42,8 @@ dialog .inspector{margin:0;padding:0;border:0;border-radius:0;background:none}
 .grid .actions>button:not(:global(.primary)),.scroll td button{min-height:40px;padding:8px 13px;border:1px solid #bdcedc;border-radius:9px;background:#fff;color:#123551;font:650 14px/1.35 'DM Sans','Segoe UI',sans-serif;cursor:pointer}
 .grid .actions>button:enabled:hover,.scroll td button:enabled:hover{background:#e7f5f4;color:#005f5b;border-color:#6ba5a5}
 .grid .actions>button[aria-pressed=true]{background:#124a5b;color:#fff}
+
+.suggestion ul{margin:.4rem 0 .8rem;padding-left:20px;font-size:.87rem;line-height:1.5}
+.suggestion li+li{margin-top:6px}
+.grid .keep{display:flex;align-items:flex-start;gap:8px;margin-top:12px}
+.grid .keep input{display:inline-block;width:18px;height:18px;margin:0;flex:none}

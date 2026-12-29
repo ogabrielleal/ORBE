@@ -20,8 +20,8 @@ function replace(doc:FormData,lines:FormData[]){
   return {...doc,normalizedPayload:{...doc.normalizedPayload as FormData,items:lines}};
 }
 
-export function SavedReview({doc,changes,update,guide,period,amount,reasons,explain}:{doc:FiscalDocument;
-  reasons:Record<string,string>;explain:(index:number,value:string)=>void;
+export function SavedReview({doc,changes,update,guide,period,amount,reasons,explain,remember,keep}:{doc:FiscalDocument;
+  reasons:Record<string,string>;explain:(index:number,value:string)=>void;remember:number[];keep:(index:number,on:boolean)=>void;
   amount:(label:string,value:string,save:(value:string)=>void)=>ReactNode;changes:FormData[];
   update:(rows:FormData[])=>void;guide?:Guidance;period:string}){
   if(!doc.explicit||!doc.items?.length)return <p>Documento sem itens individualizados. Confira a origem antes de validar.</p>;
@@ -53,7 +53,7 @@ export function SavedReview({doc,changes,update,guide,period,amount,reasons,expl
   const applicable=analysis?.items.flatMap(x=>x.changes).filter(c=>!changes.some(e=>e.index===c.index&&e.field===c.field))??[];
   function needsReason(i:number,item:FormData){
     const info=analysis?.items[i],meta=item.metadata as FormData;
-    return Boolean(info&&(info.issues.length||info.ambiguous||!info.evidence.length||
+    return Boolean(doc.synced&&info&&(info.issues.length||info.ambiguous||!info.evidence.length||
       info.evidence.some(hit=>Object.entries(hit.proposed).some(([k,v])=>meta[k]!==v))));
   }
   function fill(i:number,item:FormData){
@@ -61,17 +61,22 @@ export function SavedReview({doc,changes,update,guide,period,amount,reasons,expl
     const info=analysis?.items[i],manual=needsReason(i,item);
     return <>
       {info&&<div className={s.suggestion}>
-        <strong>IA local · {info.ambiguous?'Revisar alternativas':!info.evidence.length?'Revisão manual':manual?'Conferir divergência':'Códigos de acordo com o catálogo'}</strong>
+        <strong>Análise fiscal · {info.evidence.some(e=>e.memory)&&!info.ambiguous?'Decisão aprovada para este produto':info.ambiguous?'Revisar alternativas':!info.evidence.length?'Revisão manual':manual?'Conferir divergência':'Códigos de acordo com o catálogo'}</strong>
         {info.evidence.map((hit,j)=><div key={j}>
-          <p>{hit.tax} · {hit.code} · {hit.description} · {hit.similarity}% de semelhança textual</p>
-          <a href={hit.sourceUrl} target="_blank" rel="noreferrer">{hit.legalBasis} ↗</a>
+          <p>{hit.memory?hit.description:hit.tax+' · '+hit.code+' · '+hit.description+' · '+hit.similarity+'% de semelhança textual'}</p>
+          {!!hit.expanded?.length&&<p>Abreviações interpretadas · {hit.expanded.join(', ')}</p>}
+          {hit.sourceUrl?<a href={hit.sourceUrl} target="_blank" rel="noreferrer">{hit.legalBasis} ↗</a>:<p>{hit.legalBasis}</p>}
           <p>{Object.entries(hit.proposed).map(([k,v])=>codeLabels[k as Code]+' '+v).join(' · ')}</p>
         </div>)}
         {info.changes.map(c=><p key={c.field}>{codeLabels[c.field]} {doc.recheck?'registrado':'do XML'} · {c.before||'Ausente'} → {c.after}</p>)}
+        {!!info.checks?.length&&<><p><strong>Conferência entre códigos</strong></p><ul>{info.checks.map(c=><li key={c.rule+c.text}>
+          {c.level==='error'?'Incoerência':'Confirmar'} · {c.text} <a href={c.url} target="_blank" rel="noreferrer">{c.basis} ↗</a></li>)}</ul></>}
         {applicable.some(c=>c.index===i+1)&&<button type="button" onClick={()=>update([...changes,...applicable.filter(c=>c.index===i+1)])}>Aplicar sugestão ao item</button>}
         {manual&&<label>Justificativa e base legal do item {i+1}
           <input value={reasons[i+1]??''} maxLength={1000} onChange={e=>explain(i+1,e.target.value)} placeholder="Informe o fundamento se mantiver a divergência ou a revisão for manual"/>
         </label>}
+        {!doc.recheck&&!info.evidence.some(e=>e.memory)&&<label className={s.keep}><input type="checkbox" checked={remember.includes(i+1)} onChange={e=>keep(i+1,e.target.checked)}/>
+          Lembrar nos próximos documentos, após aprovação de outra pessoa</label>}
       </div>}
       {!!missing.length&&<details><summary>Completar bases ausentes</summary>
       <p>Informe apenas bases confirmadas. O zero é um valor informado. Justifique a origem na validação.</p>
@@ -83,7 +88,7 @@ export function SavedReview({doc,changes,update,guide,period,amount,reasons,expl
   }
   return <>
     {analysis&&<div className={s.actions}>
-      <strong>SIEG · {analysis.pack?analysis.pack+' · versão '+analysis.version:'Sem catálogo vigente'}</strong>
+      <strong>Análise fiscal · {analysis.pack?analysis.pack+' · versão '+analysis.version:'Sem catálogo vigente'}</strong>
       <span>{analysis.items.length} itens · {analysis.items.filter(x=>x.changes.length||x.issues.length).length} para revisar</span>
       {!!applicable.length&&<button type="button" onClick={()=>update([...changes,...applicable])}>Aplicar sugestões da nota ({applicable.length})</button>}
     </div>}
@@ -94,6 +99,7 @@ export function SavedReview({doc,changes,update,guide,period,amount,reasons,expl
       {changes.map(c=><p key={String(c.index)+c.field}>Item {String(c.index)} · {Object.hasOwn(bases,String(c.field))
         ?'Base de '+bases[c.field as Base]+' · ausente → '+brl(String(c.after))
         :codeLabels[c.field as Code]+' · '+(String(c.before)||'—')+' → '+(String(c.after)||'—')}</p>)}
+      {doc.analysis?.items.some(x=>x.evidence.some(e=>e.memory)&&x.changes.length)&&<p>As correções de decisões aprovadas foram preenchidas automaticamente. Confira antes de validar.</p>}
       <button type="button" className="secondary" onClick={()=>update([])}>Desfazer correções</button>
     </div>}
   </>;
@@ -114,7 +120,7 @@ export function FiscalGrid({docs,change,period,guide,details,fill,analysis,pendi
     const info=analysis?.items[i];
     if(info){
       for(const issue of info.issues)if(!issues.includes(issue))issues.push(issue);
-      if(info.changes.some(c=>meta[c.field]!==c.after))issues.push('Divergência com o catálogo aprovado');
+      if(info.changes.some(c=>meta[c.field]!==c.after))issues.push(info.evidence.some(e=>e.memory)?'Divergência com a decisão aprovada':'Divergência com o catálogo aprovado');
     }
     if(guide?.rules.length&&!taxes.size)issues.push('Operação sem enquadramento no pacote');
     if(!item.description)issues.unshift('Descrição ausente');

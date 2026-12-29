@@ -34,4 +34,4 @@
 
 ## Não incluído
 
-Classificação automática de CFOP/NCM/CST, importação XML fiscal, validação completa de crédito, regimes especiais, benefícios, obrigações acessórias e transmissão oficial ainda dependem de módulos/conectores próprios.
+Classificação automática de CFOP/NCM/CST sem revisão humana (a [análise por item](../../ANALISE_FISCAL.md) compara e sugere, mas não decide), importação XML fiscal, validação completa de crédito, regimes especiais, benefícios, obrigações acessórias e transmissão oficial ainda dependem de módulos/conectores próprios.
