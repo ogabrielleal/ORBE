@@ -5,12 +5,19 @@ import { assertNonNegative, asCents, mulBps, roundRatio, progressiveTax, toBigIn
 export type FiscalMethod = 'PERCENTAGE' | 'SIMPLES_PROGRESSIVE' | 'IBS' | 'CBS' | 'SELECTIVE' | 'ACTUAL_PROFIT' | 'PRESUMPTIVE' | 'MVA_ST' | 'DIFAL' | 'ANTICIPATION_PARTIAL' | 'ANTICIPATION_TOTAL' | 'WITHHOLDING' | 'CREDIT';
 type Band={upToCents:Cents|null;rateBps:number;deductionCents?:Cents;annex?:string;dasSharesBps?:Record<string,number>};
 // Allocate the net line in cents, only when the approved band explicitly supplies its composition.
-export function dasBreakdown(amount:bigint,shares:Record<string,number>){
+// Taxes collected outside the DAS (e.g. ICMS under substitution) receive no share.
+export function dasBreakdown(amount:bigint,shares:Record<string,number>,excluded:string[]=[]){
   const rows=Object.entries(shares);
   const valid=new Set(['IRPJ','CSLL','COFINS','PIS','CPP','IPI','ICMS','ISS','CBS','IBS']);
   if(amount<0n||!rows.length||rows.some(([code,rate])=>!valid.has(code)||!Number.isInteger(rate)||rate<0||rate>10000)
     ||rows.reduce((sum,[,rate])=>sum+rate,0)!==10000)throw new Error('Revise a partilha da faixa do DAS. O total deve ser 100%.');
-  const parts=rows.map(([code,rate])=>({code,value:amount*BigInt(rate)/10000n,remainder:amount*BigInt(rate)%10000n}));
+  const included=rows.filter(([code])=>!excluded.includes(code));
+  const weight=BigInt(included.reduce((sum,[,rate])=>sum+rate,0));
+  if(weight===0n){
+    if(amount)throw new Error('Revise os tributos excluídos do DAS. Não restou parcela a distribuir.');
+    return {};
+  }
+  const parts=included.map(([code,rate])=>({code,value:amount*BigInt(rate)/weight,remainder:amount*BigInt(rate)%weight}));
   let difference=amount-parts.reduce((s,p)=>s+p.value,0n);
   parts.sort((a,b)=>Number(b.remainder-a.remainder)||a.code.localeCompare(b.code));
   for(const p of parts)if(difference>0n){p.value+=1n;difference-=1n;}
@@ -25,6 +32,10 @@ export interface FiscalRule extends FiscalMatch, ReformParameters {
   mvaBps?: number; internalRateBps?: number; interstateRateBps?: number; ownOperationRateBps?: number; fcpRateBps?: number;
   factorR?: { thresholdBps:number; belowBands:Band[] };
   excludedShareBps?:number;
+  /** Taxes excluded from the DAS. The share comes from `dasSharesBps` of the applicable band. */
+  excludedTaxes?:string[];
+  /** Simples only: accumulated revenue above which the calculation must stop for review. */
+  revenueLimitCents?:Cents;
   lossOffsetCapBps?:number;
   higherPresumption?:{revenueLimitCents:Cents;increaseBps:number};
   bands?: Band[];
@@ -73,6 +84,8 @@ function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<s
       if (!item.rbt12Cents || !rule.bands?.length) throw new Error('SIMPLES_PROGRESSIVE requires rbt12Cents and approved progressive bands.');
       const rbt12 = toBigIntCents(item.rbt12Cents, 'rbt12Cents'); assertNonNegative(rbt12, 'rbt12Cents');
       if (rbt12 === 0n) throw new Error('RBT12 cannot be zero for progressive effective-rate calculation.');
+      if(rule.revenueLimitCents!==undefined&&rbt12>toBigIntCents(rule.revenueLimitCents,'revenueLimitCents'))
+        throw new Error('Receita bruta acumulada acima do limite do pacote do Simples Nacional. Revise o enquadramento antes de apurar.');
       let bands=rule.bands;
       if(rule.factorR){
         if(item.fs12Cents===undefined) throw new Error('Informe a FS12 para calcular o fator R.');
@@ -90,16 +103,30 @@ function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<s
       const numerator = BigInt(band.rateBps) * rbt12 - band.deduction * 10_000n;
       if (numerator < 0n) throw new Error('Effective rate cannot be negative; review the approved rule band.');
       tax=allocate('simples',base,n=>roundRatio(n*numerator,rbt12*10000n));
-      if(rule.excludedShareBps!==undefined){
-        const share=requiredRate(rule.excludedShareBps,'excludedShareBps');
+      const selectedBand=bands[band.bandIndex]!;
+      const excludedTaxes=rule.excludedTaxes??[];
+      let excludedShare=rule.excludedShareBps;
+      if(excludedTaxes.length){
+        const shares=selectedBand.dasSharesBps;
+        if(excludedShare!==undefined)throw new Error('Use excludedTaxes ou excludedShareBps, nunca ambos.');
+        if(!shares||new Set(excludedTaxes).size!==excludedTaxes.length||excludedTaxes.some(code=>shares[code]===undefined))
+          throw new Error('Informe a partilha da faixa para cada tributo excluído do DAS.');
+        excludedShare=excludedTaxes.reduce((sum,code)=>sum+shares[code]!,0);
+        components.excludedTaxes=excludedTaxes.join(', ');
+      }
+      if(excludedShare!==undefined){
+        const share=requiredRate(excludedShare,'excludedShareBps');
         if(share>10000)throw new Error('Participação excluída acima do total.');
         const excluded=allocate('excluded',tax,n=>mulBps(n,share));
         components.excludedCents=asCents(excluded);
         tax-=excluded;
       }
-      const selectedBand=bands[band.bandIndex]!;
       if(selectedBand.annex)components.annex=selectedBand.annex;
-      if(selectedBand.dasSharesBps)Object.assign(components,dasBreakdown(tax,selectedBand.dasSharesBps));
+      if(selectedBand.dasSharesBps){
+        // A bare percentage does not say which tax was excluded, so a split would be a guess.
+        if(rule.excludedShareBps)components.dasBreakdownNote='Partilha não calculada: informe excludedTaxes no pacote.';
+        else Object.assign(components,dasBreakdown(tax,selectedBand.dasSharesBps,excludedTaxes));
+      }
       components.rbt12Cents = asCents(rbt12); components.nominalRateBps = band.rateBps;
       components.deductionCents = asCents(band.deduction); components.effectiveRateNumerator = numerator.toString();
       break;

@@ -38,7 +38,7 @@ export type Records={
   unavailable?:string[];months?:string[];
   postingSources?:{id:string;kind:string;label:string;amount:string}[];
   reconciliations?:{id:string;account:string|null;outcome:string;status:string;previous:string|null;reason:string|null;difference:string|null;stale:boolean}[];
-  statements?:{id?:string;status?:string;stale?:boolean;difference?:string;mapping?:import('../../../lib/department-actions').FormData[];type:'BALANCE_SHEET'|'INCOME_STATEMENT'|'CASH_FLOW';start:string|null;total:string;lines:{label:string;amountCents:string}[]}[];
+  statements?:{warnings?:string[];id?:string;status?:string;stale?:boolean;difference?:string;mapping?:import('../../../lib/department-actions').FormData[];type:'BALANCE_SHEET'|'INCOME_STATEMENT'|'CASH_FLOW';start:string|null;total:string;lines:{label:string;amountCents:string}[]}[];
 };
 const captions:Record<string,string>={preview:'Prévia',draft:'Rascunho',approved:'Aprovado',closed:'Fechado',active:'Ativo',inactive:'Inativo',pending:'Pendente',posted:'Postado',requires_review:'Em revisão',under_review:'Em revisão',in_review:'Em revisão',requested:'Solicitado',cancelled:'Cancelado',validated:'Validado',rejected:'Rejeitado',transmitted:'Transmitido',terminated:'Desligado',in_progress:'Em andamento',prepared:'Preparado',reviewed:'Revisado',received:'Recebido',MONTHLY:'Mensal',ADVANCE:'1ª parcela',FINAL:'Quitação',VACATION:'Férias',THIRTEENTH:'13º salário',PRO_LABORE:'Pró-labore',TERMINATION:'Rescisão',COMPLEMENTARY:'Complementar',DEBIT:'Devedora',CREDIT:'Credora',ASSET:'Ativo',LIABILITY:'Passivo',EQUITY:'Patrimônio líquido',REVENUE:'Receita',EXPENSE:'Despesa',FEDERAL:'Federal',STATE:'Estadual',MUNICIPAL:'Municipal',MANUAL:'Manual',PAYROLL_RUN:'Folha',FISCAL_ASSESSMENT:'Fiscal',DEPRECIATION_RUN:'Depreciação'};
 export const title=(value?:string)=>value?captions[value]??value.replaceAll('_',' '):'—';
@@ -155,7 +155,7 @@ export function reports(dept:Department,data:Records,taxes:Tax[],id=data.company
       const start=st.start==='INCEPTION'?'Início dos registros':st.start??'Início não informado';
       add('statement-'+st.type,names[st.type],'statements','Linha|Valor',
         [...st.lines.map(row=>({cells:[row.label,brl(row.amountCents)]})),{cells:[totals[st.type],brl(st.total)]}],
-        'Última versão aprovada · '+start+' até '+data.competence+'. Valores conforme os sinais do mapeamento.');
+        'Última versão aprovada · '+start+' até '+data.competence+'. Valores conforme os sinais do mapeamento.'+(st.warnings??[]).map(w=>' '+w).join(''));
     }
     add('balance','Movimento por conta','balance statements accounts close','Conta|Descrição|Débitos|Créditos|Débitos − créditos',(a?.accounts??[]).map(r=>({cells:[r.code,r.name,brl(r.debit),brl(r.credit),brl(BigInt(r.debit)-BigInt(r.credit))]})),'Movimento postado no mês, sem saldo de abertura.');
     add('ledger','Razão','balance reconcile','Conta|Data|Lançamento|Histórico|Débito|Crédito',(data.ledger??[]).map(r=>({cells:[r.code,date(r.date),r.number,r.description,brl(r.debit),brl(r.credit)]})));

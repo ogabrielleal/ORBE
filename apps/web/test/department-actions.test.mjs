@@ -95,6 +95,9 @@ test('a folha envia somente os campos da modalidade escolhida',()=>{
   assert.equal('installment' in special('VACATION'),false);
   assert.equal('days' in special('THIRTEENTH'),false);
   assert.equal('terminationCode' in special('TERMINATION'),true);
+  assert.equal('alimonyCents' in special('VACATION'),true);
+  assert.equal('alimonyThirteenthCents' in special('VACATION'),false);
+  assert.equal('alimonyThirteenthCents' in special('TERMINATION'),true);
   const correction=departmentRequest('payrollCalculate','','',{...actions.payrollCalculate.body,runType:'COMPLEMENTARY'}).body;
   assert.equal('advancePaidCents' in correction.employees[0],false);
   assert.equal('includeApprovedTimeEntries' in correction,false);

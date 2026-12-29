@@ -11,7 +11,7 @@ export const catalogAction=operation('Fiscal · Preparar catálogo','POST','rule
 export const statementLine = {lineCode:'', label:'', lineType:'DETAIL', accountCodes:[''], childLineCodes:[], sign:1};
 export const movement = {id:'', amountCents:'0', date:'', reference:''};
 export const specialEmployee = {
-  employeeId:'', automaticDates:true,terminationDate:'',countThroughDate:'',excludedMonths:'',dependentCount:0, installment:'FINAL', advancePaidCents:'0', otherDeductionsCents:'0', priorSocialBaseCents:'0', priorSocialWithheldCents:'0', fgtsFineBaseCents:'0', days:0, avos:12, workedDays:0, thirteenthAvos:0, vacationDays:0,
+  employeeId:'', automaticDates:true,terminationDate:'',countThroughDate:'',excludedMonths:'',dependentCount:0, installment:'FINAL', advancePaidCents:'0', otherDeductionsCents:'0', alimonyCents:'0', alimonyThirteenthCents:'0', priorSocialBaseCents:'0', priorSocialWithheldCents:'0', fgtsFineBaseCents:'0', days:0, avos:12, workedDays:0, thirteenthAvos:0, vacationDays:0,
   noticeDays:0, averageVariableCents:'0', terminationCode:''
 };
 
@@ -144,12 +144,12 @@ function recordId(value: string) {
 export function payrollFields(key:ActionKey,form:FormData):FormData {
   if(!['payrollSpecial','payrollCalculate'].includes(key)||!Array.isArray(form.employees))return form;
   const run=String(form.runType);
-  const common=['employeeId','dependentCount','advancePaidCents','averageVariableCents','otherDeductionsCents'];
+  const common=['employeeId','dependentCount','advancePaidCents','averageVariableCents','otherDeductionsCents','alimonyCents'];
   const prior=['priorSocialBaseCents','priorSocialWithheldCents'];
   const visible:Record<string,string[]>={
     VACATION:[...common,...prior,'days'],
     THIRTEENTH:[...common,'automaticDates','countThroughDate','excludedMonths','installment','avos'],
-    TERMINATION:[...common,...prior,'terminationDate','automaticDates','excludedMonths','fgtsFineBaseCents','workedDays','thirteenthAvos','vacationDays','noticeDays','terminationCode'],
+    TERMINATION:[...common,...prior,'alimonyThirteenthCents','terminationDate','automaticDates','excludedMonths','fgtsFineBaseCents','workedDays','thirteenthAvos','vacationDays','noticeDays','terminationCode'],
     MONTHLY:['employeeId','dependentCount','events','advancePaidCents'],
     COMPLEMENTARY:['employeeId','correctedSalaryCents','events']
   };

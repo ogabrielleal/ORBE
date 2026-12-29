@@ -9,7 +9,8 @@ export function isSimple(regime:string){
 // Keep simulations independent of the rules for recording an assessment.
 export function transitionIssue(month:string,regime:string,code:string){
   const tax=code.toUpperCase().trim();
-  if(month<'2027-01'&&tax==='IS')return 'IS com cobrança a partir de 2027. ADCT, art. 126, I, b.';
+  // Start moved from January to March by the agreement ratified in ADIs 8.053 and 8.071 (STF, 21 Dec 2026).
+  if(month<'2027-03'&&tax==='IS')return 'IS com cobrança a partir de março de 2027. ADCT, art. 126, I, b, e ADIs 8.053 e 8.071. Confira se o Plenário do STF manteve a data.';
   if(!['IBS','CBS'].includes(tax))return;
   if(month<'2026-01')return 'Confira o início da transição de IBS e CBS em 2026.';
   if(month.startsWith('2026-')&&isSimple(regime))

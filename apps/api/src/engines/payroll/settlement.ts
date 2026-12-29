@@ -16,7 +16,12 @@ export interface SettlementInput {
   otherDeductionsCents?:Cents;
   priorSocialBaseCents?:Cents;
   priorSocialWithheldCents?:Cents;
+  /** Alimony withheld from this payment. It is a legal deduction from the income-tax base. */
+  alimonyCents?:Cents;
+  /** Terminations only: alimony withheld from the thirteenth salary, which is taxed apart. */
+  alimonyThirteenthCents?:Cents;
 }
+type FixedTax={base:bigint;reduction:bigint;tax:bigint};
 function money(value:Cents, field:string) {
   const n=toBigIntCents(value,field);
   if (n<0n) throw new Error(field+' não pode ser negativo.');
@@ -35,9 +40,37 @@ function incidence(value:Incidences) {
   return value;
 }
 
-export function settleLines(input:SettlementInput,pack:PayrollRulePack,lines:Line[],fgtsAdvance=0n) {
+function incomeTax(input:SettlementInput,pack:PayrollRulePack,income:bigint,inss:bigint,alimony:bigint):FixedTax {
   const dependents=input.dependentCount??0;
   if (!Number.isSafeInteger(dependents)||dependents<0) throw new Error('Dependentes inválidos.');
+  const ir=pack.incomeTax;
+  const legal=inss+alimony+BigInt(dependents)*money(ir.dependentDeductionCents??0,'Dedução por dependente');
+  const simple=ir.useSimplifiedDeduction?money(ir.simplifiedDeductionCents??0,'Desconto simplificado'):0n;
+  const deduction=legal>simple?legal:simple;
+  const base=income>deduction?income-deduction:0n;
+  const gross=progressiveTax(base,ir.bands).amount;
+  const reduction=reductionForIncome(income,gross,ir.reduction);
+  return {base,reduction,tax:gross-reduction};
+}
+
+function alimonyByGroup(input:SettlementInput,groups:Group[]) {
+  const main=money(input.alimonyCents??0,'Pensão alimentícia');
+  const annual=money(input.alimonyThirteenthCents??0,'Pensão alimentícia do 13º');
+  const taxed=groups.filter(g=>g!=='EXEMPT');
+  const result=new Map<Group,bigint>();
+  if(main){
+    const target=taxed.find(g=>g!=='THIRTEENTH')??taxed[0];
+    if(!target)throw new Error('Sem verba tributável para deduzir a pensão. Use outros descontos.');
+    result.set(target,main);
+  }
+  if(annual){
+    if(!taxed.includes('THIRTEENTH'))throw new Error('Pensão de 13º informada sem 13º no cálculo.');
+    result.set('THIRTEENTH',(result.get('THIRTEENTH')??0n)+annual);
+  }
+  return result;
+}
+
+export function settleLines(input:SettlementInput,pack:PayrollRulePack,lines:Line[],fgtsAdvance=0n,fixedTax?:Map<Group,FixedTax>) {
   if ((input.priorSocialBaseCents===undefined)!==(input.priorSocialWithheldCents===undefined))
     throw new Error('Informe a base anterior e o INSS já retido juntos.');
   const buckets=new Map<Group,{social:bigint; taxable:bigint; fgts:bigint}>();
@@ -56,6 +89,8 @@ export function settleLines(input:SettlementInput,pack:PayrollRulePack,lines:Lin
   }
   if (buckets.has('VACATION')&&buckets.has('MONTHLY')) throw new Error('Separe férias gozadas da remuneração mensal.');
   let social=0n, withheld=0n, fgts=0n;
+  const alimonies=alimonyByGroup(input,[...buckets.keys()]);
+  const alimony=[...alimonies.values()].reduce((sum,v)=>sum+v,0n);
   const details=[];
   for (const [group,base] of buckets) {
     if(group==='EXEMPT') continue;
@@ -65,42 +100,94 @@ export function settleLines(input:SettlementInput,pack:PayrollRulePack,lines:Lin
     if (paid>prior) throw new Error('INSS já retido superior à base anterior.');
     const inss=contribution(pack,base.social+prior)-paid;
     if (inss<0n) throw new Error('Revisar INSS anterior antes de processar.');
-    const ir=pack.incomeTax;
-    const legal=inss+BigInt(dependents)*money(ir.dependentDeductionCents??0,'Dedução por dependente');
-    const simple=ir.useSimplifiedDeduction?money(ir.simplifiedDeductionCents??0,'Desconto simplificado'):0n;
-    const deduction=legal>simple?legal:simple;
-    const taxable=base.taxable>deduction?base.taxable-deduction:0n;
-    const tax=progressiveTax(taxable,ir.bands).amount;
-    const reduction=reductionForIncome(base.taxable,tax,ir.reduction);
+    const {base:taxable,reduction,tax}=fixedTax?.get(group)??incomeTax(input,pack,base.taxable,inss,alimonies.get(group)??0n);
     const depositBase=base.fgts-(annual?fgtsAdvance:0n);
     if(depositBase<0n) throw new Error('Base de FGTS antecipada excede o valor incidente.');
     const deposit=fgtsDeposit(depositBase,pack.fgtsRateBps);
     details.push({group,socialSecurityBaseCents:asCents(base.social),socialSecurityCents:asCents(inss),
       incomeTaxBaseCents:asCents(taxable),incomeTaxReductionCents:asCents(reduction),
-      incomeTaxCents:asCents(tax-reduction),fgtsBaseCents:asCents(depositBase),fgtsCents:asCents(deposit)});
-    social+=inss; withheld+=tax-reduction; fgts+=deposit;
+      incomeTaxCents:asCents(tax),fgtsBaseCents:asCents(depositBase),fgtsCents:asCents(deposit)});
+    social+=inss; withheld+=tax; fgts+=deposit;
   }
   const employerBase=Array.from(buckets.values()).reduce((sum,b)=>sum+b.social,0n);
   const charges=employerBreakdown(employerBase,pack.employerRates);
   const advance=money(input.advancePaidCents??0,'Adiantamento');
   const other=money(input.otherDeductionsCents??0,'Outros descontos');
-  const deductions=advance+other+social+withheld;
+  const deductions=advance+other+alimony+social+withheld;
   if (deductions>gross) throw new Error('Os descontos superam o bruto. Revise o adiantamento e as verbas.');
   return {employeeId:input.employeeId,lines,details,advancePaidCents:asCents(advance),otherDeductionsCents:asCents(other),
-    totalEarningsCents:asCents(gross),totalDeductionsCents:asCents(deductions),netCents:asCents(gross-deductions),
+    ...(alimony?{alimonyCents:asCents(alimony)}:{}),totalEarningsCents:asCents(gross),totalDeductionsCents:asCents(deductions),netCents:asCents(gross-deductions),
     socialSecurityCents:asCents(social),incomeTaxCents:asCents(withheld),fgtsEmployerChargeCents:asCents(fgts),
     employerBreakdown:charges,totalEmployerChargesCents:asCents(fgts+BigInt(charges?.totalCents??0)),requiresTechnicalReview:true,taxCalculationPending:false};
 }
 export type VacationRules={divisor:number;additionalRateBps?:number;additionalFractionDivisor?:number;
   baseIncidences:Incidences;additionalIncidences:Incidences};
-export function vacationNet(input:SettlementInput & {days:number},salary:Cents,pack:PayrollRulePack,config:VacationRules) {
-  if(!config||!input.days) throw new Error('Informe os dias de férias e o pacote de férias.');
+function vacationLines(input:SettlementInput,days:number,salary:Cents,config:VacationRules) {
+  if(!config||!days) throw new Error('Informe os dias de férias e o pacote de férias.');
   const remuneration=money(salary,'Salário')+money(input.averageVariableCents??0,'Média');
-  const result=calculateVacation({...config,days:input.days,monthlyRemunerationCents:remuneration});
-  return {...result,...settleLines(input,pack,[
-    {code:'VACATION',amountCents:result.baseCents,group:'VACATION',incidences:config.baseIncidences},
-    {code:'VACATION_EXTRA',amountCents:result.additionalCents,group:'VACATION',incidences:config.additionalIncidences}
-  ])};
+  const result=calculateVacation({...config,days,monthlyRemunerationCents:remuneration});
+  const lines:Line[]=[
+    {code:'VACATION',amountCents:result.baseCents,group:'VACATION',incidences:incidence(config.baseIncidences)},
+    {code:'VACATION_EXTRA',amountCents:result.additionalCents,group:'VACATION',incidences:incidence(config.additionalIncidences)}
+  ];
+  return {result,lines};
+}
+
+export type VacationPart={competence:string;days:number};
+export type VacationTaxShare=VacationPart & {grossCents:string;taxableCents:string;socialSecurityCents:string;incomeTaxBaseCents:string;incomeTaxReductionCents:string;
+  incomeTaxCents:string;alimonyCents:string};
+export type VacationTaxPlan={grossCents:string;taxableCents:string;socialSecurityCents:string;incomeTaxCents:string;alimonyCents:string;
+  parts:VacationTaxShare[]};
+
+/**
+ * One receipt can span two or more months. INSS follows each month, but IRRF is due once, on the
+ * whole payment. The tax is computed on the total and allocated by gross amount, so parts add up.
+ */
+export function vacationTaxPlan(input:SettlementInput,salary:Cents,pack:PayrollRulePack,config:VacationRules,parts:VacationPart[]):VacationTaxPlan {
+  let gross=0n,income=0n,inss=0n;
+  const amounts=parts.map((part,index)=>{
+    const {lines}=vacationLines(input,part.days,salary,config);
+    const sum=(kind?:keyof Incidences)=>lines.reduce((n,l)=>!kind||l.incidences[kind]?n+BigInt(l.amountCents):n,0n);
+    // Earlier remuneration belongs to the first month only.
+    const prior=index?0n:money(input.priorSocialBaseCents??0,'Base anterior');
+    const paid=index?0n:money(input.priorSocialWithheldCents??0,'INSS já retido');
+    const amount={gross:sum(),income:sum('incomeTax'),inss:contribution(pack,sum('socialSecurity')+prior)-paid};
+    gross+=amount.gross;income+=amount.income;inss+=amount.inss;
+    return amount;
+  });
+  const alimony=money(input.alimonyCents??0,'Pensão alimentícia');
+  const total=incomeTax(input,pack,income,inss,alimony);
+  let running=0n;
+  const shares=amounts.map((amount,index)=>{
+    const before=running;running+=amount.gross;
+    const share=(value:bigint)=>asCents(gross?roundRatio(value*running,gross)-roundRatio(value*before,gross):0n);
+    return {...parts[index]!,grossCents:asCents(amount.gross),taxableCents:asCents(amount.income),
+      socialSecurityCents:asCents(amount.inss),incomeTaxBaseCents:share(total.base),
+      incomeTaxReductionCents:share(total.reduction),incomeTaxCents:share(total.tax),alimonyCents:share(alimony)};
+  });
+  return {grossCents:asCents(gross),taxableCents:asCents(income),socialSecurityCents:asCents(inss),
+    incomeTaxCents:asCents(total.tax),alimonyCents:asCents(alimony),parts:shares};
+}
+
+export function vacationNet(input:SettlementInput & {days:number;tax?:{plan:VacationTaxPlan;index:number}},salary:Cents,pack:PayrollRulePack,config:VacationRules) {
+  const {result,lines}=vacationLines(input,input.days,salary,config);
+  if(!input.tax)return {...result,...settleLines(input,pack,lines)};
+  const {plan,index}=input.tax,share=plan.parts[index];
+  if(!share||share.days!==input.days)throw new Error('Os dias de férias divergem do recibo calculado na primeira competência.');
+  const planned={base:BigInt(share.incomeTaxBaseCents),reduction:BigInt(share.incomeTaxReductionCents),tax:BigInt(share.incomeTaxCents)};
+  const gross=BigInt(result.grossCents)-BigInt(share.grossCents);
+  if(gross<0n)throw new Error('A remuneração das férias diminuiu desde a primeira competência. Revise o recibo antes de continuar.');
+  if(gross>0n){
+    // A raise after the vacation started: tax only the difference, at the rates of the whole receipt.
+    const total=(kind:keyof Incidences)=>lines.reduce((n,l)=>l.incidences[kind]?n+BigInt(l.amountCents):n,0n);
+    const inss=contribution(pack,total('socialSecurity')+money(input.priorSocialBaseCents??0,'Base anterior'))
+      -money(input.priorSocialWithheldCents??0,'INSS já retido');
+    const revised=incomeTax(input,pack,BigInt(plan.taxableCents)+total('incomeTax')-BigInt(share.taxableCents),
+      BigInt(plan.socialSecurityCents)+inss-BigInt(share.socialSecurityCents),BigInt(plan.alimonyCents));
+    const extra=revised.tax-BigInt(plan.incomeTaxCents);
+    if(extra>0n)planned.tax+=extra;
+  }
+  return {...result,...settleLines({...input,alimonyCents:share.alimonyCents},pack,lines,0n,new Map([['VACATION',planned]]))};
 }
 
 export type ThirteenthRules={annualDivisor:number;incidences:Incidences;advanceRateBps?:number};
@@ -126,7 +213,7 @@ export type TerminationProfile={code:string;components:Array<TerminationComponen
   group?:Group;incidences?:Incidences;addThird?:boolean;includeAverage?:boolean;
 }>;fineRateBps?:number};
 export type TerminationInput=SettlementInput & {
-  workedDays:number;thirteenthAvos:number;vacationDays:number;noticeDays:number;fgtsFineBaseCents?:Cents;
+  monthDays?:number;workedDays:number;thirteenthAvos:number;vacationDays:number;noticeDays:number;fgtsFineBaseCents?:Cents;
 };
 export function terminationNet(input:TerminationInput,salary:Cents,pack:PayrollRulePack,profile:TerminationProfile) {
   if (!profile?.code||!profile.components?.length) throw new Error('Selecione um perfil rescisório aprovado.');

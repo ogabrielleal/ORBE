@@ -74,7 +74,7 @@ function ReviewPanel({data,section,open,go}:{data:Records;section:string;open:(i
     {(close||section==='statements')&&data.statements?.map(st=>
       <div key={st.id??st.type} className={s.reviewRow}>
         <span><strong>{names[st.type]}</strong> · {brl(st.total)} · {st.stale?'Desatualizada':title(st.status??'approved')}
-          {st.stale&&<> · Diferença {brl(st.difference)}</>}</span>
+          {st.stale&&<> · Diferença {brl(st.difference)}</>}{!st.stale&&st.warnings?.map(w=><span role="note" key={w}> · {w}</span>)}</span>
         {!state.closed&&st.stale&&<button onClick={()=>open({key:'accountingStatement',statement:st.type,revisionId:st.id})}>Gerar nova versão</button>}
         {!state.closed&&!st.stale&&st.status==='requires_review'&&<button onClick={()=>open({key:'accountingExecutionApprove',target:st.id})}>Revisar {names[st.type]}</button>}
       </div>)}

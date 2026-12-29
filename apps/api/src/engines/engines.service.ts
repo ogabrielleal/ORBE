@@ -17,7 +17,9 @@ import { collectiveBase, type Agreement } from './payroll/collective-base.js';
 import { validateReform } from './fiscal/reform.js';
 import { validateSelector } from './fiscal/select-rule.js';
 import { calculateDifference } from './payroll/difference.js';
-import { partnerNet,vacationNet,thirteenthNet,terminationNet,type SettlementInput,type TerminationProfile } from './payroll/settlement.js';
+import { simplesWarnings,validateSimples } from './fiscal/validate-simples.js';
+import { vacationParts } from './payroll/vacation-split.js';
+import { vacationTaxPlan,type VacationPart,type VacationTaxPlan,partnerNet,vacationNet,thirteenthNet,terminationNet,type SettlementInput,type TerminationProfile } from './payroll/settlement.js';
 import { requiredRow } from '../database/required-row.js';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -25,7 +27,7 @@ import { isUUID } from 'class-validator';
 import { PayrollPiiCryptoService } from './payroll/pii-crypto.service.js';
 import { TenantDatabaseService } from '../database/tenant-database.service.js';
 import { canonicalize, sha256 } from './canonical.js';
-import { calculateFiscal, batchRounding, type FiscalInput, type FiscalRulePack } from './fiscal/fiscal.engine.js';
+import { calculateFiscal, batchRounding, type FiscalInput, type FiscalRule, type FiscalRulePack } from './fiscal/fiscal.engine.js';
 import { calculatePayroll, calculateThirteenth, calculateVacation, calculateTermination, type PayrollRulePack } from './payroll/payroll.engine.js';
 import { calculateTrialBalance, calculateStraightLineDepreciation, validateJournalEntry, type TrialBalanceLine } from './accounting/accounting.engine.js';
 import { validateCorporateCase, type CorporateCaseInput } from './corporate/corporate.engine.js';
@@ -63,7 +65,8 @@ export class EnginesService {
       FROM engine.rule_versions v JOIN engine.rule_packs p ON p.id=v.rule_pack_id AND p.tenant_id=v.tenant_id
       WHERE v.tenant_id=$1 AND v.id=$2 AND v.status IN ('draft','in_review','approved')`,[this.tenant(),id]);
     if(!result.rowCount)throw new NotFoundException('Versão pendente não encontrada.');
-    return requiredRow(result);
+    const version=requiredRow(result);
+    return {...version,warnings:simplesWarnings(version.rules)};
   }
   async draftCatalog(userId:string,body:unknown){
     const parsed=catalogDraft.safeParse(body);
@@ -601,6 +604,7 @@ export class EnginesService {
       if(rules.currency!=='BRL'||!Array.isArray(rules.rules)||rules.rules.length===0)throw new ConflictException('Fiscal rule pack requires currency BRL and at least one tax rule.');const codes=new Set<string>();for(const item of rules.rules as Array<Record<string,unknown>>){if(typeof item.code!=='string'||!item.code.trim()||codes.has(item.code)||typeof item.method!=='string')throw new ConflictException('Fiscal rules require unique non-empty codes and a method.');codes.add(item.code);try{validateSelector(item as any);validateReform(item as any);}catch(error){throw new ConflictException((error as Error).message);}if(!['PERCENTAGE','SIMPLES_PROGRESSIVE','IBS','CBS','SELECTIVE','ACTUAL_PROFIT','PRESUMPTIVE','MVA_ST','DIFAL','ANTICIPATION_PARTIAL','ANTICIPATION_TOTAL','WITHHOLDING','CREDIT'].includes(item.method))throw new ConflictException(`Unsupported fiscal method ${String(item.method)}.`);const validRate=(v:unknown)=>Number.isSafeInteger(v)&&(v as number)>=0&&(v as number)<=100000;if(['PERCENTAGE','WITHHOLDING','CREDIT'].includes(String(item.method))&&!validRate(item.rateBps))throw new ConflictException(`Fiscal rule ${item.code} requires rateBps.`);if(item.method==='WITHHOLDING'&&!['LIABILITY','CREDIT'].includes(String(item.balanceTreatment)))throw new ConflictException(`Fiscal withholding rule ${item.code} must declare balanceTreatment.`);if(item.method==='SIMPLES_PROGRESSIVE'){
       validateBands(item.bands,'Simples');
       if(item.factorR)validateBands((item.factorR as Record<string,unknown>).belowBands,'Simples abaixo do fator R');
+      try{validateSimples(item as unknown as FiscalRule);}catch(error){throw new ConflictException((error as Error).message);}
     }if(item.method==='ACTUAL_PROFIT'&&(!item.taxCode||!validRate(item.rateBps)||!validRate(item.lossOffsetCapBps)||Number(item.lossOffsetCapBps)>10000))throw new ConflictException('Revise tributo, alíquota e limite de compensação do lucro real.');if(item.method==='PRESUMPTIVE'&&item.additionalRateBps!==undefined&&!validRate(item.additionalRateBps))throw new ConflictException(`Fiscal rule ${item.code} has invalid additionalRateBps.`);if(item.additionalThresholdCents!==undefined&&!/^\d+$/.test(String(item.additionalThresholdCents)))throw new ConflictException(`Fiscal rule ${item.code} has invalid additionalThresholdCents.`);if(item.method==='PRESUMPTIVE'&&(!validRate(item.presumptionRateBps)||!validRate(item.rateBps)))throw new ConflictException(`Fiscal rule ${item.code} requires presumptionRateBps and rateBps.`);if(item.method==='MVA_ST'&&(!validRate(item.mvaBps)||!validRate(item.internalRateBps)||!validRate(item.ownOperationRateBps)))throw new ConflictException(`Fiscal rule ${item.code} requires MVA, internal and own operation rates.`);if(['DIFAL','ANTICIPATION_PARTIAL','ANTICIPATION_TOTAL'].includes(String(item.method))&&(!validRate(item.internalRateBps)||!validRate(item.interstateRateBps)||!['GROSS','MVA_ADJUSTED'].includes(String(item.baseMode))))throw new ConflictException(`Fiscal rule ${item.code} requires internal/interstate rates and explicit baseMode.`);if(item.destinationShareBps!==undefined&&(!Number.isSafeInteger(item.destinationShareBps)||(item.destinationShareBps as number)<0||(item.destinationShareBps as number)>10000))throw new ConflictException(`Fiscal rule ${item.code} destinationShareBps must be between 0 and 10000.`);}}
     if(departmentCode==='PAYROLL'){
       try{checkPayrollConfig(rules);}catch(error){throw new ConflictException((error as Error).message);}
@@ -709,8 +713,8 @@ export class EnginesService {
   }
 
   private async vacationContext(employerId:string,ids:string[],competence:string,mode:'MONTHLY'|'VACATION',pack?:PayrollRulePack){
-    const leaves=await this.db.query<{id:string;employeeId:string;status:string;days:number;kind:string}>(`
-      SELECT lp.id,lp.employee_id AS "employeeId",lp.status,lp.leave_type AS kind,
+    const leaves=await this.db.query<{id:string;employeeId:string;status:string;days:number;kind:string;startsOn:string;endsOn:string}>(`
+      SELECT lp.starts_on::text AS "startsOn",lp.ends_on::text AS "endsOn",lp.id,lp.employee_id AS "employeeId",lp.status,lp.leave_type AS kind,
         (least(lp.ends_on,(($3||'-01')::date + interval '1 month - 1 day')::date)
           - greatest(lp.starts_on,($3||'-01')::date) + 1)::int AS days
       FROM payroll.leave_periods lp JOIN payroll.employees e ON e.tenant_id=lp.tenant_id AND e.id=lp.employee_id
@@ -726,7 +730,7 @@ export class EnginesService {
     const treatment=(kind:string)=>kind==='VACATION'?'VACATION':kind==='UNPAID'?'UNPAID':pack?.leaveTreatment?.[kind];
     const unsupported=leaves.rows.find(l=>!['VACATION','PAID','UNPAID'].includes(treatment(l.kind)??''));
     if(unsupported)throw new ConflictException('Afastamento '+unsupported.kind+' sem regra de remuneração configurada. Revise o vínculo antes de processar a mensal.');
-    const covered=new Map<string,{days:number;ids:string[];paid?:VacationPaid;absencePeriods:{id:string;kind:string;days:number;treatment:string}[];unpaid:{id:string;days:number}[]}>();
+    const covered=new Map<string,{periods:{id:string;startsOn:string;endsOn:string}[];days:number;ids:string[];paid?:VacationPaid;absencePeriods:{id:string;kind:string;days:number;treatment:string}[];unpaid:{id:string;days:number}[]}>();
     for(const id of ids){
       const listed=leaves.rows.filter(l=>l.employeeId===id&&l.kind==='VACATION');
       const absencePeriods=leaves.rows.filter(l=>l.employeeId===id).map(({id,days,kind})=>({id,days,kind,treatment:treatment(kind)!}));
@@ -745,11 +749,34 @@ export class EnginesService {
         }
         if((paid?.days??0)!==days || (paid && listed.some(l=>!previous[0]?.detail?.leavePeriodIds?.includes(l.id))))throw new ConflictException('Calcule e feche as férias aprovadas da competência antes de processar a mensal.');
       }
-      covered.set(id,{days,absencePeriods,unpaid,ids:listed.map(l=>l.id),paid});
+      covered.set(id,{periods:listed.map(({id,startsOn,endsOn})=>({id,startsOn,endsOn})),days,absencePeriods,unpaid,ids:listed.map(l=>l.id),paid});
     }
     return covered;
   }
-  async calculatePayroll(userId:string,input:{employerId:string;competence:string;rulePackCode:string;runType:'MONTHLY'|'COMPLEMENTARY';originalRunId?:string;employees:Array<{employeeId:string;advancePaidCents?:string|number;correctedSalaryCents?:string|number;dependentCount?:number;events:Array<{rubricCode:string;quantityMilli?:number;unitRateCents?:string|number;valueCents?:string|number}>}>;includeApprovedTimeEntries?:boolean;workItemId?:string}){
+  // IRRF is due once on the whole receipt, so later months reuse the plan stored by the first one.
+  private async vacationSplits(coverage:Awaited<ReturnType<EnginesService['vacationContext']>>,competence:string){
+    const splits=new Map<string,{parts:VacationPart[];index:number;plan?:VacationTaxPlan}>();
+    for(const [employeeId,{periods}] of coverage){
+      if(!periods.some(p=>p.startsOn.slice(0,7)!==p.endsOn.slice(0,7)))continue;
+      if(periods.length>1)throw new ConflictException('Há mais de um período de férias na competência e um deles alcança outro mês. Calcule os recibos separadamente.');
+      const period=periods[0]!,parts=vacationParts(period.startsOn,period.endsOn);
+      const index=parts.findIndex(p=>p.competence===competence);
+      const related=await this.db.query<{competence:string;plan:VacationTaxPlan|null}>(`SELECT r.competence,i.result_payload->'incomeTaxPlan' AS plan
+        FROM payroll.runs r JOIN payroll.run_items i ON i.tenant_id=r.tenant_id AND i.payroll_run_id=r.id
+        WHERE r.tenant_id=$1 AND i.employee_id=$2 AND r.run_type='VACATION' AND r.status<>'cancelled' AND r.competence<>$4
+          AND i.result_payload->'leavePeriodIds' @> jsonb_build_array($3::text)`,[this.tenant(),employeeId,period.id,competence]);
+      if(index===0){
+        if(related.rowCount)throw new ConflictException('Já existe cálculo de um mês seguinte destas férias. Devolva-o para correção antes de recalcular o início.');
+        splits.set(employeeId,{parts,index});
+        continue;
+      }
+      const start=related.rows.find(r=>r.competence===parts[0]!.competence);
+      if(!start)throw new ConflictException('Calcule primeiro as férias na competência de início, '+parts[0]!.competence+'. O IRRF incide sobre o recibo inteiro.');
+      splits.set(employeeId,{parts,index,plan:start.plan??undefined});
+    }
+    return splits;
+  }
+  async calculatePayroll(userId:string,input:{employerId:string;competence:string;rulePackCode:string;runType:'MONTHLY'|'COMPLEMENTARY';originalRunId?:string;employees:Array<{employeeId:string;advancePaidCents?:string|number;correctedSalaryCents?:string|number;dependentCount?:number;events:Array<{workDate?:string;rubricCode:string;quantityMilli?:number;unitRateCents?:string|number;valueCents?:string|number}>}>;includeApprovedTimeEntries?:boolean;workItemId?:string}){
     await this.openEmployerBooks(input.employerId,input.competence);
     await this.db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[this.tenant()+':payroll:'+input.employerId.toLowerCase()]);
     assertValidCompetence(input.competence);const closed=await this.db.query(`SELECT id FROM payroll.period_closures WHERE tenant_id=$1 AND employer_id=$2 AND competence=$3`,[this.tenant(),input.employerId,input.competence]);if(closed.rowCount)throw new ConflictException('Payroll competence is closed.');const version=await this.activeRule({rulePackCode:input.rulePackCode,departmentCode:'PAYROLL',competence:input.competence});
@@ -792,12 +819,12 @@ export class EnginesService {
     }
     const rows=await this.db.query(`SELECT id,admission_date AS "admissionDate",monthly_salary_cents AS "monthlySalaryCents",category_code AS "categoryCode" FROM payroll.employees WHERE tenant_id=$1 AND employer_id=$2 AND id=ANY($3::uuid[]) AND status IN ('active','leave')`,[this.tenant(),input.employerId,ids]);if(rows.rowCount!==ids.length)throw new ConflictException('One or more employees do not belong to this employer or are not active.');
     const vacations=await this.vacationContext(input.employerId,ids,input.competence,'MONTHLY',version.rulesJson as PayrollRulePack);
-    const timeEntries=input.includeApprovedTimeEntries?await this.db.query(`SELECT id,employee_id AS "employeeId",rubric_code AS "rubricCode",quantity_milli AS "quantityMilli",unit_rate_cents AS "unitRateCents" FROM payroll.time_entries WHERE tenant_id=$1 AND employee_id=ANY($2::uuid[]) AND work_date >= ($3||'-01')::date AND work_date < (($3||'-01')::date + interval '1 month') AND status='approved' ORDER BY work_date,id FOR UPDATE`,[this.tenant(),ids,input.competence]):{rows:[],rowCount:0};
+    const timeEntries=input.includeApprovedTimeEntries?await this.db.query(`SELECT id,employee_id AS "employeeId",work_date::text AS "workDate",rubric_code AS "rubricCode",quantity_milli AS "quantityMilli",unit_rate_cents AS "unitRateCents" FROM payroll.time_entries WHERE tenant_id=$1 AND employee_id=ANY($2::uuid[]) AND work_date >= ($3||'-01')::date AND work_date < (($3||'-01')::date + interval '1 month') AND status='approved' ORDER BY work_date,id FOR UPDATE`,[this.tenant(),ids,input.competence]):{rows:[],rowCount:0};
     const competenceStart=`${input.competence}-01`;const year=Number(input.competence.slice(0,4)),month=Number(input.competence.slice(5));const competenceEnd=new Date(Date.UTC(year,month,0)).toISOString().slice(0,10);
     const agreementRows=await this.db.query(`SELECT id,agreement_code AS "agreementCode",category_code AS "categoryCode",valid_from AS "validFrom",valid_to AS "validTo",rules_json AS rules FROM payroll.collective_agreements WHERE tenant_id=$1 AND employer_id=$2 AND status='active' AND valid_from<=$4::date AND valid_to>=$3::date ORDER BY agreement_code`,[this.tenant(),input.employerId,competenceStart,competenceEnd]);
-    const agreementByCategory=new Map<string,any>();const agreementRubrics:any[]=[];const agreementReferences:any[]=[];for(const agreement of agreementRows.rows as any[]){const category=String(agreement.categoryCode).toUpperCase();if(agreementByCategory.has(category))throw new ConflictException(`Multiple active collective agreements cover category ${category} for this competence.`);agreementByCategory.set(category,agreement);agreementReferences.push({id:agreement.id,code:agreement.agreementCode,categoryCode:category});for(const rubric of (agreement.rules?.additionalRubrics??[])){if(agreementRubrics.some(x=>x.code===rubric.code))throw new ConflictException(`Duplicate collective-agreement payroll rubric ${rubric.code}; codes must be unique across active agreements.`);agreementRubrics.push({minimumServiceMonths:rubric.minimumServiceMonths,repeatEveryMonths:rubric.repeatEveryMonths,maximumOccurrences:rubric.maximumOccurrences,code:rubric.code,description:rubric.description,nature:rubric.nature,method:'PERCENTAGE_OF_SALARY',rateBps:rubric.rateBps,incidences:rubric.incidences});}}
+    const agreementByCategory=new Map<string,any>();const agreementRubrics:any[]=[];const agreementReferences:any[]=[];for(const agreement of agreementRows.rows as any[]){const category=String(agreement.categoryCode).toUpperCase();if(agreementByCategory.has(category))throw new ConflictException(`Multiple active collective agreements cover category ${category} for this competence.`);agreementByCategory.set(category,agreement);agreementReferences.push({id:agreement.id,code:agreement.agreementCode,categoryCode:category});for(const rubric of (agreement.rules?.additionalRubrics??[])){if(agreementRubrics.some(x=>x.code===rubric.code))throw new ConflictException(`Duplicate collective-agreement payroll rubric ${rubric.code}; codes must be unique across active agreements.`);agreementRubrics.push({...(rubric.overtimeBase?{overtimeBase:true}:{}),minimumServiceMonths:rubric.minimumServiceMonths,repeatEveryMonths:rubric.repeatEveryMonths,maximumOccurrences:rubric.maximumOccurrences,code:rubric.code,description:rubric.description,nature:rubric.nature,method:'PERCENTAGE_OF_SALARY',rateBps:rubric.rateBps,incidences:rubric.incidences});}}
     const basePack=version.rulesJson as PayrollRulePack;const baseCodes=new Set(basePack.rubrics.map(x=>x.code));for(const rubric of agreementRubrics)if(baseCodes.has(rubric.code))throw new ConflictException(`Collective-agreement rubric ${rubric.code} conflicts with the active payroll rule pack.`);const effectivePack:PayrollRulePack={...basePack,rubrics:[...basePack.rubrics,...agreementRubrics]};
-    const timeByEmployee=new Map<string,Array<{rubricCode:string;quantityMilli:number;unitRateCents?:string}>>();for(const entry of timeEntries.rows as any[]){const list=timeByEmployee.get(String(entry.employeeId))??[];list.push({rubricCode:String(entry.rubricCode),quantityMilli:Number(entry.quantityMilli),...(entry.unitRateCents===null?{}:{unitRateCents:String(entry.unitRateCents)})});timeByEmployee.set(String(entry.employeeId),list);}
+    const timeByEmployee=new Map<string,Array<{workDate:string;rubricCode:string;quantityMilli:number;unitRateCents?:string}>>();for(const entry of timeEntries.rows as any[]){const list=timeByEmployee.get(String(entry.employeeId))??[];list.push({workDate:String(entry.workDate),rubricCode:String(entry.rubricCode),quantityMilli:Number(entry.quantityMilli),...(entry.unitRateCents===null?{}:{unitRateCents:String(entry.unitRateCents)})});timeByEmployee.set(String(entry.employeeId),list);}
     const reserved = new Set(agreementRubrics.map(r=>r.code));
     const employeesById=new Map(rows.rows.map(row=>[row.id,row]));
     const effectiveEmployees=input.employees.map(e=>{
@@ -851,6 +878,7 @@ export class EnginesService {
     const simulation=coverage!==undefined && [...coverage.values()].some(c=>c.ids.length===0);
     if(simulation && [...coverage!.values()].some(c=>c.ids.length>0))
       throw new ConflictException('Separe as férias aprovadas das simulações sem período aprovado.');
+    const splits=coverage&&!simulation?await this.vacationSplits(coverage,input.competence):undefined;
     const advances=new Map<string,{runId:string;amount:string}>();
     if(input.runType==='THIRTEENTH'||input.runType==='TERMINATION'){
       const history=await this.db.query(`SELECT r.id,r.competence,r.status,i.employee_id AS "employeeId",
@@ -909,7 +937,14 @@ export class EnginesService {
         const lastDay=new Date(Date.UTC(Number(input.competence.slice(0,4)),Number(input.competence.slice(5)),0)).getUTCDate();
         const eligible=staff.admissionDate.slice(0,7)===input.competence?lastDay-Number(staff.admissionDate.slice(-2))+1:lastDay;
         if(days>eligible)throw new ConflictException('Os dias de férias excedem os dias do vínculo na competência.');
-        return {collective,leavePeriodIds:leave.ids,...vacationNet({...employee,days},salary,payrollPack,eventRules.vacation)};
+        const split=splits?.get(employee.employeeId);
+        const plan=split&&(split.index===0?vacationTaxPlan(employee,salary,payrollPack,eventRules.vacation,split.parts):split.plan);
+        if(plan&&split.index&&Number(employee.alimonyCents??0)!==0)
+          throw new ConflictException('A pensão destas férias foi informada na competência de início. Deixe o campo em zero.');
+        return {collective,leavePeriodIds:leave.ids,
+          ...vacationNet({...employee,days,...(plan?{tax:{plan,index:split.index}}:{})},salary,payrollPack,eventRules.vacation),
+          ...(plan?{incomeTaxPlan:plan}:{}),
+          ...(split&&!plan?{warnings:['A primeira parcela destas férias é anterior ao cálculo único do IRRF. Confira a retenção sobre o recibo inteiro.']}:{})};
       }
       const profile=eventRules.terminationProfiles?.find((p:TerminationProfile)=>p.code===employee.terminationCode);
       const terminationDate=employee.terminationDate??'';
@@ -923,7 +958,7 @@ export class EnginesService {
       if(advance&&!profile?.components.some((c:{method:string})=>c.method==='THIRTEENTH_PRORATA'))
         throw new Error('O adiantamento de 13º precisa ser tratado no perfil rescisório.');
       return {collective,terminationDate,calendar,workedDays,noticeDays,thirteenthAvos,advanceRunId:advance?.runId??null,
-        ...terminationNet({...employee,workedDays,thirteenthAvos,advancePaidCents:advance?.amount??employee.advancePaidCents??0,
+        ...terminationNet({...employee,monthDays:new Date(Date.UTC(Number(input.competence.slice(0,4)),Number(input.competence.slice(5)),0)).getUTCDate(),workedDays,thirteenthAvos,advancePaidCents:advance?.amount??employee.advancePaidCents??0,
           vacationDays:employee.vacationDays!,noticeDays},salary,payrollPack,profile)};
     });
     let results;

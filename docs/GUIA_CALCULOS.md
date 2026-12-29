@@ -59,7 +59,7 @@ As informações de RBT12 e FS12 são temporárias. Quando solicitadas, preencha
 
 **Férias por competência** — Cadastre a data inicial, final e o número de dias corridos em **Solicitar férias/afastamento**. Outro usuário revisa o pedido. Em **Calcular férias, 13º ou rescisão**, escolha Férias e deixe os dias em zero para usar a parte do período aprovado que cabe no mês. Um intervalo de 26 de novembro a 15 de dezembro resulta em 5 dias em novembro e 15 em dezembro. Execute e feche o cálculo de cada competência antes da mensal. Sem concessão aprovada, informar dias positivos gera apenas uma simulação, sem persistir uma folha.
 
-O pacote define `vacationProration` para o saldo salarial. O cálculo usa dias do mês em `CALENDAR_DAYS` ou divisor 30 em `FIXED_30`. A folha mensal guarda a referência do recibo fechado, deduz os dias, acumula a base de INSS e desconta a contribuição já calculada. O IRRF das férias continua separado. O procedimento contempla uma apuração agrupada por trabalhador e competência. Pagamentos antecipados em caixa, vários recibos independentes, afastamentos concorrentes e diferenças retroativas de férias requerem revisão. Confira o [manual do eSocial sobre a remuneração de férias](https://www.gov.br/esocial/pt-br/documentacao-tecnica/manuais/mos-s-1-3-consolidada-ate-a-no-s-1-3-10-2026-com-marcacoes.pdf/%40%40display-file/file#page=110).
+O pacote define `vacationProration` para o saldo salarial. O cálculo usa dias do mês em `CALENDAR_DAYS` ou divisor 30 em `FIXED_30`. A folha mensal guarda a referência do recibo fechado, deduz os dias, acumula a base de INSS e desconta a contribuição já calculada. O IRRF das férias continua separado da folha mensal e incide uma vez sobre o recibo inteiro. Por isso, calcule primeiro a competência de início: ela grava o imposto total e a parte de cada mês. O mês seguinte usa essa parte e, se houver reajuste, retém apenas o complemento. O procedimento contempla uma apuração agrupada por trabalhador e competência. Pagamentos antecipados em caixa, vários recibos independentes, afastamentos concorrentes e diferenças retroativas de férias requerem revisão. Confira o [manual do eSocial sobre a remuneração de férias](https://www.gov.br/esocial/pt-br/documentacao-tecnica/manuais/mos-s-1-3-consolidada-ate-a-no-s-1-3-10-2026-com-marcacoes.pdf/%40%40display-file/file#page=110).
 
 **Avos e desligamento** — Com o cálculo por datas ativado, o sistema conta os meses com ao menos 15 dias de vínculo conforme a [Lei 4.090](https://planalto.gov.br/ccivil_03/leis/l4090.htm). A referência padrão é o último dia da competência. Na primeira parcela, a projeção para dezembro exige a configuração `YEAR_END` ou uma data final explícita. Na rescisão, o limite automático é a data do desligamento. Informe competências sem direito no formato `2026-03,2026-06`. Afastamentos ou faltas que mudem o direito dependem de conferência. Desmarque a opção de datas para inserir avos e dias trabalhados manualmente.
 
@@ -68,6 +68,25 @@ Um perfil com componente `NOTICE_DAYS` pode fornecer `noticeScale` com `initialD
 A simulação e a aprovação mantêm a matrícula ativa. Use **Fechar rescisão aprovada e encerrar vínculos** com o ID da folha e confirme as datas. Esse comando tem efeito sobre todos os vínculos da rescisão e exige autorização para fechar folha e gerenciar colaboradores. O fechamento comum recusa rescisão. Se já houver férias ou salário processado no mês de desligamento, confira a composição e as bases. O fluxo bloqueia a combinação automática. A comunicação externa do desligamento permanece separada.
 
 **Correções** — Enquanto o cálculo estiver aguardando revisão, outro usuário pode devolver a folha ou a apuração fiscal para correção com motivo. O histórico permanece disponível. Na folha, os apontamentos processados retornam à situação aprovada para reaproveitamento. O comando não reabre cálculos aprovados ou encerrados.
+
+## Opções do pacote de regras
+
+Estas opções são explícitas. Um pacote já aprovado continua com o resultado anterior até que uma nova versão as declare e passe por aprovação independente.
+
+| Opção | Onde | Efeito |
+|---|---|---|
+| `reducesBases` | Rubrica de desconto | `true` reduz as bases marcadas em `incidences`, como em faltas e atrasos. Nova versão com desconto e incidência marcada precisa informar `true` ou `false`. |
+| `incomeTaxDeduction` | Rubrica de desconto | Deduz o valor da base do IRRF, como na pensão alimentícia. Em férias, 13º, rescisão e pró-labore, informe a pensão no lançamento. |
+| `overtimeBase` | Rubrica de provento | Soma o adicional, como periculosidade, ao valor-hora das horas extras. |
+| `hourlyDivisors` | Rubrica de hora extra | Lista de `validFrom` e `divisor` em ordem de data. Se o divisor mudar dentro do mês, cada evento precisa da data trabalhada em `workDate`. |
+| `excludedTaxes` | Regra `SIMPLES_PROGRESSIVE` | Retira do DAS os tributos indicados, como ICMS por substituição, usando `dasSharesBps` de cada faixa. Substitui `excludedShareBps`, que não permite detalhar a partilha. |
+| `revenueLimitCents` | Regra `SIMPLES_PROGRESSIVE` | Interrompe o cálculo quando a RBT12 supera o limite. A revisão da versão alerta quando o campo falta. |
+
+O saldo de salário na rescisão paga o salário cheio quando todos os dias do mês foram trabalhados, com 28, 29, 30 ou 31 dias.
+
+O sistema não aceita apuração de Imposto Seletivo antes de março de 2027. Confira a situação da cobrança com o responsável tributário antes de ativar qualquer regra de 2027.
+
+Na conciliação, a ordem do extrato não altera o resultado. O movimento de data mais próxima fica com o lançamento e os empates seguem para revisão manual. O balanço e a DRE avisam quando uma conta com saldo está fora do mapa. O aviso não impede a aprovação.
 
 ## Lotes fiscais e mapeamentos
 

@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { TenantDatabaseService } from '../../database/tenant-database.service.js';
 import { sha256 } from '../canonical.js';
 import { isRealIsoDate, toBigIntCents } from '../money.js';
-import { buildFinancialStatement, calculateTrialBalance, reconcileExact, type StatementMappingLine, type TrialBalanceLine } from './accounting.engine.js';
+import { buildFinancialStatement, calculateTrialBalance, reconcileExact, statementCoverage, type StatementMappingLine, type TrialBalanceLine } from './accounting.engine.js';
 
 type Period = { establishmentId:string; competence:string };
 export type StatementInput = Period & {
@@ -19,7 +19,7 @@ export type ReconciliationInput=Period & {
 type Line=TrialBalanceLine & {id:string;date:string;reference:string|null;entry:string};
 type StatementRecord={
   id:string;status:string;input:StatementInput;
-  result:ReturnType<typeof buildFinancialStatement> & {ledgerVersion?:string};
+  result:ReturnType<typeof buildFinancialStatement> & {ledgerVersion?:string;warnings?:string[]};
   closed:boolean;
 };
 
@@ -50,10 +50,17 @@ export async function statementSnapshot(db:TenantDatabaseService,input:Statement
   const mapped=new Set(codes);
   const lines=posted.filter(line=>mapped.has(line.accountCode));
   const ledgerVersion=sha256({lines,mapping:input.mapping,start});
+  // Read apart from the ledger lines: a new column there would change every stored ledgerVersion.
+  const types=!trial.accounts.length?{rows:[]}:await db.query<{code:string;type:string}>(`SELECT account_code AS code,account_type AS type
+    FROM accounting.chart_of_accounts WHERE tenant_id=$1 AND account_code=ANY($2::text[])`,
+    [db.currentTenantId(),trial.accounts.map(a=>a.accountCode)]);
+  const typeOf=new Map(types.rows.map(r=>[r.code,r.type]));
+  const coverage=statementCoverage(input.statementType,
+    trial.accounts.map(a=>({...a,accountType:typeOf.get(a.accountCode)??''})),mapped);
   try{
     const result=buildFinancialStatement({statementType:input.statementType,competence:input.competence,
       mapping:input.mapping,balances:trial.accounts.map(a=>({accountCode:a.accountCode,balanceCents:a.balanceCents}))});
-    return {...result,ledgerVersion,periodStart:start??'INCEPTION'};
+    return {...result,...coverage,ledgerVersion,periodStart:start??'INCEPTION'};
   }catch(error){throw new BadRequestException((error as Error).message);}
 }
 
@@ -76,7 +83,7 @@ export async function statementReviews(db:TenantDatabaseService,period:Period){
     const current=row.closed?result:await statementSnapshot(db,input);
     const stale=!row.closed && (!result.ledgerVersion || result.ledgerVersion!==current.ledgerVersion);
     reviews.push({id:row.id,status:row.status,type:input.statementType,start:input.periodStart,
-      mapping:input.mapping,lines:result.rows,total:result.totalCents,stale,
+      mapping:input.mapping,lines:result.rows,total:result.totalCents,stale,warnings:result.warnings??[],
       difference:String(BigInt(current.totalCents)-BigInt(result.totalCents))});
   }
   return reviews;

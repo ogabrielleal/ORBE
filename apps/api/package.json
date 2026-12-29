@@ -9,7 +9,7 @@
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "node ../../scripts/quality-inventory.mjs --check api",
-    "test": "tsx --test test/*.test.ts test/management/*.test.ts test/official/*.test.ts",
+    "test": "tsx --import ./test/setup-env.mjs --test test/*.test.ts test/management/*.test.ts test/official/*.test.ts",
     "test:expansion": "tsx --test test/expansion.engines.test.ts",
     "test:department-operations": "tsx --test test/department-operations.test.ts",
     "test:saas": "tsx --test test/saas-billing.test.ts",

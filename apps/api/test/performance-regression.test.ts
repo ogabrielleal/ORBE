@@ -9,18 +9,19 @@ import { insertFiscalDocuments } from '../src/engines/fiscal/insert-documents.js
 import { isIsoDate, parseCents } from '../src/expansion/validation.js';
 import { isUniqueViolation } from '../src/portfolio/database-errors.js';
 
-test('reconciliação mantém ordem, ambiguidade, tolerância inclusiva e consumo único', () => {
+test('reconciliação separa empates, respeita a tolerância inclusiva e usa cada lançamento uma vez', () => {
   const row = (id:string, date:string, reference?:string) => ({id, date, amountCents:'-1050', reference});
   const ledger = [row('later','2026-01-02'),row('earlier','2025-12-31',''),
     row('named','2026-01-01','A'), row('other','2026-01-01','a')];
   const bank = [row('review','2026-01-01'),row('first','2025-12-30'),row('second','2026-01-01'),
     row('third','2026-01-01','A'),row('repeat','2026-01-01','A')];
   const result = reconcileExact({bank,ledger,dateToleranceDays:1});
-  assert.deepEqual(result.ambiguous,[{bankId:'review',candidateLedgerIds:['later','earlier'],reason:'MULTIPLE_EXACT_CANDIDATES'}]);
-  assert.deepEqual(result.matches.map(r=>[r.bankId,r.ledgerId,r.matchType]),[
-    ['first','earlier','AMOUNT_DATE'],['second','later','AMOUNT_DATE'],['third','named','REFERENCE_AMOUNT_DATE']]);
-  assert.deepEqual(result.unmatchedBank,['repeat']);
-  assert.deepEqual(result.unmatchedLedger,['other']);
+  // Identical movements that dispute one entry stay for review. Their position in the statement decides nothing.
+  assert.deepEqual(result.ambiguous,[['review','later'],['second','later'],['third','named'],['repeat','named']]
+    .map(([bankId,id])=>({bankId,candidateLedgerIds:[id],reason:'MULTIPLE_BANK_MOVEMENTS'})));
+  assert.deepEqual(result.matches.map(r=>[r.bankId,r.ledgerId,r.matchType]),[['first','earlier','AMOUNT_DATE']]);
+  assert.deepEqual(result.unmatchedBank,[]);
+  assert.deepEqual(result.unmatchedLedger,['later','named','other']);
   assert.equal(result.autoPostingAllowed,false);
   assert.throws(()=>reconcileExact({bank:[],ledger:[row('bad','2026-02-30')]}),/Invalid date/);
 });
@@ -33,13 +34,20 @@ test('índice de conciliação equivale à varredura para valores repetidos e re
   const ledger=rows('l',7),bank=rows('b',11).reverse();
   for(const dateToleranceDays of [0,1,7,90]) {
     const used=new Set<string>(), expected=new Map<string,string[]>();
-    for(const b of bank){
-      const ids=ledger.filter(l=>!used.has(l.id) && (b.reference||'')===(l.reference||'')
-        && l.amountCents===b.amountCents && Math.abs(Date.parse(b.date)-Date.parse(l.date))<=86400000*dateToleranceDays).map(l=>l.id);
-      expected.set(b.id,ids);
-      if(ids.length===1) used.add(ids[0]!);
+    const gap=(b:typeof bank[number],l:typeof ledger[number])=>Math.abs(Date.parse(b.date)-Date.parse(l.date))/86400000;
+    const options=(b:typeof bank[number])=>ledger.filter(l=>!used.has(l.id) && (b.reference||'')===(l.reference||'')
+      && l.amountCents===b.amountCents && gap(b,l)<=dateToleranceDays);
+    // Plain scan of the same rule: in each round, the closest movement takes its only candidate.
+    for(let changed=true;changed;){
+      const single=bank.filter(b=>!expected.has(b.id)).map(b=>({b,list:options(b)})).filter(r=>r.list.length===1).map(r=>({b:r.b,l:r.list[0]!}));
+      const won=single.filter(r=>single.every(o=>o===r||o.l!==r.l||gap(o.b,o.l)>gap(r.b,r.l)));
+      for(const {b,l} of won){expected.set(b.id,[l.id]);used.add(l.id);}
+      changed=won.length>0;
     }
+    for(const b of bank)if(!expected.has(b.id))expected.set(b.id,options(b).map(l=>l.id));
     const result=reconcileExact({ledger,bank,dateToleranceDays});
+    const pairs=(list:typeof bank)=>reconcileExact({ledger,bank:list,dateToleranceDays}).matches.map(m=>m.bankId+'-'+m.ledgerId).sort();
+    assert.deepEqual(pairs([...bank].reverse()),pairs(bank));
     const actual=new Map<string,string[]>();
     for(const row of result.matches) actual.set(row.bankId!,[row.ledgerId!]);
     for(const row of result.ambiguous) actual.set(String(row.bankId),row.candidateLedgerIds as string[]);

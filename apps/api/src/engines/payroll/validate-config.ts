@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isRealIsoDate } from '../money.js';
 
 const rate=z.number().int().min(0).max(10000);
 const money=z.union([z.string().regex(/^\d+$/),z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)]);
@@ -22,7 +23,25 @@ const component=z.object({
   return !!c.daysDivisor;
 });
 const unique=(items:{code:string}[])=>new Set(items.map(r=>r.code)).size===items.length;
+const hourlyMethods=['OVERTIME','HOURLY_MULTIPLIER'];
+const rubric=z.object({
+  nature:z.string(),method:z.string(),
+  incidences:z.object({incomeTax:z.boolean().optional(),socialSecurity:z.boolean().optional(),fgts:z.boolean().optional()}).optional(),
+  reducesBases:z.boolean().optional(),incomeTaxDeduction:z.boolean().optional(),overtimeBase:z.boolean().optional(),
+  hourlyDivisors:z.array(z.object({validFrom:z.string().refine(isRealIsoDate),divisor:positive})).min(1)
+    .refine(list=>list.every((r,i)=>!i||r.validFrom>list[i-1]!.validFrom)).optional()
+}).refine(r=>{
+  const flagged=Object.values(r.incidences??{}).some(Boolean);
+  if(r.nature==='DEDUCTION'){
+    // Without this choice the engine cannot tell an absence from a union fee.
+    if(flagged&&r.reducesBases===undefined)return false;
+    if(r.reducesBases&&(!flagged||(r.incomeTaxDeduction&&r.incidences?.incomeTax)))return false;
+  }else if(r.reducesBases!==undefined||r.incomeTaxDeduction!==undefined)return false;
+  if(r.overtimeBase&&(r.nature!=='EARNING'||hourlyMethods.includes(r.method)))return false;
+  return !r.hourlyDivisors||hourlyMethods.includes(r.method);
+});
 const payroll=z.object({
+  rubrics:z.array(rubric).optional(),
   unpaidProration:z.enum(['CALENDAR_DAYS','FIXED_30']).optional(),
   leaveTreatment:z.partialRecord(z.enum(['SICK_LEAVE','MATERNITY','PATERNITY','OTHER']),z.enum(['PAID','UNPAID'])).optional(),
   vacationProration:z.enum(['CALENDAR_DAYS','FIXED_30']).optional(),

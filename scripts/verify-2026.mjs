@@ -21,7 +21,7 @@ export async function verify2026({db,one,engine,tenant,user,as,reviewer,dashboar
   payConfig.events.proLabore.cppBps=0;
   const payrollPack=await rules('PAYROLL',payConfig);
   const fiscalPack=await rules('FISCAL',{currency:'BRL',rules:[{
-    code:'COMERCIO',method:'SIMPLES_PROGRESSIVE',match:{operation:'REVENDA'},taxCode:'DAS',
+    code:'COMERCIO',method:'SIMPLES_PROGRESSIVE',match:{operation:'REVENDA'},taxCode:'DAS',revenueLimitCents:'480000000',
     bands:[{upToCents:'18000000',rateBps:400,deductionCents:'0'},
       {upToCents:'36000000',rateBps:730,deductionCents:'594000'},
       {upToCents:'72000000',rateBps:950,deductionCents:'1386000'},

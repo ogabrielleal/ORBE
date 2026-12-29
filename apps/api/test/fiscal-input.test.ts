@@ -88,7 +88,8 @@ test('Transição de 2026 separa Simples, regime regular e início do IS',()=>{
     assert.equal(transitionIssue('2027-01','SIMPLES',tax),undefined);
   }
   assert.match(transitionIssue('2026-12','REAL','IS')!,/2027/);
-  assert.equal(transitionIssue('2027-01','REAL','IS'),undefined);
+  assert.match(transitionIssue('2027-02','REAL','IS')!,/março de 2027/);
+  assert.equal(transitionIssue('2027-03','REAL','IS'),undefined);
   assert.equal(transitionIssue('2026-01','SIMPLES','DAS'),undefined);
 });
 test('Conferência reexecuta cada versão, confere centavos, empresa e segregação',()=>{

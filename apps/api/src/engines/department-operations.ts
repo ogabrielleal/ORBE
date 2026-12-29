@@ -147,7 +147,7 @@ export interface CollectiveAgreementInput {
     minimumSalaryCents?: string | number;
     progressionMode?: 'CUMULATIVE' | 'HIGHEST_THRESHOLD';
     progressions?: Array<{ code: string; minimumServiceMonths: number; adjustmentBps: number }>;
-    additionalRubrics?: Array<{ reflections?:Record<'VACATION'|'THIRTEENTH'|'TERMINATION',boolean>; code: string; description: string; rateBps: number; minimumServiceMonths?: number; repeatEveryMonths?: number; maximumOccurrences?: number; nature: 'EARNING' | 'DEDUCTION' | 'EMPLOYER_CHARGE'; incidences: { socialSecurity: boolean; incomeTax: boolean; fgts: boolean } }>;
+    additionalRubrics?: Array<{ overtimeBase?: boolean; reflections?:Record<'VACATION'|'THIRTEENTH'|'TERMINATION',boolean>; code: string; description: string; rateBps: number; minimumServiceMonths?: number; repeatEveryMonths?: number; maximumOccurrences?: number; nature: 'EARNING' | 'DEDUCTION' | 'EMPLOYER_CHARGE'; incidences: { socialSecurity: boolean; incomeTax: boolean; fgts: boolean } }>;
   };
 }
 
@@ -180,6 +180,8 @@ export function validateCollectiveAgreement(input: CollectiveAgreementInput) {
     for (const n of [rubric.minimumServiceMonths, rubric.repeatEveryMonths, rubric.maximumOccurrences]) {
       if (n !== undefined && (!Number.isSafeInteger(n) || n < 0)) throw new Error('Invalid seniority parameters.');
     }
+    if (rubric.overtimeBase !== undefined && (typeof rubric.overtimeBase !== 'boolean' || (rubric.overtimeBase && rubric.nature !== 'EARNING')))
+      throw new Error('Somente proventos integram a base das horas extras.');
     if (rubric.repeatEveryMonths && !rubric.minimumServiceMonths) throw new Error('A recurring bonus needs an initial service threshold.');
     if(rubric.reflections!==undefined) {
       const flags=rubric.reflections;

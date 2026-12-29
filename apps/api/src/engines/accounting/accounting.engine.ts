@@ -43,45 +43,102 @@ export function reconcileExact(input:{bank:Array<{id:string;amountCents:Cents;da
   const bankIds=new Set(input.bank.map(x=>x.id)),ledgerIds=new Set(input.ledger.map(x=>x.id));if(bankIds.size!==input.bank.length||ledgerIds.size!==input.ledger.length)throw new Error('Bank and ledger input IDs must be unique.');const used=new Set<string>();const matches:Array<Record<string,string>>=[];const ambiguous:Array<Record<string,unknown>>=[];const unmatchedBank:Array<string>=[];
   const day=(date:string)=>{if(!isRealIsoDate(date))throw new Error(`Invalid date ${date}.`);const value=Date.parse(`${date}T00:00:00Z`);return Math.floor(value/86400000);};
   type Candidate = {id:string; order:number; dateDay:number};
-  const ledgerIndex = new Map<string, Map<number, Candidate[]>>();
-  function key(row:typeof input.ledger[number], amount:bigint) {
+  type Movement = {id:string; amount:bigint; dateDay:number; reference?:string};
+  type Group = {days:Map<number, Candidate[]>; bank:Movement[]};
+  const groups = new Map<string, Group>();
+  function group(row:typeof input.ledger[number], amount:bigint) {
     if (row.reference != null && typeof row.reference !== 'string') throw new Error('Invalid reference.');
-    return amount.toString() + '|' + (row.reference ?? '');
+    const key = amount.toString() + '|' + (row.reference ?? '');
+    let found = groups.get(key);
+    if (!found) groups.set(key, found = {days:new Map(), bank:[]});
+    return found;
   }
   input.ledger.forEach((row, order) => {
-    const group = key(row, toBigIntCents(row.amountCents));
+    const {days} = group(row, toBigIntCents(row.amountCents));
     const dateDay = day(row.date);
-    let days = ledgerIndex.get(group);
-    if (!days) ledgerIndex.set(group, days = new Map());
     const entries = days.get(dateDay) ?? [];
     entries.push({id:row.id, order, dateDay});
     days.set(dateDay, entries);
   });
-  for (const bank of input.bank) {
-    const amount = toBigIntCents(bank.amountCents);
-    const bankDay = day(bank.date);
-    const days = ledgerIndex.get(key(bank, amount));
-    const candidates: Candidate[] = [];
-    if (days) {
-      for (let d = bankDay - tolerance; d <= bankDay + tolerance; d++) {
-        const entries = days.get(d);
-        if (entries) for (const entry of entries) candidates.push(entry);
-      }
+  for (const row of input.bank) {
+    const amount = toBigIntCents(row.amountCents);
+    group(row, amount).bank.push({id:row.id, amount, dateDay:day(row.date), reference:row.reference});
+  }
+  const candidatesOf = (days:Group['days'], bank:Movement) => {
+    const found: Candidate[] = [];
+    for (let d = bank.dateDay - tolerance; d <= bank.dateDay + tolerance; d++) {
+      const entries = days.get(d);
+      if (entries) for (const entry of entries) found.push(entry);
     }
-    if (candidates.length === 1) {
-      const candidate = candidates[0]!;
-      // Only a singleton can be consumed. Ambiguous groups remain available for review.
-      days!.delete(candidate.dateDay);
-      used.add(candidate.id);
-      matches.push({bankId:bank.id, ledgerId:candidate.id, amountCents:asCents(amount),
-        matchType:bank.reference ? 'REFERENCE_AMOUNT_DATE' : 'AMOUNT_DATE'});
-    } else if (candidates.length > 1) {
-      if (tolerance) candidates.sort((a,b) => a.order - b.order);
-      ambiguous.push({bankId:bank.id, candidateLedgerIds:candidates.map(x=>x.id), reason:'MULTIPLE_EXACT_CANDIDATES'});
-    } else unmatchedBank.push(bank.id);
+    return found.sort((a,b) => a.order - b.order);
+  };
+  // Returns the entry only when it is the single option inside the tolerance window.
+  const onlyCandidate = (days:Group['days'], bank:Movement) => {
+    let single: Candidate|undefined;
+    for (let d = bank.dateDay - tolerance; d <= bank.dateDay + tolerance; d++) {
+      const entries = days.get(d);
+      if (!entries?.length) continue;
+      if (single || entries.length > 1) return undefined;
+      single = entries[0];
+    }
+    return single;
+  };
+  // Each round decides all claims at once, so the order of the statement never changes the result.
+  // The closest date wins. Equally close movements stay for human review.
+  const settled = new Map<string, {ledger?:string; candidates?:string[]; reason?:string}>();
+  for (const {days, bank} of groups.values()) {
+    let pending = bank;
+    for (let progress = true; progress && pending.length;) {
+      progress = false;
+      const claims = new Map<string, {entry:Candidate; distance:number; bank:Movement[]}>();
+      for (const movement of pending) {
+        const entry = onlyCandidate(days, movement);
+        if (!entry) continue;
+        const distance = Math.abs(entry.dateDay - movement.dateDay);
+        const claim = claims.get(entry.id);
+        if (!claim || distance < claim.distance) claims.set(entry.id, {entry, distance, bank:[movement]});
+        else if (distance === claim.distance) claim.bank.push(movement);
+      }
+      for (const {entry, bank:claimants} of claims.values()) {
+        if (claimants.length !== 1) continue;
+        settled.set(claimants[0]!.id, {ledger:entry.id});
+        used.add(entry.id);
+        days.delete(entry.dateDay);
+        progress = true;
+      }
+      if (progress) pending = pending.filter(movement => !settled.has(movement.id));
+    }
+    for (const movement of pending) {
+      const candidates = candidatesOf(days, movement).map(c => c.id);
+      if (candidates.length) settled.set(movement.id, {candidates,
+        reason:candidates.length > 1 ? 'MULTIPLE_EXACT_CANDIDATES' : 'MULTIPLE_BANK_MOVEMENTS'});
+    }
+  }
+  for (const bank of input.bank) {
+    const outcome = settled.get(bank.id);
+    if (outcome?.ledger) matches.push({bankId:bank.id, ledgerId:outcome.ledger, amountCents:asCents(toBigIntCents(bank.amountCents)),
+      matchType:bank.reference ? 'REFERENCE_AMOUNT_DATE' : 'AMOUNT_DATE'});
+    else if (outcome) ambiguous.push({bankId:bank.id, candidateLedgerIds:outcome.candidates, reason:outcome.reason});
+    else unmatchedBank.push(bank.id);
   }
   const unmatchedLedger=input.ledger.filter(x=>!used.has(x.id)).map(x=>x.id);
   return {engineCode:'ORBE-ACCOUNTING-1',matches,ambiguous,unmatchedBank,unmatchedLedger,status:ambiguous.length||unmatchedBank.length||unmatchedLedger.length?'REQUIRES_REVIEW' as const:'RECONCILED' as const,autoPostingAllowed:false};
+}
+
+export interface StatementAccount {accountCode:string;accountType:string;normalSide:'DEBIT'|'CREDIT';balanceCents:Cents}
+/** Finds balances that the mapping leaves out and, for the balance sheet, checks that both sides agree. */
+export function statementCoverage(statementType:'BALANCE_SHEET'|'INCOME_STATEMENT'|'CASH_FLOW',accounts:StatementAccount[],mapped:Set<string>){
+  if(statementType==='CASH_FLOW')return {unmappedAccounts:[],warnings:[]};
+  const relevant=accounts.filter(a=>statementType==='BALANCE_SHEET'||['REVENUE','EXPENSE','COST'].includes(a.accountType));
+  const unmappedAccounts=relevant.filter(a=>!mapped.has(a.accountCode)&&toBigIntCents(a.balanceCents)!==0n)
+    .map(a=>({accountCode:a.accountCode,balanceCents:asCents(toBigIntCents(a.balanceCents))}));
+  const warnings:string[]=[];
+  if(unmappedAccounts.length)warnings.push('Contas com saldo fora da demonstração: '+unmappedAccounts.map(a=>a.accountCode).join(', ')+'.');
+  if(statementType==='INCOME_STATEMENT')return {unmappedAccounts,warnings};
+  const difference=sumCents(relevant.filter(a=>mapped.has(a.accountCode))
+    .map(a=>a.normalSide==='DEBIT'?toBigIntCents(a.balanceCents):-toBigIntCents(a.balanceCents)));
+  if(difference)warnings.push('O balanço não fecha: ativo e passivo com patrimônio líquido têm totais diferentes.');
+  return {unmappedAccounts,balanceDifferenceCents:asCents(difference),warnings};
 }
 
 export interface StatementMappingLine {lineCode:string;label:string;lineType:'DETAIL'|'SUBTOTAL';accountCodes?:string[];childLineCodes?:string[];sign?:1|-1}
