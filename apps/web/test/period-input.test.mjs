@@ -17,6 +17,16 @@ test('Importação da folha agrupa rubricas e verifica vínculo, competência e 
     assert.throws(()=>parse('payrollCalculate',wrong));
   assert.equal(pendingStaff({...data,runs:[{type:'MONTHLY',status:'closed',items:[{employeeId:'e'}]}]}).length,0);
 });
+test('folha importa dias distintos e mantém o modelo anterior',()=>{
+  const line='123;2026-05;003;2;30,50;HE;1,500;20';
+  const dated=day=>line+';2026-05-'+day;
+  const result=parse('payrollCalculate',dated('10')+'\n'+dated('21'));
+  assert.deepEqual(result[0].events.map(e=>e.workDate),['2026-05-10','2026-05-21']);
+  for(const bad of [dated('32'),dated('10')+'\n'+dated('10'),line+'\n'+dated('10'),dated('10').replace(';2026-05-10',';2026-04-10')])
+    assert.throws(()=>parse('payrollCalculate',bad));
+  const text=layouts.payrollCalculate.replace(';data_trabalhada','')+'\n'+line;
+  assert.equal(readPeriodFiles('payrollCalculate',[{name:'legado.csv',text}],data,{employerId:'a',runType:'MONTHLY'})[0].events[0].quantityMilli,1500);
+});
 test('Lançamentos e extratos conferem partida, conta, data e sinal',()=>{
   const text='123;2026-05;1;120,50;\n123;2026-05;2;;120,50';
   assert.equal(parse('accountingJournal',text)[1].creditCents,'12050');

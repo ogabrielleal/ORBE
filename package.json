@@ -23,6 +23,7 @@
     "test:backup-crypto": "node --test scripts/test/backup-crypto.test.mjs",
     "seed:2026": "node scripts/seed-2026.mjs",
     "seed:portfolio": "node scripts/seed-2026.mjs --portfolio",
+    "test:portfolio": "node scripts/check-demo-portfolio.mjs",
     "test:2026:live": "node scripts/check-2026-ui.mjs --live",
     "test:2026": "node scripts/check-2026-ui.mjs",
     "test:integration-worker-rules": "node --test scripts/test/integration-worker-rules.test.mjs",

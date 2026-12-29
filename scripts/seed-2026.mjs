@@ -172,14 +172,14 @@ try{
     throw error;
   }
   if(!portfolio){
-  const references=await db.withTenantContext(user,tenant,verifyStored);
-  const dir=resolve(root,'var/controle-2026');
-  await mkdir(dir,{recursive:true});
-  for(const {letter,reference} of references){
-    const output=resolve(dir,'controle-'+letter+'-'+reference.competence+'.json');
-    try{await writeFile(output,JSON.stringify(reference,null,2)+'\n',{flag:'wx'});}
-    catch(error){if(error.code!=='EEXIST')throw error;assert.deepEqual(JSON.parse(readFileSync(output,'utf8')),reference);}
-  }
-  console.log('Referências para comparar no Contábil em',dir);
+    const references=await db.withTenantContext(user,tenant,verifyStored);
+    const dir=resolve(root,'var/controle-2026');
+    await mkdir(dir,{recursive:true});
+    for(const {letter,reference} of references){
+      const output=resolve(dir,'controle-'+letter+'-'+reference.competence+'.json');
+      try{await writeFile(output,JSON.stringify(reference,null,2)+'\n',{flag:'wx'});}
+      catch(error){if(error.code!=='EEXIST')throw error;assert.deepEqual(JSON.parse(readFileSync(output,'utf8')),reference);}
+    }
+    console.log('Referências para comparar no Contábil em',dir);
   }
 }finally{await pool.end();}

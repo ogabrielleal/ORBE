@@ -9,6 +9,7 @@ import { calculateFiscal, type FiscalRule } from '../src/engines/fiscal/fiscal.e
 import { simplesWarnings, validateSimples } from '../src/engines/fiscal/validate-simples.js';
 import { reconcileExact, statementCoverage } from '../src/engines/accounting/accounting.engine.js';
 import { EnginesService } from '../src/engines/engines.service.js';
+import { statementSnapshot, statementReviews, type StatementInput } from '../src/engines/accounting/period-review.js';
 
 const example = JSON.parse(readFileSync(new URL('../../../docs/examples/department-engines/payroll-rule-pack.template.json', import.meta.url), 'utf8'));
 const yes = {socialSecurity:true, incomeTax:true, fgts:true};
@@ -98,6 +99,10 @@ test('divisor de horas pode mudar no meio do mês e exige a data trabalhada', ()
   assert.deepEqual(run('2026-11', [event()]), ['20455']);
   assert.deepEqual(run('2027-03', [event('')]), ['21429']);
   assert.equal(hourlyDivisorFor(overtime, '2028-01'), 200);
+  const temporary={...overtime,hourlyDivisors:[{validFrom:'2026-12-10',divisor:210},{validFrom:'2026-12-20',divisor:220}]};
+  assert.throws(()=>hourlyDivisorFor(temporary,'2026-12'),/data trabalhada/);
+  assert.equal(hourlyDivisorFor(temporary,'2026-12','2026-12-15'),210);
+  assert.equal(hourlyDivisorFor(temporary,'2026-12','2026-12-21'),220);
   assert.throws(() => run('2026-12', [event()]), /data trabalhada/);
   assert.throws(() => run('2026-12', [event('2026-11-30')]), /competência/);
   assert.throws(() => checkPayrollConfig({...example, rubrics:[{...overtime, hourlyDivisors:[...overtime.hourlyDivisors!].reverse()}]}), /rubrics/);
@@ -121,10 +126,37 @@ test('férias em mais de um mês retêm o IRRF do recibo inteiro', () => {
 
   // A raise in the second month taxes only the difference. A cut needs review.
   assert.ok(Number(net(1, 950000).incomeTaxCents) > Number(net(1).incomeTaxCents));
+  const adjusted=net(1,1000000).details[0]!;
+  assert.equal(adjusted.incomeTaxBaseCents,'796227');
+  assert.equal(adjusted.adjustment?.additionalTaxCents,'22614');
+  assert.equal(Number(adjusted.adjustment?.revisedBaseCents),
+    Number(net(0).details[0]!.incomeTaxBaseCents)+Number(adjusted.incomeTaxBaseCents));
+  assert.equal(net(1).details[0]!.adjustment,undefined);
   assert.throws(() => net(1, 800000), /diminuiu/);
 
   const shared = vacationTaxPlan({employeeId:'A', alimonyCents:100001}, 900000, example, config, parts);
   assert.equal(shared.parts.reduce((sum, p) => sum + Number(p.alimonyCents), 0), 100001);
+});
+
+test('a revisão aberta identifica contas novas mesmo sem alteração nas linhas mapeadas',async()=>{
+  const input:StatementInput={statementType:'BALANCE_SHEET',competence:'2026-12',establishmentId:'X',
+    mapping:['1','2'].map(code=>({lineCode:code,label:'Conta '+code,lineType:'DETAIL',accountCodes:[code]}))};
+  const pair=(a:string,b:string)=>[a,b].map((code,i)=>({id:code,accountCode:code,normalSide:i?'CREDIT':'DEBIT',
+    debitCents:i?'0':'10000',creditCents:i?'10000':'0',entry:a,date:'2026-12-02',reference:null}));
+  const ledger=pair('1','2');
+  let closed=false;
+  const db={currentTenantId:()=> 'T',query:async(sql:string)=>({
+    rows:sql.includes('FROM engine.executions')?[{id:'id',status:'requires_review',closed,input,result:prior}]:
+      sql.includes('FROM accounting.journal_entries')?ledger:ledger.map(l=>({code:l.accountCode,type:l.normalSide==='DEBIT'?'ASSET':'LIABILITY'}))
+  })} as never;
+  const prior=await statementSnapshot(db,input);
+  assert.equal((await statementReviews(db,input))[0]!.stale,false);
+  ledger.push(...pair('3','4'));
+  const current=(await statementReviews(db,input))[0]!;
+  assert.equal(current.stale,true);
+  assert.match(current.warnings.join(' '),/3, 4/);
+  closed=true;
+  assert.deepEqual((await statementReviews(db,input))[0]!.warnings,[]);
 });
 
 test('o mês seguinte das férias usa o cálculo gravado na competência de início', async () => {
