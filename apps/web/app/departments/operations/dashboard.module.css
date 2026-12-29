@@ -283,3 +283,22 @@
  .receipts article p{margin:16px 0}
  .citations{width:auto}
 }
+
+/* Lista resumida: as demais colunas ficam no popup, no CSV e na impressão. */
+@media screen{.gridScroll .extra{display:none}}
+.gridScroll [data-money]{text-align:right}
+.gridScroll tr[data-open]{cursor:pointer}
+.gridScroll tr[data-open]:hover{background:#eef8f7}
+.gridScroll tr[data-open] td{padding-block:9px}
+.gridScroll .rowActions{text-align:right;white-space:nowrap;min-width:0}
+.content .report .rowActions button:last-child{border-color:transparent;background:none;color:#006a68}
+.content .report .rowActions button:last-child:enabled:hover{background:#dff2f0;color:#005f5b;border-color:transparent}
+.content .report button[aria-pressed=true]{background:#ddf2f0;color:#00686d;border-color:#90ccc9}
+.absent{margin:14px 0 0}
+.moreFilters{flex:1 1 100%}
+.moreFilters summary{cursor:pointer;color:#006a68;font-weight:650;min-height:32px;line-height:32px}
+.moreFilters>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(180px,100%),1fr));gap:12px;padding:6px 0 4px}
+@media print{.report :global(dialog),.report :global(.list-tools){display:none!important}}
+
+.report :global(.list-tools)>button{align-self:end;min-height:44px}
+.report .rowActions button{white-space:nowrap}

@@ -46,7 +46,9 @@ async function section(name){
   await nav.getByRole('button',{name,exact:true}).click();
   await view.getByRole('heading',{level:2,name,exact:true}).waitFor();
 }
-const chooseReport=name=>view.getByRole('navigation',{name:'Relatórios disponíveis'}).getByRole('button',{name,exact:true}).click();
+const chooseReport=name=>view.getByRole('combobox',{name:'Escolher relatório'}).selectOption({label:name});
+// A comparação lê também os campos que a lista resumida deixa no popup.
+const allColumns=async()=>{const toggle=view.getByRole('button',{name:'Todas as colunas',exact:true});if(await toggle.count())await toggle.click();};
 const company=page.getByRole('combobox',{name:'Empresa',exact:true});
 const month=page.getByLabel('Competência',{exact:true});
 async function selectPeriod(c,id){
@@ -67,6 +69,7 @@ const report=async(c,name,values)=>{
   const csv=readFileSync(await (await pending).path(),'utf8');
   const label=csv.split('\r\n')[0];
   assert.ok(label.includes(c.competence)&&label.includes(name),label);
+  await allColumns();
   const table=await view.locator('table').innerText();
   for(const value of values){
     assert.ok(table.includes(brl(value)),name+' tabela '+brl(value));
@@ -148,12 +151,13 @@ try{
           for(const [name,expected] of [['DRE',c.income],['Fluxo de caixa',c.sales-c.advance],['Balanço patrimonial',0]]){
             await chooseReport(name);
             const output=await report(c,entry.company.name,[expected]);
-            assert.equal(await view.locator('tbody tr').last().locator('td').last().textContent(),brl(expected));
+            assert.equal(await view.locator('tbody tr').last().locator('td').nth(1).textContent(),brl(expected));
             assert.ok(output.trimEnd().endsWith('"'+brl(expected)+'"'));
           }
         }
       }
       await section('Todas as empresas');
+      await allColumns();
       const total=await view.locator('tbody tr').last().innerText();
       const keys={payroll:['net','inss','irrf','fgts'],accounting:['posted'],fiscal:['sales','das']}[dept];
       const sums=keys.map(k=>periods.filter(x=>x.competence===c.competence).reduce((n,x)=>n+x[k],0));

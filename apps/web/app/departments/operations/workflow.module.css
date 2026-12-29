@@ -31,3 +31,14 @@
 .suggestion{background:#e8f6f4;border-left:3px solid #068780;margin:12px 0;padding:14px}
 .suggestion button{margin:6px}
 .grid button[aria-pressed=true]{background:#124a5b;color:white}
+
+/* O editor do item fica no popup. A tabela mostra só o resumo. */
+.scroll tbody tr{cursor:pointer}
+.scroll tbody tr:hover{background:#f2f9f9}
+.scroll td:nth-child(4){white-space:nowrap}
+.scroll .pending{display:block;margin-top:4px;color:#774108;font-size:.78rem;font-weight:600}
+dialog .inspector{margin:0;padding:0;border:0;border-radius:0;background:none}
+
+.grid .actions>button:not(:global(.primary)),.scroll td button{min-height:40px;padding:8px 13px;border:1px solid #bdcedc;border-radius:9px;background:#fff;color:#123551;font:650 14px/1.35 'DM Sans','Segoe UI',sans-serif;cursor:pointer}
+.grid .actions>button:enabled:hover,.scroll td button:enabled:hover{background:#e7f5f4;color:#005f5b;border-color:#6ba5a5}
+.grid .actions>button[aria-pressed=true]{background:#124a5b;color:#fff}

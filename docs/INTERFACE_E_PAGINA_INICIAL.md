@@ -14,7 +14,7 @@ O botão **Entrar** leva ao ERP. O favorito antigo `/?modules=all` redireciona p
 
 | Situação | Caminho mais curto |
 |---|---|
-| Localizar um cliente | Em **Administração → Carteira de clientes**, pesquise parte do nome, combine com **Situação** quando houver mais de uma e selecione **Alterar** na própria linha. |
+| Localizar um cliente | Em **Administração → Carteira de clientes**, pesquise parte do nome, combine com **Situação** quando houver mais de uma e clique na linha. O popup mostra todos os dados e o botão **Alterar**. |
 | Localizar um processo | Em **Todos os processos**, escolha a área ou **Todos**. Digite palavras como `rescisao ferias` em **Buscar processo**. Confira o formulário antes de executar. |
 | Informar um arquivo | Em **Obrigações oficiais**, escolha o estabelecimento e o documento disponível. Ao mudar a empresa, selecione o arquivo novamente. **Informar ID** permite preencher a referência diretamente. |
 | Confirmar uma entrega | Em **Portal do cliente → Entregas**, confira o arquivo e a solicitação antes da confirmação. Use **ID do documento** para consultar a referência técnica. |
@@ -60,3 +60,13 @@ Create a photoreal high-end Brazilian editorial advertising photograph for the r
 Photoreal premium editorial campaign photograph of one Brazilian man around age 38, light olive skin, neat dark hair, short beard, thin dark eyeglasses, warm and approachable smiling with confidence. He wears a dark midnight navy casual unstructured suit jacket open over a plain ivory crew neck t-shirt, arms casually folded comfortably, shoulders turned slightly towards the viewer's RIGHT, his face raised and looking slightly towards the right of the frame, natural joyful expression. Authentic human texture, subtle teal edge light, soft diffused daylight from the right, candid lifestyle commercial photography. Compose a single centered head to lower hips portrait with all hair, hands and elbows fully visible inside the frame. Portrait aspect ratio 4:5. Fully transparent background with real alpha around the subject. No background, no objects, no text, graphics, lettering, brands, logos or watermarks, only the isolated cutout person.
 
 </details>
+
+## Lista resumida e popup de detalhes
+
+As telas operacionais mostram na lista até seis colunas essenciais. Um clique na linha, ou o botão **Abrir**, abre um popup com os demais dados e as ações do registro. As setas do rodapé passam para o registro anterior ou seguinte. **Esc** fecha o popup.
+
+- **Fiscal, Contábil e Pessoal.** Cada nota ocupa uma linha em **Documentos recebidos**. O popup traz itens, tributos, pontos a conferir, fontes e **Revisar documento**. **Todas as colunas** exibe a tabela completa. O CSV e a impressão sempre incluem todas as colunas.
+- **Filtros.** Busca e situação ficam visíveis. Os demais ficam em **Mais filtros**.
+- **Cadastros.** Os formulários de inclusão ficam recolhidos em blocos com **+**.
+
+Para criar outra tela, use `Records` sem a propriedade `keys` ou marque os campos secundários com `detail:true` em `RecordTable`. A escolha das colunas fica em [list-columns.ts](../apps/web/lib/list-columns.ts), que também exclui campos sensíveis. O popup está em [detail-dialog.tsx](../apps/web/components/detail-dialog.tsx).

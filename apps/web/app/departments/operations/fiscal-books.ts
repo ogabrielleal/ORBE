@@ -52,6 +52,28 @@ export function fiscalBooks(data:Records,taxes:Tax[]):Report[]{
   function row(x:Line,cells:Row['cells']):Row{
     return {cells,issued:x.d.date.slice(0,10),filters:x.filters,open:(x.d.status==='received'||(x.d.status==='validated'&&x.d.cancelled))&&!data.fiscal?.closed?{key:'fiscalReview',target:x.d.id,label:'Revisar documento'}:undefined};
   }
+  // Uma linha por nota. O popup traz os itens, os pontos de revisão, os tributos e as fontes.
+  const shown=(rows:[string,string][])=>rows.filter(([,v])=>v&&v!=='—');
+  const noteItem=(x:Line)=>({title:(x.d.explicit?'Item '+x.i.index:'Total do documento')+' · '+x.item,amount:brl(x.i.gross),
+    tags:[x.kind,x.i.cfop&&'CFOP '+x.i.cfop,x.i.ncm&&'NCM '+x.i.ncm,x.i.serviceCode&&'Serviço '+x.i.serviceCode,x.i.cst&&'CST / CSOSN '+x.i.cst].filter((v):v is string=>!!v),
+    notes:x.notes,links:x.refs,facts:shown([['Natureza',x.i.operation],['Código do produto',x.i.sku],['Quantidade',x.i.quantity==null?'—':qty(x.i.quantity)+' '+x.i.unit],
+      ['Base informada',brl(x.i.base)],['ICMS',brl(x.i.icms)],['IPI',brl(x.i.ipi)],['PIS',brl(x.i.pis)],['COFINS',brl(x.i.cofins)],['ISS',brl(x.i.iss)],['ISS retido',brl(x.i.retained)],
+      ['IBS',brl(x.i.ibs)],['CBS',brl(x.i.cbs)],['Imposto Seletivo',brl(x.i.is)],['Regra e valor',x.rules],
+      ['Sugestão da IA local',x.a.prediction.label+(x.a.prediction.terms.length?' · '+x.a.prediction.terms.join(', '):'')]])});
+  const byNote=new Map(groups(lines,x=>x.d.id).map(g=>[g[0]!.d.id,g]));
+  const docRef=(d:Records['documents'] extends (infer D)[]|undefined?D:never)=>d.type+' '+(d.number?d.number+(d.series?' / '+d.series:''):d.key.length>24?'…'+d.key.slice(-9):d.key);
+  add('documents','Documentos recebidos','docs','Emissão|Documento|Contraparte|Emitente|Destinatário|Operação|Itens|Valor|Situação|Conferência|Lote|No total validado|Chave',
+    (data.documents??[]).map(d=>{
+      const g=byNote.get(d.id)??[],first=g[0],points=g.reduce((n,x)=>n+x.notes.length,0);
+      const state=d.cancelled?'Cancelado':title(d.status),check=!g.length?'—':points?points+(points===1?' ponto a conferir':' pontos a conferir'):'Sem alertas';
+      const cells=[date(d.date),docRef(d),first?.party??(d.recipient||d.issuer||'—'),d.issuer||'—',d.recipient||'—',
+        [...new Set(g.map(x=>x.kind))].join(' / ')||'—',g.length||'—',brl(d.gross),state,check,d.batch,d.eligible==null?'—':d.eligible?'Sim':'Não',d.key];
+      return {...(first?row(first,cells):{cells,issued:d.date.slice(0,10),
+          open:(d.status==='received'||(d.status==='validated'&&d.cancelled))&&!data.fiscal?.closed?{key:'fiscalReview' as const,target:d.id,label:'Revisar documento'}:undefined}),
+        filters:{Origem:d.synced?'SIEG':'Outras fontes',Tipo:d.type,'Cliente / contraparte':first?.party??'—',Situação:state,Operação:first?.kind??'—',Lote:d.batch,Conferência:points?'Revisar':'Sem alertas'},
+        keywords:g.map(x=>[x.item,x.i.sku,x.i.cfop,x.i.ncm,...x.notes].join(' ')).join(' '),
+        detail:{label:'Itens da nota',items:g.map(noteItem)}};
+    }),'Clique em um documento para ver itens, tributos, pontos de revisão e fontes.');
   const checking='IA local de triagem por texto. A sugestão não altera o cadastro. Confira a versão aplicada, a legislação vigente, as exceções e a norma da UF ou do município antes de validar.';
   add('review-items','Conferência por item','docs','Documento|Item|Operação|Produto ou serviço|Valor|Situação|Sugestão da IA|Pontos de revisão|Regra e valor|Base legal para consulta|Chave',
     lines.map(x=>({...row(x,[x.ref,x.d.explicit?x.i.index:'Total',x.kind,x.item,brl(x.i.gross),x.status,
@@ -93,7 +115,7 @@ export function fiscalBooks(data:Records,taxes:Tax[]):Report[]{
   const expand=(rs:Row[])=>rs.map(r=>lineIndex.get(r)!);
   const total=(g:Line[],field:keyof TaxItem)=>g.some(x=>x.i[field]==null)?'—':brl(g.reduce((s,x)=>s+BigInt(x.i[field]!),0n));
   add('out-1','Saídas · Modelo 1','docs','Data|Documento|Cliente|Itens|Valor|Base|Situação',outgoing.map(source),allNote,
-    rs=>groups(expand(rs),x=>x.d.id).map(g=>{const x=g[0]!;return {cells:[date(x.d.date),x.ref,x.party,g.length,total(g,'gross'),total(g,'base'),x.status]};}));
+    rs=>groups(expand(rs),x=>x.d.id).map(g=>{const x=g[0]!;return {detail:{label:'Itens da nota',items:g.map(noteItem)},cells:[date(x.d.date),x.ref,x.party,g.length,total(g,'gross'),total(g,'base'),x.status]};}));
   add('out-summary','Saídas · Resumo','docs','Cliente|CFOP|Acumulador|Situação|Documentos|Valor|Base|ICMS|ISS',outgoing.map(source),
     'Valores acumulados por situação. Cancelamentos ficam em grupo próprio.',
     rs=>groups(expand(rs),x=>JSON.stringify([x.party,x.i.cfop,x.i.accumulator,x.status])).map(g=>{

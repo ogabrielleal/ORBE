@@ -4,6 +4,8 @@ import { personnelBooks } from './personnel-books';
 import { matchesSearch } from '@/lib/record-list';
 import { SearchField } from '@/components/record-list';
 import {useState} from 'react';
+import {DetailDialog,Facts,ItemList,SourceLinks,Status,rowClick,type DetailItem} from '@/components/detail-dialog';
+import {briefColumns} from '@/lib/list-columns';
 import {labelOf,type Intent,type Department} from './routines';
 import s from './dashboard.module.css';
 
@@ -60,9 +62,15 @@ export function runName(r:Run){
 }
 type Cell=string|number;
 export type Row={cells:Cell[];issued?:string;open?:Intent;companyId?:string;filters?:Record<string,string>;
+  /** Texto extra para a busca e itens exibidos só no popup. */
+  keywords?:string;detail?:{label:string;items:DetailItem[]};
   links?:Source[];receipt?:{heading:string;lines:[string,string][];id:string};};
 export type Report={id:string;label:string;sections:string[];columns:string[];rows:Row[];note?:string;group?:(rows:Row[])=>Row[]};
-const entryRow=(e:Entry):Row=>({cells:[date(e.date),e.number,e.description,title(e.source),brl(e.debit),brl(e.credit),title(e.status)],
+const filled=(rows:[string,string][])=>rows.filter(([,value])=>value&&value!=='—');
+const slipItem=(i:Slip):DetailItem=>({title:i.code,amount:brl(i.net),facts:filled([['Proventos',brl(i.gross)],['Descontos',brl(i.deductions)],
+  ['INSS',brl(i.inss)],['IRRF',brl(i.irrf)],['FGTS',brl(i.fgts)],['Líquido',brl(i.net)],...(i.lines??[]).map((l):[string,string]=>[l.description,brl(l.amountCents)])])});
+const entryRow=(ledger:Records['ledger']=[])=>(e:Entry):Row=>({detail:{label:'Partidas',items:ledger.filter(l=>l.number===e.number&&l.date.slice(0,10)===e.date.slice(0,10)).map(l=>({title:l.code+' · '+l.description,
+  amount:BigInt(l.debit)>0n?'D '+brl(l.debit):'C '+brl(l.credit)}))},cells:[date(e.date),e.number,e.description,title(e.source),brl(e.debit),brl(e.credit),title(e.status)],
   open:e.status==='approved'?{key:'accountingPost',target:e.id}:e.status==='posted'?{key:'accountingReverse',target:e.id}:{key:'accountingApprove',target:e.id}});
 export function totals(rows:Tax[]){
   const byCode=new Map<string,bigint>();
@@ -128,12 +136,13 @@ export function reports(dept:Department,data:Records,taxes:Tax[],id=data.company
     add('departures','Desligamentos','exit',employeeCols,staff.filter(e=>e.termination?.startsWith(data.competence)).map(staffRow));
     add('owners','Sócios','partners',employeeCols,staff.filter(e=>e.category==='PRO_LABORE').map(staffRow));
     add('employers','Empregadores','staff','Código|Situação',(data.employers??[]).map(e=>({cells:[e.code,title(e.status)],open:{key:'payrollEmployee',target:e.id,label:'Admitir'}})));
-    const runRow=(r:Run):Row=>({cells:[runName(r),r.employer,r.items.length,brl(r.gross),brl(r.deductions),brl(r.net),brl(r.charges),title(r.status)],open:{key:'payrollDetails',label:'Detalhar',target:r.id}});
+    const runRow=(r:Run):Row=>({cells:[runName(r),r.employer,r.items.length,brl(r.gross),brl(r.deductions),brl(r.net),brl(r.charges),title(r.status)],detail:{label:'Pessoas na folha',items:r.items.map(slipItem)},open:{key:'payrollDetails',label:'Detalhar',target:r.id}});
     const cols='Folha|Empregador|Pessoas|Proventos|Descontos|Líquido|Encargos|Situação';
     add('runs','Folhas processadas','close overview',cols,runs.map(runRow));
     for(const [id,label,kind] of [['monthly','Folha mensal','MONTHLY'],['comp','Complementar','COMPLEMENTARY'],['vacations','Férias','VACATION'],['thirteenth','13º salário','THIRTEENTH'],['exit','Rescisões','TERMINATION'],['partners','Pró-labore','PRO_LABORE']] as const)
       add(id,label,id==='comp'?'monthly':id,cols,runs.filter(r=>r.type===kind).map(runRow));
-    add('slips','Por funcionário','monthly taxes','Matrícula|Folha|Empregador|Proventos|Descontos|INSS|IRRF|FGTS|Líquido|Situação',runs.flatMap(r=>r.items.map(i=>({cells:[i.code,runName(r),r.employer,brl(i.gross),brl(i.deductions),brl(i.inss),brl(i.irrf),brl(i.fgts),brl(i.net),title(r.status)]}))));
+    add('slips','Por funcionário','monthly taxes','Matrícula|Folha|Empregador|Proventos|Descontos|INSS|IRRF|FGTS|Líquido|Situação',runs.flatMap(r=>r.items.map(i=>({cells:[i.code,runName(r),r.employer,brl(i.gross),brl(i.deductions),brl(i.inss),brl(i.irrf),brl(i.fgts),brl(i.net),title(r.status)],
+      detail:{label:'Demonstrativo',items:i.lines?.length?[slipItem(i)]:[]}}))));
     add('taxes','Retenções e encargos da folha','taxes','Folha|Empregador|INSS retido|IRRF|FGTS|Encargos totais|Situação',runs.map(r=>({cells:[runName(r),r.employer,brl(payrollTax(r.items,'inss')),brl(payrollTax(r.items,'irrf')),brl(payrollTax(r.items,'fgts')),brl(r.charges),title(r.status)]})),'O FGTS compõe os encargos. Valores em revisão aparecem identificados.');
     add('advances','Adiantamentos descontados','advance','Empregador|Matrícula|Valor descontado|Situação',runs.filter(r=>r.type==='MONTHLY').flatMap(r=>r.items.filter(i=>BigInt(i.advance??0)>0n).map(i=>({cells:[r.employer,i.code,brl(i.advance),title(r.status)]}))));
     add('leaves','Afastamentos','vacations','Empregador|Matrícula|Tipo|Início|Fim|Dias|Situação',(data.leaves??[]).map(l=>({cells:[l.employer,l.code,title(l.type),date(l.start),date(l.finish),l.days,title(l.status)],open:['requested','pending','requires_review'].includes(l.status)?{key:'payrollLeaveReview',target:l.id}:undefined})));
@@ -144,10 +153,10 @@ export function reports(dept:Department,data:Records,taxes:Tax[],id=data.company
   if(dept==='payroll')out.push(...personnelBooks(data));
   if(dept==='accounting'){
     const a=data.accounting,entries=a?.entries??[];
-    const cols='Data|Número|Histórico|Origem|Débito|Crédito|Situação';
-    add('journal','Diário','journal overview',cols,entries.map(entryRow));
-    add('pending','Aguardando postagem','close',cols,entries.filter(e=>['draft','validated','approved','requires_review'].includes(e.status)).map(entryRow));
-    add('integrations','Lançamentos integrados','integrations',cols,entries.filter(e=>e.source&&e.source!=='MANUAL').map(entryRow));
+    const cols='Data|Número|Histórico|Origem|Débito|Crédito|Situação',toRow=entryRow(data.ledger);
+    add('journal','Diário','journal overview',cols,entries.map(toRow));
+    add('pending','Aguardando postagem','close',cols,entries.filter(e=>['draft','validated','approved','requires_review'].includes(e.status)).map(toRow));
+    add('integrations','Lançamentos integrados','integrations',cols,entries.filter(e=>e.source&&e.source!=='MANUAL').map(toRow));
     const names={BALANCE_SHEET:'Balanço patrimonial',INCOME_STATEMENT:'DRE',CASH_FLOW:'Fluxo de caixa'};
     const totals={BALANCE_SHEET:'Diferença entre os lados',INCOME_STATEMENT:'Resultado',CASH_FLOW:'Variação de caixa'};
     for(const st of data.statements??[]){
@@ -164,8 +173,8 @@ export function reports(dept:Department,data:Records,taxes:Tax[],id=data.company
   }
   if(dept==='fiscal'){
     out.push(...fiscalBooks(data,taxes));
-    add('documents','Escrituração de documentos','docs','Data|Tipo|Chave|Lote|Valor|Situação|No total validado',(data.documents??[]).map(d=>({cells:[date(d.date),d.type,d.key,d.batch.slice(0,8),brl(d.gross),d.cancelled?'Cancelado':title(d.status),d.eligible==null?'—':d.eligible?'Sim':'Não'],open:d.status==='received'||(d.status==='validated'&&d.cancelled)?{key:'fiscalReview',target:d.id}:undefined})));
-    add('lots','Lotes','docs','Identificador|Documentos|Situação',(data.lots??[]).map(l=>({cells:[l.id,l.count,title(l.status)]})));
+    add('lots','Lotes','docs','Identificador|Documentos|Situação',(data.lots??[]).map(l=>({cells:[l.id,l.count,title(l.status)],detail:{label:'Documentos do lote',items:(data.documents??[]).filter(d=>d.batch===l.id).map(d=>({
+      title:d.type+' '+(d.number||d.key),amount:brl(d.gross),facts:filled([['Emissão',date(d.date)],['Situação',d.cancelled?'Cancelado':title(d.status)],['Emitente',d.issuer||'—'],['Destinatário',d.recipient||'—'],['Chave',d.key]])}))}})));
     const history=taxes.some(t=>t.rbt12!=null);
     add('assess','Apurações e prévias','assess taxes close','Tributo|Lote|Base|'+(history?'RBT12|':'')+'Débitos|Créditos|Saldo|Situação',taxes.map(t=>({cells:[t.code??'Sem código',t.batch?.slice(0,8)??'—',brl(t.base),...(history?[brl(t.rbt12)]:[]),brl(t.tax),brl(t.credits),brl(BigInt(t.tax)-BigInt(t.credits)),title(t.status)],open:t.status==='requires_review'&&t.id?{key:'fiscalApprove',target:t.id}:undefined})));
     add('obligations','Agenda de obrigações','obligations close overview','Obrigação|Jurisdição|Vencimento|Situação',(data.obligations??[]).map(o=>({cells:[o.obligationCode,title(o.jurisdictionType),date(o.dueDate),title(o.status)],open:!['transmitted','cancelled'].includes(o.status)?{key:'fiscalObligationTransition',target:o.id}:undefined})));
@@ -207,7 +216,8 @@ export function ReportTable({tables,month,heading,open,select,unavailable=[]}:{t
   const [tab,setTab]=useState('');
   const [filters,setFilters]=useState<Record<string,string>>({});
   const [start,setStart]=useState(''),[end,setEnd]=useState('');
-  function clear(){setStart('');setEnd('');setFilters({});setQuery('');setPage(0);}
+  const [opened,view]=useState<{at:number;key:string}|null>(null),[wide,setWide]=useState(false);
+  function clear(){view(null);setStart('');setEnd('');setFilters({});setQuery('');setPage(0);}
   function choose(id:string){setTab(id);clear();}
   const [query,setQuery]=useState('');
   const [page,setPage]=useState(0);
@@ -217,7 +227,7 @@ export function ReportTable({tables,month,heading,open,select,unavailable=[]}:{t
   const dated=report.rows.some(r=>!!r.issued);
   const filteredRows=report.rows.filter(r=>(!dated||((!start||(r.issued??'')>=start)&&(!end||(r.issued??'')<=end)))
     &&Object.entries(filters).every(([key,v])=>!v||r.filters?.[key]===v)
-    &&matchesSearch([...r.cells,...Object.values(r.filters??{}),...(r.links??[]).map(l=>l.title)].join(' '),query));
+    &&matchesSearch([...r.cells,r.keywords,...Object.values(r.filters??{}),...(r.links??[]).map(l=>l.title)].join(' '),query));
   const filtered=report.group?report.group(filteredRows):filteredRows;
   const receipts=filtered.flatMap(r=>r.receipt?[r.receipt]:[]);
   const references=report.rows.some(r=>r.links?.length);
@@ -227,12 +237,39 @@ export function ReportTable({tables,month,heading,open,select,unavailable=[]}:{t
   if(query)criteria.push('Busca · '+query);
   const from=Math.min(page,Math.max(0,Math.ceil(filtered.length/12)-1))*12;
   const missing=unavailable.includes(report.id)||(report.id==='accessory'&&unavailable.includes('obligations'))||(report.id==='extras'&&unavailable.includes('agreements'));
+  const brief=briefColumns(report.id,report.columns);
+  const hides=brief.length<report.columns.length;
+  const popup=hides||references||filtered.some(r=>r.detail?.items.length);
+  const money=report.columns.map((_,j)=>filtered.some(r=>/R\$/.test(String(r.cells[j])))&&filtered.every(r=>/^(− )?R\$ |^—$/.test(String(r.cells[j]))));
+  const nameOf=(row:Row)=>{
+    const known=report.columns.findIndex(c=>['Documento','Empresa','Folha','Conta','Produto','Obrigação','Tributo'].includes(c));
+    return known>=0?String(row.cells[known]):brief.slice(0,2).map(j=>row.cells[j]).join(' · ');
+  };
+  const keyOf=(row?:Row)=>JSON.stringify(row?.cells);
+  const show=(i:number)=>{const row=filtered[i];if(row){view({at:i,key:keyOf(row)});setPage(Math.floor(i/12));}};
+  const at=!opened?-1:keyOf(filtered[opened.at])===opened.key?opened.at:filtered.findIndex(r=>keyOf(r)===opened.key);
+  const live=popup?filtered[at]:undefined;
+  const chips=['Situação','Conferência','Verificação'],stateAt=report.columns.findIndex(c=>chips.includes(c));
+  const facts=live?report.columns.flatMap((label,j)=>j===stateAt?[]:[{label,value:String(live.cells[j])}]):[];
+  const optionsOf=(field:string)=>[...new Set(report.rows.map(r=>r.filters?.[field]).filter((v):v is string=>!!v))].sort((a,b)=>a.localeCompare(b,'pt-BR',{numeric:true}));
+  const usable=fields.filter(field=>filters[field]||optionsOf(field).length>1);
+  const tucked=usable.length+(dated?2:0)>3;
+  const hiddenFilters=Object.entries(filters).filter(([key,v])=>v&&key!=='Situação').length+(dated&&start?1:0)+(dated&&end?1:0);
+  const facet=(field:string)=><label key={field} className="list-facet"><span>{field}</span>
+    <select value={filters[field]??''} onChange={e=>{view(null);setPage(0);setFilters({...filters,[field]:e.target.value});}}>
+      <option value="">Tudo</option>{optionsOf(field).map(v=><option key={v} value={v}>{v}</option>)}
+    </select></label>;
+  const dates=dated&&<>
+    <label className="list-facet">Emissão de<input type="date" value={start} max={end||undefined} onChange={e=>{view(null);setStart(e.target.value);setPage(0);}}/></label>
+    <label className="list-facet">Emissão até<input type="date" value={end} min={start||undefined} onChange={e=>{view(null);setEnd(e.target.value);setPage(0);}}/></label>
+    {start&&end&&start>end&&<span role="alert">A data final deve ser igual ou posterior à inicial.</span>}
+  </>;
   return <section className={s.report} data-receipts={receipts.length>0}>
     {tables.length>6&&<label className={s.catalog}>Escolher relatório
       <select value={report.id} onChange={e=>choose(e.target.value)}>
         {tables.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}
       </select></label>}
-    {tables.length>1&&<nav className={s.subtabs} aria-label="Relatórios disponíveis">{tables.map(t=><button key={t.id} aria-pressed={report===t} onClick={()=>choose(t.id)}>{t.label}</button>)}</nav>}
+    {tables.length>1&&tables.length<=6&&<nav className={s.subtabs} aria-label="Relatórios disponíveis">{tables.map(t=><button key={t.id} aria-pressed={report===t} onClick={()=>choose(t.id)}>{t.label}</button>)}</nav>}
     <div className={s.reportHeading}><div><h3>{report.label}</h3><small>{heading} · {month.slice(5)}/{month.slice(0,4)}</small></div>
       <div><button disabled={!filtered.length} onClick={()=>download(report,filtered,heading,month)}>Exportar CSV</button>
       <button disabled={!filtered.length} onClick={()=>window.print()}>{receipts.length?'Imprimir lote ('+receipts.length+')':'Imprimir / PDF'}</button></div></div>
@@ -240,47 +277,39 @@ export function ReportTable({tables,month,heading,open,select,unavailable=[]}:{t
     {!!criteria.length&&<small className={s.criteria}>{criteria.join(' • ')}</small>}
     {missing?<p role="status">Dados indisponíveis. Verifique a permissão para esta consulta e atualize o painel.</p>:<>
     {report.rows.length>0&&<div className="list-tools">
-      <SearchField label="Filtrar relatório" query={query} change={value=>{setQuery(value);setPage(0);}}/>
-      {dated&&<>
-        <label className="list-facet">Emissão de<input type="date" value={start} max={end||undefined} onChange={e=>{setStart(e.target.value);setPage(0);}}/></label>
-        <label className="list-facet">Emissão até<input type="date" value={end} min={start||undefined} onChange={e=>{setEnd(e.target.value);setPage(0);}}/></label>
-        {start&&end&&start>end&&<span role="alert">A data final deve ser igual ou posterior à inicial.</span>}
-      </>}
-      {fields.map(field=>{
-        const values=[...new Set(report.rows.map(r=>r.filters?.[field]).filter((v):v is string=>!!v))].sort((a,b)=>a.localeCompare(b,'pt-BR',{numeric:true}));
-        if(values.length<2&&!filters[field])return null;
-        return <label key={field} className="list-facet"><span>{field}</span>
-          <select value={filters[field]??''} onChange={e=>{setPage(0);setFilters({...filters,[field]:e.target.value});}}>
-            <option value="">Tudo</option>{values.map(v=><option key={v} value={v}>{v}</option>)}
-          </select></label>;
-      })}
+      <SearchField label="Filtrar relatório" query={query} change={value=>{setQuery(value);setPage(0);view(null);}}/>
+      {(tucked?usable.filter(field=>field==='Situação'):usable).map(facet)}
+      {!tucked&&dates}
+      {hides&&<button type="button" aria-pressed={wide} onClick={()=>setWide(!wide)}>{wide?'Lista resumida':'Todas as colunas'}</button>}
       {!!criteria.length&&<button className="list-reset" type="button" onClick={clear}>Limpar filtros</button>}
+      {tucked&&<details className={s.moreFilters}><summary>Mais filtros{!!hiddenFilters&&' ('+hiddenFilters+' em uso)'}</summary>
+        <div>{dates}{usable.filter(field=>field!=='Situação').map(facet)}</div></details>}
     </div>}
-    {report.id==='review-items'?<div className={s.reviewList}>
-      {filtered.map((r,i)=><article key={i} className={i<from||i>=from+12?s.offPage:undefined}>
-        <header><div><small>{r.cells[0]} · {r.cells[1]==='Total'?'Total do documento':'Item '+r.cells[1]}</small>
-          <h4>{r.cells[3]}</h4></div><strong>{r.cells[4]}</strong></header>
-        <div className={s.tags}><span>{r.cells[2]}</span><span>{r.cells[5]}</span>
-          <span>IA local · {r.cells[6]}</span></div>
-        <div className={s.reviewBody}>
-          <div><b>O que conferir</b><p>{r.cells[7]}</p>
-          <b>Apuração vinculada</b><p>{r.cells[8]}</p></div>
-          <div><b>Fontes para consulta</b><div className={s.citations}>
-            {r.links?.map(link=><a key={link.url} href={link.url} target="_blank" rel="noreferrer">
-              {link.title} ↗ {link.checkedAt&&<small> · Pacote de regras</small>}</a>)}
-          </div></div>
-        </div>
-        <small>Chave · {r.cells[10]}</small>
-        {open&&r.open&&<button type="button" onClick={()=>open(r.open!)}>Revisar documento</button>}
-      </article>)}
-    </div>:<div className={s.gridScroll} tabIndex={0}><table aria-label={report.label}><thead><tr>{report.columns.map(c=><th key={c}>{c}</th>)}{references&&<th>Fontes</th>}{filtered.some(row=>(open&&row.open)||row.companyId)&&<th className={s.hidePrint}>Ação</th>}</tr></thead>
-      <tbody>{filtered.map((row,i)=><tr key={i} className={i<from||i>=from+12?s.offPage:undefined}>
-        {row.cells.map((cell,j)=><td key={j}>{cell}</td>)}
-        {references&&<td><div className={s.citations}>{row.links?.map(link=>
+    {!!filtered.length&&<div className={s.gridScroll} tabIndex={0}><table aria-label={report.label}><thead><tr>
+      {report.columns.map((c,j)=><th key={c} data-money={money[j]||undefined} className={wide||brief.includes(j)?undefined:s.extra}>{c}</th>)}
+      {references&&<th className={s.extra}>Fontes</th>}
+      {(popup||filtered.some(row=>(open&&row.open)||row.companyId))&&<th className={s.hidePrint}>{popup?'Detalhes':'Ação'}</th>}</tr></thead>
+      <tbody>{filtered.map((row,i)=><tr key={i} className={i<from||i>=from+12?s.offPage:undefined} data-open={popup||undefined} onClick={popup?rowClick(()=>show(i)):undefined}>
+        {row.cells.map((cell,j)=><td key={j} data-money={money[j]||undefined} className={wide||brief.includes(j)?undefined:s.extra}>
+          {chips.includes(report.columns[j]!)&&cell!=='—'&&cell!==''?<Status text={String(cell)}/>:cell}</td>)}
+        {references&&<td className={s.extra}><div className={s.citations}>{row.links?.map(link=>
           <a key={link.url} href={link.url} target="_blank" rel="noreferrer" title={link.checkedAt?'Fonte do pacote · '+link.checkedAt:'Referência geral'}>{link.title}</a>)}</div></td>}
-        {open&&row.open&&<td className={s.hidePrint}><button onClick={()=>open(row.open!)}>{labelOf(row.open)}</button></td>}
-        {row.companyId&&<td className={s.hidePrint}><button onClick={()=>select(row.companyId!)}>Abrir</button></td>}
+        {popup?<td className={s.hidePrint+' '+s.rowActions}>
+          {row.companyId&&<button type="button" onClick={()=>select(row.companyId!)}>Abrir empresa</button>}
+          <button type="button" aria-haspopup="dialog" aria-label={'Abrir detalhes de '+nameOf(row)} onClick={()=>show(i)}>{row.companyId!==undefined?'Detalhes':'Abrir'} <span aria-hidden="true">›</span></button></td>
+          :(open&&row.open||row.companyId)&&<td className={s.hidePrint}>
+            {open&&row.open&&<button type="button" onClick={()=>open(row.open!)}>{labelOf(row.open)}</button>}
+            {row.companyId&&<button type="button" onClick={()=>select(row.companyId!)}>Abrir empresa</button>}</td>}
       </tr>)}</tbody></table></div>}
+    {live&&<DetailDialog title={nameOf(live)} subtitle={report.label+' · '+month.slice(5)+'/'+month.slice(0,4)} status={stateAt<0||live.cells[stateAt]==='—'?undefined:String(live.cells[stateAt])}
+      close={()=>view(null)} step={{position:at,count:filtered.length,move:delta=>show(at+delta)}}
+      actions={live.companyId?<button type="button" onClick={()=>select(live.companyId!)}>Abrir empresa</button>:
+        open&&live.open?<button type="button" onClick={()=>open(live.open!)}>{labelOf(live.open)}</button>:undefined}>
+      <Facts items={facts.filter(f=>f.value!=='—'&&f.value!=='').map(f=>({...f,copy:f.label==='Chave'?f.value:undefined}))}/>
+      {facts.some(f=>f.value==='—')&&<p className={s.absent}>Sem informação: {facts.filter(f=>f.value==='—').map(f=>f.label).join(', ')}.</p>}
+      {live.detail&&<ItemList key={at} {...live.detail}/>}
+      <SourceLinks links={live.links}/>
+    </DetailDialog>}
     {!filtered.length?<p>{criteria.length?'Nenhum registro corresponde aos filtros.':'Sem registros para esta seleção.'}</p>:
       <div className={s.pagination}><span>{from+1} a {Math.min(from+12,filtered.length)} de {filtered.length}</span>
       {filtered.length>12&&<><button disabled={!page} onClick={()=>setPage(page-1)}>Anterior</button><button disabled={from+12>=filtered.length} onClick={()=>setPage(page+1)}>Próxima</button></>}</div>}

@@ -29,7 +29,7 @@ export const groups = [
 ] as const satisfies readonly {title:string;ids:readonly ModuleId[]}[];
 
 export const views = {
-  tasks: {queue:'Fila de tarefas', details:'Detalhes da tarefa', documents:'Documentos'},
+  tasks: {queue:'Fila de tarefas', documents:'Documentos'},
   admin: {Parceiros:'Parceiros', CRM:'Comercial', Contratos:'Contratos', Onboarding:'Implantação', Carteira:'Carteira de clientes', Usuários:'Usuários', Configurações:'Configurações'},
   management: {support:'Atendimento', quality:'Qualidade', finance:'Financeiro interno', hr:'Equipe', itsm:'Suporte de TI'},
   technology: {overview:'Visão geral', itsm:'Manutenção', integrations:'Integrações', bi:'Indicadores e relatórios', knowledge:'Manuais', notifications:'Notificações'},

@@ -3,6 +3,7 @@ import {useState,type ReactNode} from 'react';
 import {newFiscalDocument,newTaxItem,type FormData} from '@/lib/department-actions';
 import {codeLabels,codes,guideItem,inspectCodes,type Code,type Guidance} from '@/lib/fiscal-guidance';
 import {suggestOperation,type FiscalDocument,type SiegAnalysis} from '@/lib/item-analysis';
+import {DetailDialog,rowClick} from '@/components/detail-dialog';
 import {CatalogSearch} from './catalog';
 import {brl} from './reports';
 import s from './workflow.module.css';
@@ -12,7 +13,7 @@ const bases={icmsBaseCents:'ICMS',issBaseCents:'ISS',ipiBaseCents:'IPI',pisBaseC
 type Base=keyof typeof bases;
 const fields=Object.keys(bases) as Base[];
 type Props={analysis?:SiegAnalysis;docs:FormData[];change:(docs:FormData[])=>void;period:string;guide?:Guidance;
-  fill?:(index:number,item:FormData)=>ReactNode;
+  fill?:(index:number,item:FormData)=>ReactNode;pending?:(index:number,item:FormData)=>boolean;
   details?:(value:FormData,path:string,change:(v:FormData)=>void)=>ReactNode};
 function items(doc:FormData){return (doc.normalizedPayload as FormData).items as FormData[];}
 function replace(doc:FormData,lines:FormData[]){
@@ -50,11 +51,14 @@ export function SavedReview({doc,changes,update,guide,period,amount,reasons,expl
   }
   const analysis=doc.analysis;
   const applicable=analysis?.items.flatMap(x=>x.changes).filter(c=>!changes.some(e=>e.index===c.index&&e.field===c.field))??[];
+  function needsReason(i:number,item:FormData){
+    const info=analysis?.items[i],meta=item.metadata as FormData;
+    return Boolean(info&&(info.issues.length||info.ambiguous||!info.evidence.length||
+      info.evidence.some(hit=>Object.entries(hit.proposed).some(([k,v])=>meta[k]!==v))));
+  }
   function fill(i:number,item:FormData){
     const missing=fields.filter(k=>!lines[i]![k]);
-    const info=analysis?.items[i],meta=item.metadata as FormData;
-    const manual=info&&(info.issues.length||info.ambiguous||!info.evidence.length||
-      info.evidence.some(hit=>Object.entries(hit.proposed).some(([k,v])=>meta[k]!==v)));
+    const info=analysis?.items[i],manual=needsReason(i,item);
     return <>
       {info&&<div className={s.suggestion}>
         <strong>IA local · {info.ambiguous?'Revisar alternativas':!info.evidence.length?'Revisão manual':manual?'Conferir divergência':'Códigos de acordo com o catálogo'}</strong>
@@ -65,7 +69,7 @@ export function SavedReview({doc,changes,update,guide,period,amount,reasons,expl
         </div>)}
         {info.changes.map(c=><p key={c.field}>{codeLabels[c.field]} {doc.recheck?'registrado':'do XML'} · {c.before||'Ausente'} → {c.after}</p>)}
         {applicable.some(c=>c.index===i+1)&&<button type="button" onClick={()=>update([...changes,...applicable.filter(c=>c.index===i+1)])}>Aplicar sugestão ao item</button>}
-        {Boolean(manual)&&<label>Justificativa e base legal do item {i+1}
+        {manual&&<label>Justificativa e base legal do item {i+1}
           <input value={reasons[i+1]??''} maxLength={1000} onChange={e=>explain(i+1,e.target.value)} placeholder="Informe o fundamento se mantiver a divergência ou a revisão for manual"/>
         </label>}
       </div>}
@@ -83,7 +87,8 @@ export function SavedReview({doc,changes,update,guide,period,amount,reasons,expl
       <span>{analysis.items.length} itens · {analysis.items.filter(x=>x.changes.length||x.issues.length).length} para revisar</span>
       {!!applicable.length&&<button type="button" onClick={()=>update([...changes,...applicable])}>Aplicar sugestões da nota ({applicable.length})</button>}
     </div>}
-    <FiscalGrid analysis={analysis} docs={[entry]} change={save} period={period} guide={guide} fill={fill}/>
+    <FiscalGrid analysis={analysis} docs={[entry]} change={save} period={period} guide={guide} fill={fill}
+      pending={(i,item)=>needsReason(i,item)&&!reasons[i+1]?.trim()}/>
     {!!changes.length&&<div className={s.warn}>
       <strong>Justifique as correções no campo de mensagem e informe a base legal antes de validar.</strong>
       {changes.map(c=><p key={String(c.index)+c.field}>Item {String(c.index)} · {Object.hasOwn(bases,String(c.field))
@@ -94,9 +99,9 @@ export function SavedReview({doc,changes,update,guide,period,amount,reasons,expl
   </>;
 }
 
-export function FiscalGrid({docs,change,period,guide,details,fill,analysis}:Props){
+export function FiscalGrid({docs,change,period,guide,details,fill,analysis,pending}:Props){
   const [browse,openCatalog]=useState('');
-  const [search,filter]=useState(''),[alerts,only]=useState(false),[pos,select]=useState('0-0'),[page,turn]=useState(0);
+  const [search,filter]=useState(''),[alerts,only]=useState(false),[pos,select]=useState(''),[page,turn]=useState(0);
   const rows=docs.flatMap((doc,d)=>items(doc).map((item,i)=>{
     const meta=item.metadata as FormData,service=doc.documentType==='NFSE';
     const taxes=new Set(guide?.rules.filter(r=>!r.match.operation||r.match.operation===meta.operation).map(r=>r.tax));
@@ -129,7 +134,8 @@ export function FiscalGrid({docs,change,period,guide,details,fill,analysis}:Prop
     [r.doc.documentKey,r.doc.documentNumber,r.item.description,r.item.sku,...Object.values(r.meta)].join(' ').toLowerCase().includes(search.toLowerCase())));
   const last=Math.max(0,Math.ceil(visible.length/15)-1),current=Math.min(page,last);
   const shown=visible.slice(current*15,current*15+15);
-  const row=shown.find(r=>r.id===pos)??shown[0];
+  // O item aberto continua no popup mesmo que a correção o tire do filtro.
+  const row=rows.find(r=>r.id===pos),place=visible.findIndex(r=>r.id===pos);
   const suggestions=row&&!analysis?guideItem(String(row.item.description),row.meta,row.service,guide):[];
   const hint=row?suggestOperation(String(row.item.description)):null;
   function put(d:number,doc:FormData){change(docs.map((v,j)=>j===d?doc:v));}
@@ -143,7 +149,7 @@ export function FiscalGrid({docs,change,period,guide,details,fill,analysis}:Prop
     if(!window.confirm(whole?'Remover a nota do rascunho? O original permanece no GED.':'Remover este item do rascunho?'))return;
     if(whole)change(docs.filter((_,j)=>j!==r.d));
     else put(r.d,replace(r.doc,items(r.doc).filter((_,j)=>j!==r.i)));
-    select('0-0');
+    select('');
   }
   function codeField(r:typeof rows[number],key:Code){
     return <label key={key}>{codeLabels[key]}<input aria-label={codeLabels[key]+' · nota '+(r.d+1)+' item '+(r.i+1)}
@@ -160,22 +166,25 @@ export function FiscalGrid({docs,change,period,guide,details,fill,analysis}:Prop
       const sum=items(doc).reduce((n,it)=>n+BigInt(String(it.grossCents||0)),0n);
       return sum===BigInt(String(doc.grossAmountCents||0))?null:<p className={s.warn} key={d}>Nota {String(doc.documentNumber||d+1)} · itens {brl(sum)} e total {brl(String(doc.grossAmountCents))}. Confira descontos, frete, despesas e impostos antes de registrar.</p>;
     })}
-    <div className={s.scroll}><table><thead><tr><th>Nota · item</th><th>Descrição e valor</th><th>Operação</th><th>Classificação</th><th>Revisão</th></tr></thead>
-      <tbody>{shown.map(r=><tr key={r.id} data-selected={row?.id===r.id} onFocus={()=>select(r.id)}>
-        <td>{String(r.doc.documentNumber||r.d+1)} · {r.i+1}<br/>{String(r.doc.documentType)}</td>
-        <td>{String(r.item.description||'Sem descrição')}<br/><strong>{brl(String(r.item.grossCents||0))}</strong></td>
-        <td>{codeField(r,r.service?'serviceCode':'cfop')}</td>
-        <td>{codeField(r,r.service?'taxClass':'ncm')}</td>
-        <td><button type="button" className="secondary" onClick={()=>select(r.id)}>{r.issues.length?r.issues.length+' alerta(s)':'Conferir'}</button></td>
+    <div className={s.scroll}><table><thead><tr><th>Nota · item</th><th>Descrição</th><th>Códigos</th><th>Valor</th><th>Revisão</th></tr></thead>
+      <tbody>{shown.map(r=><tr key={r.id} data-selected={row?.id===r.id} onClick={rowClick(()=>select(r.id))}>
+        <td>{String(r.doc.documentType)} {String(r.doc.documentNumber||r.d+1)} · {r.i+1}</td>
+        <td>{String(r.item.description||'Sem descrição')}</td>
+        <td>{(r.service?['serviceCode','taxClass'] as const:['cfop','ncm'] as const).map(k=>r.meta[k]&&codeLabels[k]+' '+r.meta[k]).filter(Boolean).join(' · ')||'—'}</td>
+        <td><strong>{brl(String(r.item.grossCents||0))}</strong></td>
+        <td><button type="button" className="secondary" aria-haspopup="dialog" aria-label={'Conferir nota '+(r.d+1)+' item '+(r.i+1)} onClick={()=>select(r.id)}>{r.issues.length?r.issues.length+' alerta(s)':'Conferir'}</button>
+          {pending?.(r.i,r.item)&&<small className={s.pending}>Justificativa pendente</small>}</td>
       </tr>)}</tbody></table></div>
     {!shown.length&&<p>Nenhum item nesta seleção.</p>}
     {last>0&&<div className={s.actions}><button type="button" disabled={!current} onClick={()=>{turn(current-1);select('');}}>Anterior</button>
       {current+1} de {last+1}<button type="button" disabled={current===last} onClick={()=>{turn(current+1);select('');}}>Próxima</button></div>}
-    {row&&<section className={s.inspector} key={row.id}>
-      <strong>Nota {String(row.doc.documentNumber||row.d+1)} · Item {row.i+1} · {String(row.item.description)}</strong>
+    {row&&<DetailDialog title={'Nota '+String(row.doc.documentNumber||row.d+1)+' · Item '+(row.i+1)+' · '+String(row.item.description||'Sem descrição')}
+      subtitle={String(row.doc.documentType)+' · '+brl(String(row.item.grossCents||0))} status={row.issues.length?row.issues.length+' a conferir':'Sem alertas'} close={()=>select('')}
+      step={place<0?undefined:{position:place,count:visible.length,move:delta=>{const next=visible[place+delta];if(next){select(next.id);turn(Math.floor((place+delta)/15));}}}}>
+      <div className={s.inspector+' '+s.grid} key={row.id}>
       <p>{String(row.meta.operation||'Natureza não informada')} · IA local · {hint?.label}</p>
       {!!row.issues.length&&<p className={s.warn}>{row.issues.join(' · ')}</p>}
-      <div className={s.codes}>{codes.filter(k=>row.service?!['ncm','cfop','cest','csosn','cst','taxClass'].includes(k):!['serviceCode','cfop','ncm'].includes(k)).map(k=>codeField(row,k))}</div>
+      <div className={s.codes}>{codes.filter(k=>row.service?!['ncm','cfop','cest','csosn','cst'].includes(k):k!=='serviceCode').map(k=>codeField(row,k))}</div>
       <p>Base IBS/CBS {brl(String(row.item.reformBaseCents||'')||null)} · IBS {brl(String(row.item.ibsCents||'')||null)} · CBS {brl(String(row.item.cbsCents||'')||null)} · IS {brl(String(row.item.isCents||'')||null)}</p>
       <details onToggle={e=>openCatalog(e.currentTarget.open?row.id:'')}>
         <summary>Consultar catálogo fiscal</summary>
@@ -213,7 +222,7 @@ export function FiscalGrid({docs,change,period,guide,details,fill,analysis}:Prop
           <button type="button" className="secondary" onClick={()=>remove(row,true)}>Remover nota</button>
         </div>
       </>}
-    </section>}
+    </div></DetailDialog>}
     {details&&<button className="secondary" type="button" onClick={()=>{filter('');only(false);select(docs.length+'-0');turn(Math.floor(rows.length/15));
       change([...docs,{...newFiscalDocument(),competence:period,issuedAt:period+'-01'}]);}}>Preencher outra nota manualmente</button>}
   </div>;

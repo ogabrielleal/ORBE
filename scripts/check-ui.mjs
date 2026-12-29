@@ -190,17 +190,23 @@ try {
   await settle();
   await account.fill('Teste isolado');
   await page.locator('.foundation-form button[type=submit]').click();
-  await page.getByRole('cell',{name:'Teste isolado'}).waitFor();
-  const alter=page.getByRole('row').filter({hasText:'Teste isolado'}).getByRole('button',{name:'Alterar'});
-  await alter.click();
+  await page.getByRole('cell',{name:'Teste isolado',exact:true}).waitFor();
+  const popup=page.getByRole('dialog');
+  const change=async row=>{
+    await row.getByRole('button',{name:/^Abrir detalhes de/}).click();
+    await popup.getByRole('button',{name:'Alterar',exact:true}).click();
+    await popup.waitFor({state:'detached'});
+  };
+  const alter=page.getByRole('row').filter({hasText:'Teste isolado'});
+  await change(alter);
   assert.equal(await account.inputValue(),'Teste isolado');
   await account.fill('Descartar rascunho');
   await page.getByRole('button',{name:'Cancelar edição'}).click();
-  await alter.click();
+  await change(alter);
   assert.equal(await account.inputValue(),'Teste isolado');
   await account.fill('Cadastro alterado');
   await page.getByRole('button',{name:'Salvar alterações'}).click();
-  await page.getByRole('cell',{name:'Cadastro alterado'}).waitFor();
+  await page.getByRole('cell',{name:'Cadastro alterado',exact:true}).waitFor();
   assert.deepEqual(submitted,['POST','PATCH']);
   current='Busca, ordenação, filtros e paginação da Carteira';
   testAccounts.splice(0,testAccounts.length,...Array.from({length:12},(_,i)=>({
@@ -223,7 +229,7 @@ try {
   const tools=page.locator('.list-tools').filter({has:search});
   await tools.getByRole('combobox',{name:'Situação'}).selectOption({label:'Ativo'});
   assert.equal(await accounts.locator('tbody tr').count(),2);
-  await accounts.locator('tbody tr').first().getByRole('button',{name:'Alterar'}).click();
+  await change(accounts.locator('tbody tr').first());
   assert.equal(await account.inputValue(),'Agência 11');
   await tools.getByRole('button',{name:'Limpar filtros'}).click();
   assert.equal(await search.inputValue(),'');

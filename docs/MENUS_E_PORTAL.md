@@ -47,7 +47,7 @@ A revisão abrange as 14 rotas do sistema. A prioridade foi corrigir destinos, a
 |---|---|---|
 | Menus, títulos e atalhos usavam nomes diferentes. | O mesmo catálogo alimenta o menu, os títulos, as abas e a busca. | Digite CRM, GED, BI, ITSM, BPO ou onboarding e confira o destino. |
 | O Societário só aparecia no catálogo e em telas internas. | Início → Societário → Processo | O filtro mostra só os processos societários. Todos recupera a lista completa. |
-| O atalho de arquivos abria a fila. | Início → [Documentos](http://localhost:3000/operations?view=documents) | Para vincular um arquivo, comece em Fila de tarefas → Detalhes da tarefa → Enviar documento para esta tarefa. |
+| O atalho de arquivos abria a fila. | Início → [Documentos](http://localhost:3000/operations?view=documents) | Para vincular um arquivo, abra a tarefa em Fila de tarefas e escolha Enviar documento para esta tarefa no popup. |
 | Manutenção e chamados de TI se confundiam. | Tecnologia → Manutenção para janelas. Gestão interna → [Suporte de TI](http://localhost:3000/management?view=itsm) para chamados. | O link na tela de manutenção abre a aba de suporte. |
 | As três áreas financeiras tinham nomes próximos. | Financeiro interno para o ORBE, Financeiro de clientes para BPO e Assinatura e faturas para o próprio plano. | A administração das assinaturas dos escritórios fica em Planos e assinaturas. |
 | A troca de aba se perdia ao recarregar. | A aba ou a rotina faz parte do endereço. | Use Voltar, Avançar e Atualizar. Recarregar não preserva campos sem salvar. |

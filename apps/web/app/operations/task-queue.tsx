@@ -3,6 +3,7 @@ import {useEffect,useState} from 'react';
 import {RecordList} from '@/components/record-list';
 import {deptNames,statusName} from '@/lib/production-labels';
 import {displayValue} from '@/lib/display-labels';
+import {Status} from '@/components/detail-dialog';
 
 type Task=Record<string,any>;
 const finished=new Set(['completed','cancelled']);
@@ -53,10 +54,10 @@ export function TaskQueue({tasks,selected,busy,open,refresh,more}:{
       <RecordList name="tarefas" rows={rows}
         describe={t=>[t.workCode,t.title,t.establishmentName,t.cnpj,t.competence,deptNames[t.departmentCode],statusName[t.status],displayValue('priority',t.priority)].join(' ')}
         facet={t=>statusName[t.status]??t.status} facetLabel="Situação">{t=>
-        <button type="button" className={'task-row '+(selected===t.id?'active':'')} disabled={busy} onClick={()=>open(t.id)}>
+        <button type="button" aria-haspopup="dialog" className={'task-row '+(selected===t.id?'active':'')} disabled={busy} onClick={()=>open(t.id)}>
           <strong>{t.workCode} · {t.title}</strong>
-          <span>{t.establishmentName} · {t.cnpj} · {deptNames[t.departmentCode]??t.departmentCode} · {t.competence}</span>
-          <span>{statusName[t.status]??t.status} · Prioridade {displayValue('priority',t.priority)}</span>
+          <span>{[t.establishmentName,t.competence].filter(Boolean).join(' · ')}</span>
+          <span><Status text={statusName[t.status]??t.status}/>{['critical','urgent','high'].includes(t.priority)&&' Prioridade '+displayValue('priority',t.priority).toLowerCase()}</span>
           <small data-late={due(t,now)==='Atrasadas'}>{due(t,now)} · {displayValue('dueAt',t.dueAt)}</small>
         </button>}
       </RecordList>}

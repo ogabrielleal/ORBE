@@ -222,8 +222,7 @@ export default function FoundationAdminPage(){
  </main>;
 }
 function Rows({rows,onEdit,name,extra}:{rows:Row[];extra?:(row:Row)=>ReactNode;onEdit?:(row:Row)=>void;name:string}){
-  const keys=Object.keys(rows[0]??{}).filter(k=>!onEdit||!['id','clientAccountId'].includes(k)).slice(0,8);
-  return <Records name={name} rows={rows} keys={keys} heading={key=>names[key]??displayLabel(key)}
+  return <Records name={name} rows={rows} heading={key=>names[key]??displayLabel(key)}
     format={(key,row)=>{
       const value=row[key];
       return typeof value==='string'&&Object.hasOwn(labels,value)?labels[value]!:displayValue(key,value);

@@ -151,3 +151,29 @@
 #main-area .ged-picker select{width:100%;min-width:0}
 #main-area .ged-picker label{min-width:0}
 #main-area .tax-extra summary{min-height:28px}
+
+/* Listas resumidas: a linha inteira abre o popup de detalhes. */
+#main-area .list-scroll tr[data-open]{cursor:pointer}
+#main-area .list-scroll tr[data-open]:hover td{background:#eef8f7}
+#main-area .list-scroll tr[data-open] td:last-child{width:1%;min-width:0;white-space:nowrap}
+#main-area .list-scroll td .list-detail{border-color:transparent;background:none;color:#006a68;padding:6px 8px;white-space:nowrap}
+#main-area details.form-card>summary{
+  display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none;color:#0b4f55;
+  font:700 16px/1.4 Manrope,'Segoe UI',sans-serif;min-height:32px
+}
+#main-area details.form-card>summary::-webkit-details-marker{display:none}
+#main-area details.form-card>summary::before{
+  content:'+';flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:8px;background:#e1f3f1;color:#00625e;font:700 18px/1 'DM Sans',sans-serif
+}
+#main-area details.form-card[open]>summary::before{content:'–'}
+
+#main-area :not(.form-card)>details.form-card:not(.management-card){margin:12px 0;padding:12px 16px;border:1px solid #dbe5ed;border-radius:12px;background:#f9fbfc}
+#main-area .task-row{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1.5fr) minmax(0,1.4fr) 210px;align-items:center;gap:4px 16px;padding:11px 14px;text-align:left}
+#main-area .task-row :is(strong,span,small){font-family:'DM Sans','Segoe UI',sans-serif;font-size:14px;overflow-wrap:anywhere}
+#main-area .task-row small{text-align:right}
+@media(max-width:740px){
+  #main-area .task-row{grid-template-columns:minmax(0,1fr)}
+  #main-area .task-row small{text-align:left;justify-self:start}
+}
+#main-area .task-row small{justify-self:end}
+@media(max-width:740px){#main-area .task-row small{justify-self:start}}
