@@ -44,6 +44,9 @@ export type CashFlowItem = { dueDate: string; amountCents: string | number | big
 export type CashProjectionDay = { date: string; receiptsCents: string; paymentsCents: string; closingBalanceCents: string };
 
 export function toCents(value: string | number | bigint, field = 'amountCents'): bigint {
+  if (typeof value === 'number' && !Number.isSafeInteger(value)) {
+    throw new Error(field + ' must be a safe integer number of cents or an integer string.');
+  }
   const raw = String(value).trim();
   if (!/^-?\d+$/.test(raw)) throw new Error(`${field} must be an integer number of cents.`);
   return BigInt(raw);

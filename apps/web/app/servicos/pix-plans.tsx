@@ -6,16 +6,17 @@ import {apiRequest} from '../../lib/api';
 import s from './public.module.css';
 
 const fallback=[
-  {code:'pix-essencial',name:'Essencial',cents:4990,users:2,companies:10,gb:5},
-  {code:'pix-equipe',name:'Equipe',cents:9990,users:5,companies:30,gb:20},
-  {code:'pix-escritorio',name:'Escritório',cents:17990,users:10,companies:75,gb:50}
+  {code:'pix-essencial',name:'Essencial',cents:9990,regularCents:14990,months:6,users:2,companies:10,gb:10},
+  {code:'pix-profissional',name:'Profissional',cents:19990,regularCents:29990,months:6,users:5,companies:30,gb:30},
+  {code:'pix-escritorio',name:'Escritório',cents:39990,regularCents:59990,months:6,users:10,companies:75,gb:100},
+  {code:'pix-enterprise',name:'Enterprise',cents:79990,regularCents:99990,months:6,users:20,companies:150,gb:250}
 ];
 type Plan=typeof fallback[number];
 type Catalog={automatic?:boolean;mode:'off'|'sandbox'|'production';plans:Plan[]};
 type Order={automatic?:boolean;txid:string;status:'pending'|'expired'|'active'|'simulated'|'review';tenantId?:string;description:string;cents:number;expiresAt:string;pix?:string};
 const money=(cents:number)=>(cents/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const endpoint='/checkout/pix';
-const key=(p:Plan)=>'orbe.pix.'+p.code;
+const key=(p:Plan)=>'orbe.pix.launch.'+p.code;
 function Checkout({plan,enabled,automatic}:{plan:Plan;enabled:boolean;automatic?:boolean}){
   const auth=useAuth();
   const [order,show]=useState<Order>();
@@ -82,11 +83,11 @@ function Checkout({plan,enabled,automatic}:{plan:Plan;enabled:boolean;automatic?
       <label>Razão social<input name="legalName" autoComplete="organization" minLength={2} maxLength={100} required/></label>
       <label>CNPJ do novo escritório<input name="cnpj" autoComplete="off" placeholder="00.000.000/0000-00" minLength={14} maxLength={18} required/></label>
       <p>O Pix inclui razão social, CNPJ e data. A primeira mensalidade ativa o escritório na sua conta após a confirmação do Inter. Por padrão, as próximas mensalidades serão faturadas sem débito automático.</p>
-      {automatic&&<label><input style={{width:'auto'}} type="checkbox" name="automatic"/> Escolher Pix Automático de {money(plan.cents)} por mês a partir do próximo mês. Confirme a autorização no banco junto com o primeiro pagamento. Você pode cancelar em Assinatura.</label>}
+      {automatic&&<label><input style={{width:'auto'}} type="checkbox" name="automatic"/> Escolher Pix Automático de valor variável. Do 2º ao 6º mês, {money(plan.cents)} por mês. A partir do 7º mês, {money(plan.regularCents)} por mês. Se definir um limite no banco, escolha ao menos {money(plan.regularCents)}. Confirme a autorização no banco junto com o primeiro pagamento. Você pode cancelar em Assinatura.</label>}
       <button className={s.primary} disabled={busy}>{busy?'Gerando cobrança…':'Gerar QR Code · '+money(plan.cents)}</button>
     </form>}
     {order&&<p>{order.description}</p>}
-    {order?.automatic&&<p>Pix Automático · Confira a autorização mensal de {money(order.cents)} no banco.</p>}
+    {order?.automatic&&<p>Pix Automático · Confira no banco a autorização de valor variável e o primeiro pagamento de {money(order.cents)}.</p>}
     {order?.status==='pending'&&<>
       {valid&&order.pix?<div className={s.qr}>
         {qr&&<img src={qr} alt="QR Code da cobrança Pix" width="234" height="234"/>}
@@ -116,9 +117,9 @@ export function PixPlans(){
     void fetch(api+endpoint+'/plans',{cache:'no-store',signal:controller.signal}).then(async r=>{
       if(!r.ok)return;
       const result=await r.json() as Catalog;
-      if(result.plans.length)set(result);
+      if(result.plans.length===4&&result.plans.every(p=>p.months===6&&p.regularCents>p.cents))set(result);
     }).catch(()=>{}).finally(()=>{
-      if(!controller.signal.aborted)choose(new URLSearchParams(location.search).get('assinar')??'');
+      if(!controller.signal.aborted)choose(new URLSearchParams(location.search).get('assinar')?.replace(/^pix-equipe$/,'pix-profissional')??'');
     });
     return ()=>controller.abort();
   },[]);
@@ -130,15 +131,17 @@ export function PixPlans(){
   }
   return <section className={s.prices} id="planos">
     <div className={s.priceIntro}>
-      <span className={s.kicker}>Planos mensais</span>
-      <h2>Quanto custa <em>crescer?</em></h2>
-      <p>Fiscal, Pessoal, Contábil e Societário em todos os planos. Escolha pelo tamanho da sua carteira.</p>
+      <span className={s.kicker}>Oferta de lançamento · Novas assinaturas</span>
+      <h2>Seis meses com <em>desconto.</em></h2>
+      <p>Fiscal, Pessoal, Contábil e Societário em todos os planos. O conector requer conta própria na SIEG.</p>
     </div>
     <div className={s.plans}>
-      {catalog.plans.map(p=><article key={p.code} data-featured={p.code==='pix-equipe'}>
+      {catalog.plans.map(p=><article key={p.code} data-featured={p.code==='pix-profissional'}>
+        <span className={s.saving}>{p.code==='pix-profissional'?'Recomendado · ':''}Economize {money((p.regularCents-p.cents)*p.months)}</span>
         <h3>{p.name}</h3>
-        <p><strong>{money(p.cents)}</strong> / mês</p>
-        <ul>{['Até '+p.companies+' empresas',p.users+' usuários',p.gb+' GB para documentos'].map(text=>
+        <div className={s.offerPrice}><strong>{money(p.cents)}</strong> / mês</div>
+        <p className={s.terms}>Por {p.months} meses<br/>Depois, {money(p.regularCents)}/mês</p>
+        <ul>{['Até '+p.companies+' empresas',p.users+' usuários',p.gb+' GB para documentos',p.code==='pix-essencial'?'SIEG opcional · + R$ 39,90/mês':'Conector SIEG incluído'].map(text=>
           <li key={text}><Icon name="check" size={18}/>{text}</li>)}</ul>
         <button onClick={()=>change(p.code)}>Escolher {p.name} <Icon name="arrow" size={18}/></button>
       </article>)}
@@ -148,6 +151,7 @@ export function PixPlans(){
       {selected&&<>
         <div><b>Pix · Banco Inter</b><button aria-label="Fechar pagamento" onClick={()=>dialog.current?.close()}><Icon name="close"/></button></div>
         <h3 id="pix-title">{selected.name} · {money(selected.cents)}/mês</h3>
+        <p>Preço de lançamento nas primeiras {selected.months} mensalidades, incluindo a de hoje. A partir do 7º mês, {money(selected.regularCents)}/mês.</p>
         {catalog.mode==='sandbox'&&<strong>Homologação · Não efetue pagamento real.</strong>}
         {catalog.mode==='off'&&<p>As cobranças via Pix estão em configuração. Você pode pedir uma proposta para até {selected.companies} empresas sem realizar um pagamento.</p>}
         <AuthProvider><Checkout automatic={catalog.automatic} plan={selected} enabled={catalog.mode!=='off'}/></AuthProvider>

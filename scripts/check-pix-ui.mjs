@@ -10,9 +10,9 @@ page.on('pageerror',error=>errors.push(error.message));
 page.setDefaultTimeout(12000);
 try{
   const plans=await (await page.request.get(api+'/plans')).json();
-  assert.deepEqual(plans.plans.map(p=>p.cents),[4990,9990,17990]);
+  assert.deepEqual(plans.plans.map(p=>p.cents),[9990,19990,39990,79990]);
   const txid='1234567890abcdef1234567890abcdef';
-  const order={txid,automatic:true,cents:4990,status:'pending',pix:'ORBE - SIMULACAO SEM VALIDADE',description:'Empresa de teste · CNPJ 11222333000181 · 01/01/2026',expiresAt:new Date(Date.now()+600000).toISOString()};
+  const order={txid,automatic:true,cents:9990,status:'pending',pix:'ORBE - SIMULACAO SEM VALIDADE',description:'Empresa de teste · CNPJ 11222333000181 · 01/01/2026',expiresAt:new Date(Date.now()+600000).toISOString()};
   let count=0;
   await page.route(api+'**',async route=>{
     const req=route.request();
@@ -22,13 +22,20 @@ try{
     if(suffix===''){
       count++;
       const body=req.postDataJSON();
-      assert.deepEqual(body,{automatic:true,legalName:'Empresa de teste',cnpj:'11222333000181',plan:'pix-essencial',cents:4990});
+      assert.deepEqual(body,{automatic:true,legalName:'Empresa de teste',cnpj:'11222333000181',plan:'pix-essencial',cents:9990});
       return route.fulfill({json:order});
     }
     if(suffix==='/'+txid+'/check')return route.fulfill({json:{...order,status:'simulated',pix:null}});
     return route.abort();
   });
   await page.goto(home+'/#planos',{waitUntil:'networkidle'});
+  assert.equal(await page.locator('#planos article').count(),4);
+  for(const plan of plans.plans){
+    const card=page.locator('#planos article').filter({hasText:plan.name});
+    assert.equal(await card.count(),1);
+    const text=await card.innerText();
+    for(const price of [plan.cents,plan.regularCents])assert.ok(text.includes((price/100).toFixed(2).replace('.',',')));
+  }
   for(const width of [320,390,768,941,1440]){
     await page.setViewportSize({width,height:820});
     assert.ok(await page.locator('#planos').evaluate(el=>el.scrollWidth<=innerWidth));
@@ -45,6 +52,8 @@ try{
   await modal.getByLabel('CNPJ do novo escritório').fill('11222333000181');
   const automatic=modal.getByRole('checkbox',{name:/Escolher Pix Automático/});
   assert.equal(await automatic.isChecked(),false);
+  assert.match(await modal.innerText(),/7º mês/);
+  assert.match(await modal.innerText(),/149,90/);
   await automatic.check();
   await modal.getByRole('button',{name:/Gerar QR Code/}).click();
   await modal.getByAltText('QR Code da cobrança Pix').waitFor();

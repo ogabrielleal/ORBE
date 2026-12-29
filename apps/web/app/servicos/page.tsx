@@ -116,7 +116,7 @@ export default function Services(){
           <span className={s.eyebrow}><i/> ERP para escritórios contábeis</span>
           <h1>Seu escritório<br/><em>em sintonia.</em></h1>
           <p>Reúna Fiscal, Pessoal e Contábil em um só lugar. Acompanhe cada empresa do primeiro documento ao fechamento do mês.</p>
-          <a className={s.startPrice} href="#planos">A partir de R$ 49,90/mês · Ver planos <Icon name="down" size={17}/></a>
+          <a className={s.startPrice} href="#planos">A partir de R$ 99,90/mês por 6 meses · Ver planos <Icon name="down" size={17}/></a>
           <div className={s.ctas}>
             <a className={s.primary} href="?assinar=pix-essencial#planos">Criar conta <Icon name="arrow" size={19}/></a>
             <a className={s.watch} href="#demonstracao">

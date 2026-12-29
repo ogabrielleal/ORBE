@@ -5,7 +5,7 @@ import { request } from 'node:https';
 import { env } from '../config/env.js';
 
 export type Order = {
-  automatic?:boolean;
+  automatic?:boolean; regular_cents?:number;
   txid:string; owner_id:string; legal_name:string; cnpj:string; amount_cents:number;
   plan_version_id:string; environment:'production'|'sandbox'; created_at:Date; expires_at:Date;
   status:'pending'|'active'|'review'|'expired'|'simulated'; tenant_id:string|null; pix_code:string|null;

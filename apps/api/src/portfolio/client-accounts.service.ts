@@ -1,3 +1,4 @@
+import { isUniqueViolation } from './database-errors.js';
 import { requiredRow } from '../database/required-row.js';
 import { ConflictException, Injectable } from '@nestjs/common';
 import { TenantDatabaseService } from '../database/tenant-database.service.js';
@@ -66,8 +67,4 @@ export class ClientAccountsService {
       throw error;
     }
   }
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === '23505';
 }

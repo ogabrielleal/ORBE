@@ -6,20 +6,36 @@ type Reference={
   names:[string,string,string,string,string][];
   list:(Interval&{code:string;models:string[];law:string})[];
 };
-type Index={ncm:Map<string,Interval>;classes:Map<string,Reference['list'][number]>};
+type Label=Interval&{code:string;description:string;act:string};
+const normalize=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+type Index={labels:Map<string,Label[]>;ncm:Map<string,Interval>;classes:Map<string,Reference['list'][number]>};
 let cache:Promise<Index>|undefined;
 async function load():Promise<Index>{
   const file=new URL('../../../../web/public/fiscal/catalog.json',import.meta.url);
   const data:Reference=JSON.parse(await readFile(file,'utf8'));
   const ncm=new Map<string,Interval>();
-  for(const [code,,,start,end] of data.names)if(code.length===8)ncm.set(code,{start,end});
-  return {ncm,classes:new Map(data.list.map(c=>[c.code,c]))};
+  const labels=new Map<string,Label[]>();
+  for(const [code,description,act,start,end] of data.names)if(code.length===8){
+    ncm.set(code,{start,end});
+    const key=normalize(description);
+    const terms=key.split(' ').filter(w=>w.length>=4);
+    if(!act||new Set(terms).size<2||terms.some(w=>['outros','outras','partes','exceto','exclusivamente'].includes(w)))continue;
+    if(!labels.has(key))labels.set(key,[]);
+    labels.get(key)!.push({code,description,act,start,end});
+  }
+  return {labels,ncm,classes:new Map(data.list.map(c=>[c.code,c]))};
 }
-export async function checkOfficialProducts(day:string,products:{match:{ncm?:string;taxClass?:string;reformCst?:string};sourceUrl:string}[]){
-  const data=await (cache??=load()).catch(()=>{
+export function ncmByName(index:Index,description:string,day:string){
+  return (index.labels.get(normalize(description))??[]).filter(r=>r.start<=day&&(!r.end||day<=r.end));
+}
+export async function productIndex(){
+  return (cache??=load()).catch(()=>{
     cache=undefined;
     throw new ConflictException('Tabela oficial indisponível. Confira a instalação do catálogo fiscal.');
   });
+}
+export async function checkOfficialProducts(day:string,products:{match:{ncm?:string;taxClass?:string;reformCst?:string};sourceUrl:string}[]){
+  const data=await productIndex();
   const active=(row?:Interval)=>row&&row.start<=day&&(!row.end||row.end>=day);
   for(const [index,{match,sourceUrl}] of products.entries()){
     if(!active(data.ncm.get(match.ncm??'')))

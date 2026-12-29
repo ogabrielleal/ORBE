@@ -3,7 +3,7 @@ import { assertValidCompetence, isRealIsoDate, toBigIntCents, asCents } from './
 
 export type FiscalDocumentInput = {
   sourceDocumentId: string;
-  documentType: 'NFE' | 'NFCE' | 'NFSE' | 'CTE' | 'OTHER';
+  documentType: 'NFE' | 'NFCE' | 'NFSE' | 'CTE' | 'CFE' | 'OTHER';
   documentKey: string;
   documentNumber?: string;
   series?: string;
@@ -28,7 +28,7 @@ export function validateFiscalDocumentBatch(competence: string, documents: Fisca
     if (!doc.sourceDocumentId || !doc.documentKey || doc.documentKey.length < 8 || doc.documentKey.length > 160) {
       throw new Error(`Document ${index + 1} requires a sourceDocumentId and a documentKey between 8 and 160 characters.`);
     }
-    if (!['NFE', 'NFCE', 'NFSE', 'CTE', 'OTHER'].includes(doc.documentType)) throw new Error(`Document ${index + 1} has an unsupported documentType.`);
+    if (!['NFE', 'NFCE', 'NFSE', 'CTE', 'CFE', 'OTHER'].includes(doc.documentType)) throw new Error(`Document ${index + 1} has an unsupported documentType.`);
     if (!isRealIsoDate(doc.issuedAt)) throw new Error(`Document ${index + 1} issuedAt must be a real YYYY-MM-DD date.`);
     assertValidCompetence(doc.competence);
     if (doc.competence !== competence) throw new Error(`Document ${index + 1} competence does not match the batch competence.`);

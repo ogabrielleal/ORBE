@@ -7,10 +7,16 @@ export type Contract=Order & {rec_id:string;first_due:string;contract:string;sta
   subscription_id:string;tenant_id:string;stop:boolean;active:boolean};
 export type Renewal={txid:string;due:string;state:string;invoice_id:string;eligible:boolean;days:number;amount_cents:number};
 type Rec={idRec:string;status:string;vinculo:{contrato:string;devedor:{cnpj:string}};
-  calendario:{periodicidade:string;dataInicial:string};valor:{valorRec:string};
+  calendario:{periodicidade:string;dataInicial:string};valor:{valorRec?:string;valorMinimoRecebedor?:string};
   politicaRetentativa:string;dadosQR?:{jornada:string;pixCopiaECola:string}};
 type Bill={idRec:string;txid:string;status:string;valor:{original:string};calendario:{dataDeVencimento:string}};
 
+// The variable mandate covers the two prices disclosed at checkout. Legacy agreements stay fixed.
+export function mandateValue(o:Order){
+  if(o.regular_cents!==undefined&&(!Number.isSafeInteger(o.regular_cents)||o.regular_cents<o.amount_cents))throw Error('Preço inválido.');
+  return o.regular_cents&&o.regular_cents>o.amount_cents
+    ?{valorMinimoRecebedor:decimal(o.regular_cents)}:{valorRec:decimal(o.amount_cents)};
+}
 export class RecurringInter extends InterPix {
   protected override get scope(){
     return 'payloadlocationrec.write rec.write rec.read cobr.write cobr.read pix.read';
@@ -30,7 +36,7 @@ export class RecurringInter extends InterPix {
     if(!Number.isSafeInteger(loc.id)||loc.id<=0)throw Error('Location inválida.');
     const rec=await this.api<Rec>('rec','POST',{loc:loc.id,
       vinculo:{contrato:o.txid,devedor:{cnpj:o.cnpj,nome:o.legal_name},objeto:'Assinatura mensal ORBE'},
-      calendario:{dataInicial:due,periodicidade:'MENSAL'},valor:{valorRec:decimal(o.amount_cents)},
+      calendario:{dataInicial:due,periodicidade:'MENSAL'},valor:mandateValue(o),
       politicaRetentativa:'NAO_PERMITE',ativacao:{dadosJornada:{txid:o.txid}}});
     if(!/^RN\d{16}[A-Za-z0-9]{11}$/.test(rec.idRec))throw Error('Identificação inválida.');
     return rec.idRec;
@@ -38,7 +44,8 @@ export class RecurringInter extends InterPix {
   async read(o:Contract,qr=false){
     const rec=await this.api<Rec>('rec/'+o.rec_id+(qr?'?txid='+o.contract:''));
     if(rec.idRec!==o.rec_id||rec.vinculo.contrato!==o.contract||rec.vinculo.devedor.cnpj!==o.cnpj||
-      rec.valor.valorRec!==decimal(o.amount_cents)||rec.calendario.periodicidade!=='MENSAL'||
+      rec.valor?.valorRec!==mandateValue(o).valorRec||
+      rec.valor?.valorMinimoRecebedor!==mandateValue(o).valorMinimoRecebedor||rec.calendario.periodicidade!=='MENSAL'||
       rec.calendario.dataInicial!==o.first_due||rec.politicaRetentativa!=='NAO_PERMITE'){
       if(qr)throw Error('Recorrência divergente.');
       return 'review';
@@ -52,7 +59,7 @@ export class RecurringInter extends InterPix {
   }
   async cancel(o:Contract){await this.api('rec/'+o.rec_id,'PATCH',{status:'CANCELADA'});}
   async issue(o:Contract,r:Renewal){
-    if(!this.enabled||this.mode!==o.environment||r.amount_cents!==o.amount_cents)throw Error('Cobrança bloqueada.');
+    if(!this.enabled||this.mode!==o.environment||![o.amount_cents,o.regular_cents].includes(r.amount_cents))throw Error('Cobrança bloqueada.');
     await this.api('cobr/'+r.txid,'PUT',{idRec:o.rec_id,calendario:{dataDeVencimento:r.due},
       valor:{original:decimal(r.amount_cents)},ajusteDiaUtil:false,
       recebedor:{agencia:env.ORBE_INTER_AUTO_BRANCH,conta:env.ORBE_INTER_ACCOUNT,

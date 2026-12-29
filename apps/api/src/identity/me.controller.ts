@@ -4,7 +4,7 @@ import type { AuthenticatedRequest } from '../common/interfaces/authenticated-re
 import { IdentityService } from './identity.service.js';
 
 @Controller('me')
-@SkipTenant()
+@SkipTenant('identity')
 export class MeController {
   constructor(private readonly identityService: IdentityService) {}
 

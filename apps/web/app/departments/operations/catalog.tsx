@@ -72,7 +72,7 @@ export function CatalogPanel({records,tenant,demo}:{records:Records;tenant:strin
     return ()=>{alive=false;};
   },[auth.getAccessToken,tenant,company?.id,month,demo]);
   const linked=guide?.rules.filter(r=>r.description&&r.match.ncm)??[];
-  const goods=records.documents?.filter(d=>d.explicit&&!d.cancelled&&d.status!=='rejected'&&['NFE','NFCE'].includes(d.type)).flatMap(d=>d.items??[])??[];
+  const goods=records.documents?.filter(d=>d.explicit&&!d.cancelled&&d.status!=='rejected'&&['NFE','NFCE','CFE'].includes(d.type)).flatMap(d=>d.items??[])??[];
   return <section className={s.catalog}>
     <header><h3>Catálogo fiscal</h3><span>{records.fiscal?.regime} · {month}</span></header>
     <div className={s.bar}>

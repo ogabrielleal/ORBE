@@ -40,15 +40,53 @@ function product(det:Element,operation:string,origin:string,destination:string){
     cofinsCents:money(first(tax,'COFINS'),'vCOFINS')};
 }
 
+function transportOrCoupon(root:Element,period:string,cnpj:string){
+  const sat=root.localName==='infCFe',ide=first(root,'ide'),issuer=first(root,'emit'),recipient=first(root,'dest');
+  const sender=digits(field(issuer,'CNPJ')),buyer=digits(field(recipient,'CNPJ')),own=digits(cnpj);
+  const key=(root.getAttribute('Id')??'').replace(/^(CTe|CFe)/,'');
+  const model=sat?'59':'57';
+  if(!/^\d{44}$/.test(key)||key.slice(6,20)!==sender||key.slice(20,22)!==model||field(ide,'mod')!==model||root.hasAttribute('chCanc'))
+    throw Error('Confira a chave e o modelo do documento.');
+  const toma=field(first(ide,'toma3'),'toma');
+  const agent=first(ide,'toma4')??first(root,['rem','exped','receb','dest'][Number(toma)]??'toma4');
+  const parties=[sender,buyer];
+  if(!sat)parties.push(digits(field(first(root,'rem'),'CNPJ')),digits(field(agent,'CNPJ')));
+  if(!own||!parties.includes(own))throw Error('A empresa não participa deste documento.');
+  const issuedAt=(field(ide,'dhEmi')||field(ide,'dEmi')).slice(0,10).replace(/^(\d{4})(\d{2})(\d{2})$/,'$1-$2-$3');
+  const total=first(root,sat?'total':'vPrest'),gross=money(total,sat?'vCFe':'vTPrest');
+  if(!gross||!/^\d{4}-\d\d-\d\d$/.test(issuedAt))throw Error('Confira a emissão e o total do documento.');
+  const items:FormData[]=[];
+  if(sat){
+    for(const det of all(root,'det')){
+      const row=product(det,'VENDA',field(issuer,'UF'),field(recipient,'UF'));
+      row.grossCents=money(det,'vItem')||row.grossCents;
+      if(!row.grossCents)throw Error('Confira o valor do item no cupom.');
+      items.push(row);
+    }
+  }else{
+    const tax=first(root,'imp'),icms=first(tax,'ICMS'),operation=field(ide,'natOp'),line=newTaxItem();
+    const {codes,amounts}=reform(tax);
+    Object.assign(line.metadata as FormData,codes,{operation,cfop:field(ide,'CFOP'),cst:field(icms,'CST')});
+    items.push({...line,...amounts,description:'Transporte · '+operation,grossCents:gross,
+      icmsBaseCents:money(icms,'vBC'),icmsCents:money(icms,'vICMS')});
+  }
+  if(!items.length||items.length>990)throw Error('Confira a quantidade de itens.');
+  for(const item of items)item.direction=own===sender?'SAIDA':'ENTRADA';
+  return Object.assign(newFiscalDocument(),{documentType:sat?'CFE':'CTE',documentKey:key,documentNumber:field(ide,sat?'nCFe':'nCT'),
+    series:field(ide,sat?'nserieSAT':'serie'),issuedAt,competence:period,issuerCnpj:sender,recipientCnpj:own===sender?buyer:own,
+    grossAmountCents:gross,taxAmountCents:money(total,'vTotTrib')||'0',normalizedPayload:{items,xmlOrigin:true}});
+}
+
 // Apenas leitura assistida do XML do GED. Validação de esquema e assinatura continuam no módulo oficial.
 export function xmlDraft(xml:string,period:string,cnpj:string){
   if(xml.length>10485760||/<!DOCTYPE|<!ENTITY/i.test(xml))throw new Error('Confira o formato e o tamanho do XML.');
   const parsed=new DOMParser().parseFromString(xml,'application/xml');
-  const roots=['infNFe','infNFSe','InfNfse'].flatMap(k=>all(parsed,k));
-  if(roots.length!==1||first(parsed,'parsererror'))throw new Error('Selecione um XML de NF-e, NFC-e ou NFS-e com uma única nota.');
+  const roots=['infNFe','infNFSe','InfNfse','infCte','infCFe'].flatMap(k=>all(parsed,k));
+  if(roots.length!==1||first(parsed,'parsererror'))throw new Error('Selecione um XML de NF-e, NFC-e, NFS-e, CT-e ou CF-e com uma única nota.');
   const root=roots[0]!,isNfe=root.localName==='infNFe',national=root.localName==='infNFSe';
-  if(all(parsed,'cStat').some(e=>['101','135','151','155'].includes(e.textContent?.trim()??''))||first(parsed,'CancelamentoNfse'))
+  if(first(parsed,'CFeCanc')||first(parsed,'NfseCancelamento')||first(parsed,'infEvento')||all(parsed,'cStat').some(e=>['101','135','151','155'].includes(e.textContent?.trim()??''))||first(parsed,'CancelamentoNfse'))
     throw new Error('O XML indica um evento ou cancelamento. Confira a situação oficial antes de prosseguir.');
+  if(root.localName==='infCte'||root.localName==='infCFe')return transportOrCoupon(root,period,cnpj);
   const draft=newFiscalDocument();
   const issuer=first(root,isNfe||national?'emit':'PrestadorServico')??first(root,national?'prest':'Prestador');
   const recipient=first(root,isNfe?'dest':national?'toma':'TomadorServico')??first(root,'Tomador');

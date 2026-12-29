@@ -1,3 +1,4 @@
+import {codeLabels,type Code} from '@/lib/fiscal-guidance';
 import {analyzeItem,type Source,type TaxItem} from '@/lib/item-analysis';
 import {brl,date,title,type Records,type Report,type Row,type Tax} from './reports';
 
@@ -24,23 +25,32 @@ export function fiscalBooks(data:Records,taxes:Tax[]):Report[]{
     const a=analyzeItem(d,i,office?.cnpj??'',regime,city);
     const applied=byId.get(d.id+'-'+i.index)??[];
     const notes=[...a.reasons];
+    const analysis=d.analysis??d.reviewed?.analysis,entry=analysis?.items[i.index-1];
+    const decision=d.reviewed?.decisions[i.index-1];
+    if(entry){
+      const changes=entry.changes.map(c=>codeLabels[c.field as Code]+' '+(c.before||'—')+' → '+c.after);
+      notes.push(['SIEG',analysis?.version?'v'+analysis.version:'',decision?(decision.accepted?'Catálogo confirmado':'Decisão manual'):'A conferir',
+        changes.length?'Sugestão original · '+changes.join(', '):'',decision?.reason].filter(Boolean).join(' · '));
+      if(!decision)notes.push(...entry.issues);
+    }
     if(!applied.length)notes.push('Sem cálculo vinculado a este item.');
     if(d.message)notes.push(d.message);
     if(a.cancelled)notes.push('Cancelado. Fora da escrituração válida.');
     if(!d.eligible&&!a.cancelled)notes.push('Fora do total validado. Confira lote e arquivo de origem.');
     const rules=applied.map(({l,t})=>[t.code,l.ruleCode,t.version?'v'+t.version:'',title(t.status),brl(l.taxCents)].filter(Boolean).join(' · ')).join(' / ');
-    const refs=distinct([...applied.flatMap(x=>x.t.sources??[]),...a.references]);
+    const evidence=entry?.evidence.map(e=>({title:e.legalBasis,url:e.sourceUrl}))??[];
+    const refs=distinct([...evidence,...applied.flatMap(x=>x.t.sources??[]),...a.references]);
     const party=a.direction==='Entrada'?d.issuer:a.direction==='Saída'?d.recipient:d.recipient||d.issuer;
     const status=a.cancelled?'Cancelado':title(d.status);
     const kind=a.service?(a.direction==='Entrada'?'Serviço tomado':a.direction==='Saída'?'Serviço prestado':'Serviço'):a.direction;
-    const filters={'Cliente / contraparte':party||'Sem CNPJ',CFOP:i.cfop||'Sem CFOP',Acumulador:i.accumulator||'Sem acumulador',
+    const filters={Origem:d.synced?'SIEG':'Outras fontes','Cliente / contraparte':party||'Sem CNPJ',CFOP:i.cfop||'Sem CFOP',Acumulador:i.accumulator||'Sem acumulador',
       Finalidade:i.purpose||'Não informada',Situação:status,Operação:kind,'Lote':d.batch,
       Conferência:notes.length?'Revisar':'Sem alertas'};
     return {i,a,d,rules,refs,notes,filters,status,party:party||'—',kind,ref:(d.number||d.key)+(d.series?' / '+d.series:''),item:i.description||i.sku||i.operation||'Sem descrição'};
   }));
   type Line=typeof lines[number];
   function row(x:Line,cells:Row['cells']):Row{
-    return {cells,issued:x.d.date.slice(0,10),filters:x.filters,open:x.d.status==='received'&&!data.fiscal?.closed?{key:'fiscalReview',target:x.d.id,label:'Revisar documento'}:undefined};
+    return {cells,issued:x.d.date.slice(0,10),filters:x.filters,open:(x.d.status==='received'||(x.d.status==='validated'&&x.d.cancelled))&&!data.fiscal?.closed?{key:'fiscalReview',target:x.d.id,label:'Revisar documento'}:undefined};
   }
   const checking='IA local de triagem por texto. A sugestão não altera o cadastro. Confira a versão aplicada, a legislação vigente, as exceções e a norma da UF ou do município antes de validar.';
   add('review-items','Conferência por item','docs','Documento|Item|Operação|Produto ou serviço|Valor|Situação|Sugestão da IA|Pontos de revisão|Regra e valor|Base legal para consulta|Chave',

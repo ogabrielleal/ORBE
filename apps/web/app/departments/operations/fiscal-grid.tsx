@@ -2,7 +2,7 @@
 import {useState,type ReactNode} from 'react';
 import {newFiscalDocument,newTaxItem,type FormData} from '@/lib/department-actions';
 import {codeLabels,codes,guideItem,inspectCodes,type Code,type Guidance} from '@/lib/fiscal-guidance';
-import {suggestOperation,type FiscalDocument} from '@/lib/item-analysis';
+import {suggestOperation,type FiscalDocument,type SiegAnalysis} from '@/lib/item-analysis';
 import {CatalogSearch} from './catalog';
 import {brl} from './reports';
 import s from './workflow.module.css';
@@ -11,7 +11,7 @@ const bases={icmsBaseCents:'ICMS',issBaseCents:'ISS',ipiBaseCents:'IPI',pisBaseC
   cofinsBaseCents:'COFINS',reformBaseCents:'IBS/CBS',isBaseCents:'IS'};
 type Base=keyof typeof bases;
 const fields=Object.keys(bases) as Base[];
-type Props={docs:FormData[];change:(docs:FormData[])=>void;period:string;guide?:Guidance;
+type Props={analysis?:SiegAnalysis;docs:FormData[];change:(docs:FormData[])=>void;period:string;guide?:Guidance;
   fill?:(index:number,item:FormData)=>ReactNode;
   details?:(value:FormData,path:string,change:(v:FormData)=>void)=>ReactNode};
 function items(doc:FormData){return (doc.normalizedPayload as FormData).items as FormData[];}
@@ -19,7 +19,8 @@ function replace(doc:FormData,lines:FormData[]){
   return {...doc,normalizedPayload:{...doc.normalizedPayload as FormData,items:lines}};
 }
 
-export function SavedReview({doc,changes,update,guide,period,amount}:{doc:FiscalDocument;
+export function SavedReview({doc,changes,update,guide,period,amount,reasons,explain}:{doc:FiscalDocument;
+  reasons:Record<string,string>;explain:(index:number,value:string)=>void;
   amount:(label:string,value:string,save:(value:string)=>void)=>ReactNode;changes:FormData[];
   update:(rows:FormData[])=>void;guide?:Guidance;period:string}){
   if(!doc.explicit||!doc.items?.length)return <p>Documento sem itens individualizados. Confira a origem antes de validar.</p>;
@@ -47,19 +48,42 @@ export function SavedReview({doc,changes,update,guide,period,amount}:{doc:Fiscal
       return before===after?[]:[{index:i+1,field,before,after}];
     })));
   }
+  const analysis=doc.analysis;
+  const applicable=analysis?.items.flatMap(x=>x.changes).filter(c=>!changes.some(e=>e.index===c.index&&e.field===c.field))??[];
   function fill(i:number,item:FormData){
     const missing=fields.filter(k=>!lines[i]![k]);
-    if(!missing.length)return null;
-    return <details><summary>Completar bases ausentes</summary>
+    const info=analysis?.items[i],meta=item.metadata as FormData;
+    const manual=info&&(info.issues.length||info.ambiguous||!info.evidence.length||
+      info.evidence.some(hit=>Object.entries(hit.proposed).some(([k,v])=>meta[k]!==v)));
+    return <>
+      {info&&<div className={s.suggestion}>
+        <strong>IA local · {info.ambiguous?'Revisar alternativas':!info.evidence.length?'Revisão manual':manual?'Conferir divergência':'Códigos de acordo com o catálogo'}</strong>
+        {info.evidence.map((hit,j)=><div key={j}>
+          <p>{hit.tax} · {hit.code} · {hit.description} · {hit.similarity}% de semelhança textual</p>
+          <a href={hit.sourceUrl} target="_blank" rel="noreferrer">{hit.legalBasis} ↗</a>
+          <p>{Object.entries(hit.proposed).map(([k,v])=>codeLabels[k as Code]+' '+v).join(' · ')}</p>
+        </div>)}
+        {info.changes.map(c=><p key={c.field}>{codeLabels[c.field]} {doc.recheck?'registrado':'do XML'} · {c.before||'Ausente'} → {c.after}</p>)}
+        {applicable.some(c=>c.index===i+1)&&<button type="button" onClick={()=>update([...changes,...applicable.filter(c=>c.index===i+1)])}>Aplicar sugestão ao item</button>}
+        {Boolean(manual)&&<label>Justificativa e base legal do item {i+1}
+          <input value={reasons[i+1]??''} maxLength={1000} onChange={e=>explain(i+1,e.target.value)} placeholder="Informe o fundamento se mantiver a divergência ou a revisão for manual"/>
+        </label>}
+      </div>}
+      {!!missing.length&&<details><summary>Completar bases ausentes</summary>
       <p>Informe apenas bases confirmadas. O zero é um valor informado. Justifique a origem na validação.</p>
       <div className={s.codes}>{missing.map(k=><div key={k}>{amount('Base de '+bases[k],String(item[k]??''),value=>{
         const rows=edited.map((row,j)=>i===j?{...row,[k]:value}:row);
         save([replace(entry,rows)]);
       })}</div>)}</div>
-    </details>;
+    </details>}</>;
   }
   return <>
-    <FiscalGrid docs={[entry]} change={save} period={period} guide={guide} fill={fill}/>
+    {analysis&&<div className={s.actions}>
+      <strong>SIEG · {analysis.pack?analysis.pack+' · versão '+analysis.version:'Sem catálogo vigente'}</strong>
+      <span>{analysis.items.length} itens · {analysis.items.filter(x=>x.changes.length||x.issues.length).length} para revisar</span>
+      {!!applicable.length&&<button type="button" onClick={()=>update([...changes,...applicable])}>Aplicar sugestões da nota ({applicable.length})</button>}
+    </div>}
+    <FiscalGrid analysis={analysis} docs={[entry]} change={save} period={period} guide={guide} fill={fill}/>
     {!!changes.length&&<div className={s.warn}>
       <strong>Justifique as correções no campo de mensagem e informe a base legal antes de validar.</strong>
       {changes.map(c=><p key={String(c.index)+c.field}>Item {String(c.index)} · {Object.hasOwn(bases,String(c.field))
@@ -70,13 +94,23 @@ export function SavedReview({doc,changes,update,guide,period,amount}:{doc:Fiscal
   </>;
 }
 
-export function FiscalGrid({docs,change,period,guide,details,fill}:Props){
+export function FiscalGrid({docs,change,period,guide,details,fill,analysis}:Props){
   const [browse,openCatalog]=useState('');
   const [search,filter]=useState(''),[alerts,only]=useState(false),[pos,select]=useState('0-0'),[page,turn]=useState(0);
   const rows=docs.flatMap((doc,d)=>items(doc).map((item,i)=>{
     const meta=item.metadata as FormData,service=doc.documentType==='NFSE';
     const taxes=new Set(guide?.rules.filter(r=>!r.match.operation||r.match.operation===meta.operation).map(r=>r.tax));
     const issues=inspectCodes(meta,service,taxes.has('IBS')||taxes.has('CBS'));
+    if(doc.documentType==='CTE'){
+      for(const name of ['NCM ausente','CST ou CSOSN ausente']){
+        const idx=issues.indexOf(name);if(idx>=0)issues.splice(idx,1);
+      }
+    }
+    const info=analysis?.items[i];
+    if(info){
+      for(const issue of info.issues)if(!issues.includes(issue))issues.push(issue);
+      if(info.changes.some(c=>meta[c.field]!==c.after))issues.push('Divergência com o catálogo aprovado');
+    }
     if(guide?.rules.length&&!taxes.size)issues.push('Operação sem enquadramento no pacote');
     if(!item.description)issues.unshift('Descrição ausente');
     const xml=(doc.normalizedPayload as FormData).xmlOrigin===true;
@@ -96,7 +130,7 @@ export function FiscalGrid({docs,change,period,guide,details,fill}:Props){
   const last=Math.max(0,Math.ceil(visible.length/15)-1),current=Math.min(page,last);
   const shown=visible.slice(current*15,current*15+15);
   const row=shown.find(r=>r.id===pos)??shown[0];
-  const suggestions=row?guideItem(String(row.item.description),row.meta,row.service,guide):[];
+  const suggestions=row&&!analysis?guideItem(String(row.item.description),row.meta,row.service,guide):[];
   const hint=row?suggestOperation(String(row.item.description)):null;
   function put(d:number,doc:FormData){change(docs.map((v,j)=>j===d?doc:v));}
   function putItem(r:typeof rows[number],next:FormData){
@@ -157,11 +191,11 @@ export function FiscalGrid({docs,change,period,guide,details,fill}:Props){
         {Object.entries(changes).map(([k,v])=><span key={k}>{codeLabels[k as Code]} {String(row.meta[k]||'—')} → {v} </span>)}
         <button type="button" onClick={()=>apply(row,changes)}>Aplicar sugestão ao item</button>
       </div>)}
-      {!suggestions.length&&<p>{!guide?.sources.length?'Sem pacote aprovado com fontes para sugerir códigos.':
+      {!analysis&&!suggestions.length&&<p>{!guide?.sources.length?'Sem pacote aprovado com fontes para sugerir códigos.':
         !guide.rules.some(r=>r.description&&codes.some(k=>r.match[k]))?'O pacote não tem descrições com códigos para sugerir. Confira a classificação manualmente ou revise o pacote de regras.':
         'Sem correção inequívoca para esta descrição e operação.'}</p>}
-      <div className={s.actions}>{guide&&<strong>{guide.pack} · v{guide.version}</strong>}
-        {guide?.sources.map((ref,i)=><a key={i} target="_blank" rel="noreferrer" href={ref.url}>{ref.title} ↗</a>)}
+      <div className={s.actions}>{!analysis&&guide&&<strong>{guide.pack} · v{guide.version}</strong>}
+        {!analysis&&guide?.sources.map((ref,i)=><a key={i} target="_blank" rel="noreferrer" href={ref.url}>{ref.title} ↗</a>)}
         {!row.service&&<a target="_blank" rel="noreferrer" href="https://portalunico.siscomex.gov.br/classif/">Consultar NCM ↗</a>}
         <a href="https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp214.htm" target="_blank" rel="noreferrer">LC 214 · IBS e CBS ↗</a>
       </div>

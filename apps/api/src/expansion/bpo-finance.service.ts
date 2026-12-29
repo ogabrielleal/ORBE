@@ -1,38 +1,29 @@
+import { bpoSummary } from './bpo-summary.js';
+import { ExpansionOperations } from './expansion-operations.js';
+import { parseCents } from './validation.js';
 import { requiredRow } from '../database/required-row.js';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { TenantDatabaseService } from '../database/tenant-database.service.js';
-import { buildCashProjection, hashJson, parseCsv, parseOfx, toCents, type CashFlowItem, type ImportedBankTransaction } from './expansion.engines.js';
+import { buildCashProjection, hashJson, parseCsv, parseOfx, type CashFlowItem, type ImportedBankTransaction } from './expansion.engines.js';
 
 @Injectable()
-export class BpoFinanceService {
-  constructor(private readonly db: TenantDatabaseService) {}
-  private tenant(): string { return this.db.currentTenantId(); }
-
-  private async audit(userId: string, action: string, entityType: string, entityId: string, details: Record<string, unknown> = {}) {
-    await this.db.query(`INSERT INTO audit.events(tenant_id,actor_user_id,action_code,entity_type,entity_id,details) VALUES($1,$2,$3,$4,$5,$6::jsonb)`, [this.tenant(), userId, action, entityType, entityId, JSON.stringify(details)]);
-  }
-
-  private async emit(eventType: string, aggregateType: string, aggregateId: string, payload: Record<string, unknown>) {
-    await this.db.query(`INSERT INTO integration.outbox_events(tenant_id,event_type,aggregate_type,aggregate_id,payload) VALUES($1,$2,$3,$4,$5::jsonb)`, [this.tenant(), eventType, aggregateType, aggregateId, JSON.stringify(payload)]);
-  }
+export class BpoFinanceService extends ExpansionOperations {
+  constructor(db: TenantDatabaseService) { super(db); }
 
   async dashboard(establishmentId?: string) {
-    await this.refreshOverdue();
-    const r = await this.db.query(`SELECT
-      (SELECT count(*)::int FROM expansion.bpo_payables p WHERE p.tenant_id=$1 AND ($2::uuid IS NULL OR p.establishment_id=$2) AND p.status NOT IN ('paid','cancelled','rejected')) AS "openPayables",
-      (SELECT coalesce(sum(p.amount_cents-p.amount_paid_cents),0)::text FROM expansion.bpo_payables p WHERE p.tenant_id=$1 AND ($2::uuid IS NULL OR p.establishment_id=$2) AND p.status NOT IN ('paid','cancelled','rejected')) AS "payableBalanceCents",
-      (SELECT count(*)::int FROM expansion.bpo_receivables x WHERE x.tenant_id=$1 AND ($2::uuid IS NULL OR x.establishment_id=$2) AND x.status NOT IN ('received','cancelled')) AS "openReceivables",
-      (SELECT coalesce(sum(x.amount_cents-x.amount_received_cents),0)::text FROM expansion.bpo_receivables x WHERE x.tenant_id=$1 AND ($2::uuid IS NULL OR x.establishment_id=$2) AND x.status NOT IN ('received','cancelled')) AS "receivableBalanceCents",
-      (SELECT count(*)::int FROM expansion.bpo_bank_transactions t JOIN expansion.bpo_bank_accounts a ON a.tenant_id=t.tenant_id AND a.id=t.bank_account_id WHERE t.tenant_id=$1 AND ($2::uuid IS NULL OR a.establishment_id=$2) AND t.status='unmatched') AS "unmatchedTransactions",
-      (SELECT count(*)::int FROM expansion.bpo_payment_batches b WHERE b.tenant_id=$1 AND ($2::uuid IS NULL OR b.establishment_id=$2) AND b.status='pending_approval') AS "batchesAwaitingApproval"`, [this.tenant(), establishmentId ?? null]);
+    const r = await this.db.query(bpoSummary, [this.tenant(), establishmentId ?? null]);
     return r.rows[0];
   }
 
   async listPayables(filters: { establishmentId?: string; status?: string; limit?: number } = {}) {
-    await this.refreshOverdue();
     const limit = clampLimit(filters.limit);
-    const r = await this.db.query(`SELECT p.id,p.payable_code AS "payableCode",p.establishment_id AS "establishmentId",e.legal_name AS "establishmentName",p.payee_name AS "payeeName",p.description,p.category_code AS "categoryCode",p.competence,p.issue_date AS "issueDate",p.due_date AS "dueDate",p.amount_cents::text AS "amountCents",p.amount_paid_cents::text AS "amountPaidCents",(p.amount_cents-p.amount_paid_cents)::text AS "remainingCents",p.status,p.requested_by AS "requestedBy",p.approved_by AS "approvedBy",p.created_at AS "createdAt" FROM expansion.bpo_payables p JOIN core.establishments e ON e.tenant_id=p.tenant_id AND e.id=p.establishment_id WHERE p.tenant_id=$1 AND ($2::uuid IS NULL OR p.establishment_id=$2) AND ($3::text IS NULL OR p.status=$3) ORDER BY p.due_date,p.created_at DESC LIMIT $4`, [this.tenant(), filters.establishmentId ?? null, filters.status ?? null, limit]);
+    const r = await this.db.query(`SELECT p.id,p.payable_code AS "payableCode",p.establishment_id AS "establishmentId",e.legal_name AS "establishmentName",p.payee_name AS "payeeName",p.description,p.category_code AS "categoryCode",p.competence,p.issue_date AS "issueDate",p.due_date AS "dueDate",p.amount_cents::text AS "amountCents",p.amount_paid_cents::text AS "amountPaidCents",(p.amount_cents-p.amount_paid_cents)::text AS "remainingCents",display.status,p.requested_by AS "requestedBy",p.approved_by AS "approvedBy",p.created_at AS "createdAt" FROM expansion.bpo_payables p JOIN core.establishments e ON e.tenant_id=p.tenant_id AND e.id=p.establishment_id
+      CROSS JOIN LATERAL (SELECT CASE
+        WHEN p.status IN ('approved','scheduled','partially_paid') AND p.due_date < current_date
+          AND p.amount_paid_cents < p.amount_cents THEN 'overdue'
+        ELSE p.status END AS status) display
+      WHERE p.tenant_id=$1 AND ($2::uuid IS NULL OR p.establishment_id=$2) AND ($3::text IS NULL OR display.status=$3) ORDER BY p.due_date,p.created_at DESC LIMIT $4`, [this.tenant(), filters.establishmentId ?? null, filters.status ?? null, limit]);
     return r.rows;
   }
 
@@ -89,8 +80,12 @@ export class BpoFinanceService {
   }
 
   async listReceivables(filters: { establishmentId?: string; status?: string; limit?: number } = {}) {
-    await this.refreshOverdue();
-    const r = await this.db.query(`SELECT x.id,x.receivable_code AS "receivableCode",x.establishment_id AS "establishmentId",e.legal_name AS "establishmentName",x.payer_name AS "payerName",x.description,x.category_code AS "categoryCode",x.invoice_reference AS "invoiceReference",x.competence,x.issue_date AS "issueDate",x.due_date AS "dueDate",x.amount_cents::text AS "amountCents",x.amount_received_cents::text AS "amountReceivedCents",(x.amount_cents-x.amount_received_cents)::text AS "remainingCents",x.status,x.created_at AS "createdAt" FROM expansion.bpo_receivables x JOIN core.establishments e ON e.tenant_id=x.tenant_id AND e.id=x.establishment_id WHERE x.tenant_id=$1 AND ($2::uuid IS NULL OR x.establishment_id=$2) AND ($3::text IS NULL OR x.status=$3) ORDER BY x.due_date,x.created_at DESC LIMIT $4`, [this.tenant(), filters.establishmentId ?? null, filters.status ?? null, clampLimit(filters.limit)]);
+    const r = await this.db.query(`SELECT x.id,x.receivable_code AS "receivableCode",x.establishment_id AS "establishmentId",e.legal_name AS "establishmentName",x.payer_name AS "payerName",x.description,x.category_code AS "categoryCode",x.invoice_reference AS "invoiceReference",x.competence,x.issue_date AS "issueDate",x.due_date AS "dueDate",x.amount_cents::text AS "amountCents",x.amount_received_cents::text AS "amountReceivedCents",(x.amount_cents-x.amount_received_cents)::text AS "remainingCents",display.status,x.created_at AS "createdAt" FROM expansion.bpo_receivables x JOIN core.establishments e ON e.tenant_id=x.tenant_id AND e.id=x.establishment_id
+      CROSS JOIN LATERAL (SELECT CASE
+        WHEN x.status IN ('open','partially_received') AND x.due_date < current_date
+          AND x.amount_received_cents < x.amount_cents THEN 'overdue'
+        ELSE x.status END AS status) display
+      WHERE x.tenant_id=$1 AND ($2::uuid IS NULL OR x.establishment_id=$2) AND ($3::text IS NULL OR display.status=$3) ORDER BY x.due_date,x.created_at DESC LIMIT $4`, [this.tenant(), filters.establishmentId ?? null, filters.status ?? null, clampLimit(filters.limit)]);
     return r.rows;
   }
 
@@ -185,31 +180,80 @@ export class BpoFinanceService {
     return { importId: requiredRow(created).id, importedRows, duplicateRows, alreadyImported: false };
   }
 
-  async listBankTransactions(filters: { accountId?: string; status?: string; limit?: number } = {}) {
-    const r = await this.db.query(`SELECT t.id,t.bank_account_id AS "bankAccountId",a.account_name AS "accountName",t.external_id AS "externalId",t.posted_at AS "postedAt",t.description,t.amount_cents::text AS "amountCents",t.direction,t.status,t.matched_payable_id AS "matchedPayableId",t.matched_receivable_id AS "matchedReceivableId",t.created_at AS "createdAt" FROM expansion.bpo_bank_transactions t JOIN expansion.bpo_bank_accounts a ON a.tenant_id=t.tenant_id AND a.id=t.bank_account_id WHERE t.tenant_id=$1 AND ($2::uuid IS NULL OR t.bank_account_id=$2) AND ($3::text IS NULL OR t.status=$3) ORDER BY t.posted_at DESC,t.created_at DESC LIMIT $4`, [this.tenant(), filters.accountId ?? null, filters.status ?? null, clampLimit(filters.limit)]);
+  async listBankTransactions(filters: { establishmentId?: string; accountId?: string; status?: string; limit?: number } = {}) {
+    const r = await this.db.query(`SELECT t.id,t.bank_account_id AS "bankAccountId",a.account_name AS "accountName",t.external_id AS "externalId",t.posted_at AS "postedAt",t.description,t.amount_cents::text AS "amountCents",t.direction,t.status,t.matched_payable_id AS "matchedPayableId",t.matched_receivable_id AS "matchedReceivableId",t.created_at AS "createdAt" FROM expansion.bpo_bank_transactions t JOIN expansion.bpo_bank_accounts a ON a.tenant_id=t.tenant_id AND a.id=t.bank_account_id WHERE t.tenant_id=$1 AND ($2::uuid IS NULL OR t.bank_account_id=$2) AND ($3::text IS NULL OR t.status=$3) AND ($5::uuid IS NULL OR a.establishment_id=$5) ORDER BY t.posted_at DESC,t.created_at DESC LIMIT $4`, [this.tenant(), filters.accountId ?? null, filters.status ?? null, clampLimit(filters.limit), filters.establishmentId ?? null]);
     return r.rows;
   }
 
-  async runReconciliation(userId: string, accountId?: string) {
-    const transactions = await this.db.query(`SELECT id,bank_account_id AS "bankAccountId",posted_at AS "postedAt",amount_cents::text AS "amountCents",direction FROM expansion.bpo_bank_transactions WHERE tenant_id=$1 AND status='unmatched' AND ($2::uuid IS NULL OR bank_account_id=$2) ORDER BY posted_at,id FOR UPDATE`, [this.tenant(), accountId ?? null]);
-    let matchedPayables = 0;
-    let matchedReceivables = 0;
-    let ambiguous = 0;
-    for (const transaction of transactions.rows) {
-      const amount = BigInt(transaction.amountCents);
-      if (transaction.direction === 'debit') {
-        const candidates = await this.db.query(`SELECT p.id,p.amount_cents::text AS "amountCents",p.amount_paid_cents::text AS "amountPaidCents" FROM expansion.bpo_payables p WHERE p.tenant_id=$1 AND p.establishment_id=(SELECT a.establishment_id FROM expansion.bpo_bank_accounts a WHERE a.tenant_id=$1 AND a.id=$2) AND p.status IN ('approved','scheduled','partially_paid','overdue') AND p.amount_cents-p.amount_paid_cents=$3 AND p.due_date BETWEEN $4::date-7 AND $4::date+7`, [this.tenant(), transaction.bankAccountId, amount.toString(), transaction.postedAt]);
-        if (candidates.rowCount === 1) { await this.applyTransactionMatch(userId, transaction, 'payable', requiredRow(candidates).id); matchedPayables += 1; }
-        else if ((candidates.rowCount ?? 0) > 1) ambiguous += 1;
-      } else {
-        const candidates = await this.db.query(`SELECT r.id,r.amount_cents::text AS "amountCents",r.amount_received_cents::text AS "amountReceivedCents" FROM expansion.bpo_receivables r WHERE r.tenant_id=$1 AND r.establishment_id=(SELECT a.establishment_id FROM expansion.bpo_bank_accounts a WHERE a.tenant_id=$1 AND a.id=$2) AND r.status IN ('open','partially_received','overdue') AND r.amount_cents-r.amount_received_cents=$3 AND r.due_date BETWEEN $4::date-7 AND $4::date+7`, [this.tenant(), transaction.bankAccountId, amount.toString(), transaction.postedAt]);
-        if (candidates.rowCount === 1) { await this.applyTransactionMatch(userId, transaction, 'receivable', requiredRow(candidates).id); matchedReceivables += 1; }
-        else if ((candidates.rowCount ?? 0) > 1) ambiguous += 1;
+  async runReconciliation(userId: string, accountId: string, establishmentId?: string) {
+    if (!accountId) throw new BadRequestException('Selecione a conta para conciliar.');
+    const account = await this.db.query<{company:string}>(`SELECT a.establishment_id AS company
+      FROM expansion.bpo_bank_accounts a JOIN core.establishments e
+        ON e.tenant_id=a.tenant_id AND e.id=a.establishment_id
+      WHERE a.tenant_id=$1 AND a.id=$2 AND ($3::uuid IS NULL OR a.establishment_id=$3)
+        AND a.status='active' AND e.status='active' FOR UPDATE OF a`,
+      [this.tenant(),accountId,establishmentId ?? null]);
+    if (!account.rowCount) throw new NotFoundException('Conta ativa não encontrada para esta empresa.');
+    const company=requiredRow(account).company;
+    type Movement={id:string; bankAccountId:string; postedAt:string; amountCents:string; direction:'credit'|'debit'; day:number};
+    type Candidate={id:string; amount:string; day:number; direction:'credit'|'debit'};
+    let cursor:Movement | undefined;
+    let matchedPayables=0, matchedReceivables=0, ambiguous=0, scanned=0;
+    while (true) {
+      const result: {rows:Movement[]} = await this.db.query<Movement>(`
+        SELECT id, bank_account_id AS "bankAccountId", posted_at::text AS "postedAt",
+          amount_cents::text AS "amountCents", direction, posted_at-DATE '2000-01-01' AS day
+        FROM expansion.bpo_bank_transactions
+        WHERE tenant_id=$1 AND bank_account_id=$2 AND status='unmatched'
+          AND ($3::date IS NULL OR (posted_at,id)>($3::date,$4::uuid))
+        ORDER BY posted_at,id LIMIT 250 FOR UPDATE`,
+        [this.tenant(),accountId,cursor?.postedAt ?? null,cursor?.id ?? null]);
+      const rows=result.rows;
+      if (!rows.length) break;
+      cursor=rows[rows.length-1]!;
+      scanned+=rows.length;
+      const amounts=(direction:Movement['direction'])=>[...new Set(rows.filter(t=>t.direction===direction).map(t=>t.amountCents))];
+      const targets=await this.db.query<Candidate>(`
+        SELECT id,(amount_cents-amount_paid_cents)::text AS amount,due_date-DATE '2000-01-01' AS day,'debit' AS direction
+          FROM expansion.bpo_payables WHERE tenant_id=$1 AND establishment_id=$2
+          AND status IN ('approved','scheduled','partially_paid','overdue')
+          AND due_date BETWEEN $3::date-7 AND $4::date+7 AND amount_cents-amount_paid_cents=ANY($5::bigint[])
+        UNION ALL
+        SELECT id,(amount_cents-amount_received_cents)::text,due_date-DATE '2000-01-01','credit'
+          FROM expansion.bpo_receivables WHERE tenant_id=$1 AND establishment_id=$2
+          AND status IN ('open','partially_received','overdue')
+          AND due_date BETWEEN $3::date-7 AND $4::date+7 AND amount_cents-amount_received_cents=ANY($6::bigint[])`,
+        [this.tenant(),company,rows[0]!.postedAt,cursor.postedAt,amounts('debit'),amounts('credit')]);
+      const index=new Map<string,Candidate[]>();
+      for (const row of targets.rows) {
+        const key=[row.direction,row.amount,row.day].join('/');
+        const entries=index.get(key) ?? [];
+        entries.push(row);
+        index.set(key,entries);
       }
+      for (const movement of rows) {
+        let single:Candidate | undefined;
+        let count=0;
+        for (let d=movement.day-7; d<=movement.day+7 && count<2; d++) {
+          const entries=index.get([movement.direction,movement.amountCents,d].join('/'));
+          if (!entries) continue;
+          count+=entries.length;
+          single=entries[0];
+        }
+        if (count>1) { ambiguous++; continue; }
+        if (!single) continue;
+        // Recheck company, status and balance under lock before recording a payment.
+        const debit=movement.direction==='debit';
+        await this.applyTransactionMatch(userId,movement,debit?'payable':'receivable',single.id);
+        index.delete([single.direction,single.amount,single.day].join('/'));
+        if (debit) matchedPayables++; else matchedReceivables++;
+      }
+      if (rows.length<250) break;
     }
-    await this.audit(userId, 'expansion.bpo.reconciliation.run', 'bpo_bank_account', accountId ?? 'all', { matchedPayables, matchedReceivables, ambiguous, scanned: transactions.rowCount ?? 0 });
-    await this.emit('expansion.bpo.reconciliation.completed', 'bpo_bank_account', accountId ?? 'all', { matchedPayables, matchedReceivables, ambiguous, scanned: transactions.rowCount ?? 0 });
-    return { scanned: transactions.rowCount ?? 0, matchedPayables, matchedReceivables, ambiguous, unmatched: (transactions.rowCount ?? 0) - matchedPayables - matchedReceivables };
+    const totals={matchedPayables,matchedReceivables,ambiguous,scanned};
+    await this.audit(userId,'expansion.bpo.reconciliation.run','bpo_bank_account',accountId,totals);
+    await this.emit('expansion.bpo.reconciliation.completed','bpo_bank_account',accountId,totals);
+    return {...totals,unmatched:scanned-matchedPayables-matchedReceivables};
   }
 
   async matchTransaction(userId: string, transactionId: string, input: { targetType: 'payable' | 'receivable'; targetId: string }) {
@@ -221,11 +265,12 @@ export class BpoFinanceService {
   }
 
   private async applyTransactionMatch(userId: string, transaction: any, targetType: 'payable' | 'receivable', targetId: string) {
+    if (targetType!=='payable' && targetType!=='receivable') throw new BadRequestException('Tipo de conciliação inválido.');
     const amount = BigInt(transaction.amountCents);
     if (targetType === 'payable') {
       if (transaction.direction !== 'debit') throw new ConflictException('Débitos bancários só podem ser conciliados com contas a pagar.');
       const payable = await this.db.query(`SELECT p.id,p.amount_cents,p.amount_paid_cents,p.status,p.due_date FROM expansion.bpo_payables p JOIN expansion.bpo_bank_accounts a ON a.tenant_id=p.tenant_id AND a.establishment_id=p.establishment_id WHERE p.tenant_id=$1 AND p.id=$2 AND a.id=$3 FOR UPDATE`, [this.tenant(), targetId, transaction.bankAccountId]);
-      if (!payable.rowCount || !['approved', 'scheduled', 'partially_paid'].includes(requiredRow(payable).status)) throw new ConflictException('Conta a pagar não encontrada, não aprovada ou de outro estabelecimento.');
+      if (!payable.rowCount || !['approved', 'scheduled', 'partially_paid', 'overdue'].includes(requiredRow(payable).status)) throw new ConflictException('Conta a pagar não encontrada, não aprovada ou de outro estabelecimento.');
       if (BigInt(requiredRow(payable).amount_cents) - BigInt(requiredRow(payable).amount_paid_cents) !== amount) throw new ConflictException('O valor da movimentação não corresponde exatamente ao saldo da conta a pagar.');
       await this.db.query(`INSERT INTO expansion.bpo_payments(tenant_id,payable_id,bank_transaction_id,amount_cents,paid_at,external_reference,recorded_by) VALUES($1,$2,$3,$4,$5,$6,$7)`, [this.tenant(), targetId, transaction.id, amount.toString(), transaction.postedAt, `BANK-${transaction.id}`, userId]);
       await this.db.query(`UPDATE expansion.bpo_payables SET amount_paid_cents=amount_cents,status='paid',updated_at=now() WHERE tenant_id=$1 AND id=$2`, [this.tenant(), targetId]);
@@ -243,13 +288,13 @@ export class BpoFinanceService {
     }
   }
 
-  async listPaymentBatches(limit?: number) {
-    const r = await this.db.query(`SELECT b.id,b.batch_code AS "batchCode",b.establishment_id AS "establishmentId",e.legal_name AS "establishmentName",b.status,b.total_cents::text AS "totalCents",b.requested_by AS "requestedBy",b.approved_by AS "approvedBy",b.approved_at AS "approvedAt",b.exported_at AS "exportedAt",b.created_at AS "createdAt",(SELECT count(*)::int FROM expansion.bpo_payment_batch_items i WHERE i.tenant_id=b.tenant_id AND i.batch_id=b.id) AS "itemCount" FROM expansion.bpo_payment_batches b JOIN core.establishments e ON e.tenant_id=b.tenant_id AND e.id=b.establishment_id WHERE b.tenant_id=$1 ORDER BY b.created_at DESC LIMIT $2`, [this.tenant(), clampLimit(limit)]);
+  async listPaymentBatches(limit?: number, establishmentId?: string) {
+    const r = await this.db.query(`SELECT b.id,b.batch_code AS "batchCode",b.establishment_id AS "establishmentId",e.legal_name AS "establishmentName",b.status,b.total_cents::text AS "totalCents",b.requested_by AS "requestedBy",b.approved_by AS "approvedBy",b.approved_at AS "approvedAt",b.exported_at AS "exportedAt",b.created_at AS "createdAt",(SELECT count(*)::int FROM expansion.bpo_payment_batch_items i WHERE i.tenant_id=b.tenant_id AND i.batch_id=b.id) AS "itemCount" FROM expansion.bpo_payment_batches b JOIN core.establishments e ON e.tenant_id=b.tenant_id AND e.id=b.establishment_id WHERE b.tenant_id=$1 AND ($3::uuid IS NULL OR b.establishment_id=$3) ORDER BY b.created_at DESC LIMIT $2`, [this.tenant(), clampLimit(limit), establishmentId ?? null]);
     return r.rows;
   }
 
-  async getPaymentBatch(id: string) {
-    const batch = await this.db.query(`SELECT b.id,b.batch_code AS "batchCode",b.establishment_id AS "establishmentId",e.legal_name AS "establishmentName",b.status,b.total_cents::text AS "totalCents",b.requested_by AS "requestedBy",b.approved_by AS "approvedBy",b.execution_reference AS "executionReference",b.execution_proof_document_id AS "executionProofDocumentId",b.created_at AS "createdAt" FROM expansion.bpo_payment_batches b JOIN core.establishments e ON e.tenant_id=b.tenant_id AND e.id=b.establishment_id WHERE b.tenant_id=$1 AND b.id=$2`, [this.tenant(), id]);
+  async getPaymentBatch(id: string, establishmentId?: string) {
+    const batch = await this.db.query(`SELECT b.id,b.batch_code AS "batchCode",b.establishment_id AS "establishmentId",e.legal_name AS "establishmentName",b.status,b.total_cents::text AS "totalCents",b.requested_by AS "requestedBy",b.approved_by AS "approvedBy",b.execution_reference AS "executionReference",b.execution_proof_document_id AS "executionProofDocumentId",b.created_at AS "createdAt" FROM expansion.bpo_payment_batches b JOIN core.establishments e ON e.tenant_id=b.tenant_id AND e.id=b.establishment_id WHERE b.tenant_id=$1 AND b.id=$2 AND ($3::uuid IS NULL OR b.establishment_id=$3)`, [this.tenant(), id, establishmentId ?? null]);
     if (!batch.rowCount) throw new NotFoundException('Lote de pagamentos não encontrado.');
     const items = await this.db.query(`SELECT i.payable_id AS "payableId",p.payable_code AS "payableCode",p.payee_name AS "payeeName",i.amount_cents::text AS "amountCents",p.due_date AS "dueDate",p.status AS "payableStatus" FROM expansion.bpo_payment_batch_items i JOIN expansion.bpo_payables p ON p.tenant_id=i.tenant_id AND p.id=i.payable_id WHERE i.tenant_id=$1 AND i.batch_id=$2 ORDER BY p.due_date,p.payee_name`, [this.tenant(), id]);
     return { ...batch.rows[0], items: items.rows };
@@ -328,7 +373,6 @@ export class BpoFinanceService {
   }
 
   async createCashForecast(userId: string, input: { establishmentId: string; startDate: string; days: number; openingCashCents: string | number; assumptions?: Record<string, unknown> }) {
-    await this.refreshOverdue();
     await this.assertEstablishment(input.establishmentId);
     this.assertDate(input.startDate, 'startDate');
     let projection: ReturnType<typeof buildCashProjection>;
@@ -356,19 +400,11 @@ export class BpoFinanceService {
     return r.rows;
   }
 
-  private async refreshOverdue() {
-    await this.db.query(`UPDATE expansion.bpo_payables SET status='overdue',updated_at=now() WHERE tenant_id=$1 AND status IN ('approved','scheduled','partially_paid') AND due_date<current_date AND amount_paid_cents<amount_cents`, [this.tenant()]);
-    await this.db.query(`UPDATE expansion.bpo_receivables SET status='overdue',updated_at=now() WHERE tenant_id=$1 AND status IN ('open','partially_received') AND due_date<current_date AND amount_received_cents<amount_cents`, [this.tenant()]);
-  }
-
   private async assertEstablishment(id: string) {
     const r = await this.db.query(`SELECT id FROM core.establishments WHERE tenant_id=$1 AND id=$2 AND status='active'`, [this.tenant(), id]);
     if (!r.rowCount) throw new NotFoundException('Estabelecimento ativo não encontrado nesta carteira.');
   }
-  private async assertDocument(id: string) {
-    const r = await this.db.query(`SELECT id FROM docs.documents WHERE tenant_id=$1 AND id=$2 AND status='active'`, [this.tenant(), id]);
-    if (!r.rowCount) throw new NotFoundException('Documento ativo não encontrado no GED deste escritório.');
-  }
+
   private async assertBankTransaction(id: string, direction: 'credit' | 'debit', amount: bigint, establishmentId: string) {
     const r = await this.db.query(`SELECT t.id,t.amount_cents::text AS "amountCents",t.direction,t.status,a.establishment_id AS "establishmentId" FROM expansion.bpo_bank_transactions t JOIN expansion.bpo_bank_accounts a ON a.tenant_id=t.tenant_id AND a.id=t.bank_account_id WHERE t.tenant_id=$1 AND t.id=$2 FOR UPDATE`, [this.tenant(), id]);
     if (!r.rowCount || requiredRow(r).status !== 'unmatched' || requiredRow(r).direction !== direction || BigInt(requiredRow(r).amountCents) !== amount || requiredRow(r).establishmentId !== establishmentId) throw new ConflictException('A movimentação bancária deve estar sem conciliação, pertencer ao mesmo estabelecimento, ter a direção correta e corresponder exatamente ao valor.');
@@ -383,8 +419,3 @@ export class BpoFinanceService {
 
 function clampLimit(value?: number): number { return Math.max(1, Math.min(Number.isInteger(value) ? Number(value) : 50, 200)); }
 function csvEscape(value: unknown): string { const text = String(value ?? ''); return /[;"\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text; }
-
-function parseCents(value: string | number | bigint, field = 'amountCents'): bigint {
-  try { return toCents(value, field); }
-  catch (error) { throw new BadRequestException(error instanceof Error ? error.message : 'Valor monetário inválido.'); }
-}

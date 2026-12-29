@@ -31,6 +31,20 @@ test('Jornada 3 binds the QR to the checkout and the authorized monthly amount',
   await assert.rejects(bank.read(o,true));
   assert.equal(await bank.read(o),'review');
 });
+test('Oferta de lançamento · autorização variável, duas tarifas e nenhum valor arbitrário',async()=>{
+  const bank=new Stub(),promo={...o,amount_cents:9990,regular_cents:14990};
+  bank.reply.push({id:7},{idRec:o.rec_id});
+  await bank.create(promo,o.first_due);
+  const data=bank.calls[1]!.data;
+  assert.deepEqual(data.valor,{valorMinimoRecebedor:'149.90'});
+  const rec={...data,idRec:o.rec_id,status:'APROVADA'};
+  bank.reply.push(rec,{...rec,valor:{valorRec:'99.90'}});
+  assert.equal(await bank.read(promo),'APROVADA');
+  assert.equal(await bank.read(promo),'review');
+  for(const amount_cents of [9990,14990])await bank.issue(promo,{...r,amount_cents});
+  assert.deepEqual(bank.calls.slice(-2).map(c=>c.data.valor.original),['99.90','149.90']);
+  await assert.rejects(bank.issue(promo,{...r,amount_cents:19990}));
+});
 test('Scheduled bill and cancellations reuse the bank identifiers and verify settlement',async()=>{
   const bank=new Stub();
   await bank.issue(o,r);

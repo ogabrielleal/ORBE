@@ -1,3 +1,4 @@
+import { env } from '../config/env.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { Pool } from 'pg';
 import { DATABASE_POOL } from '../database/database.constants.js';
@@ -46,9 +47,11 @@ export class IdentityService {
            FROM core.tenant_memberships m
            JOIN core.tenants t ON t.id = m.tenant_id
           WHERE m.user_id = $1
-            AND m.status = 'active'
+            AND m.status = 'active' AND t.status = 'active'
+            AND t.deployment_mode = $2 AND ($3::uuid IS NULL OR t.id=$3)
+            AND core.has_active_tenant_membership(m.tenant_id)
           ORDER BY m.joined_at ASC NULLS LAST, t.legal_name, m.tenant_id`,
-        [userId]
+        [userId, env.ORBE_DEPLOYMENT_MODE, env.ORBE_DEPLOYMENT_MODE==='dedicated' ? env.ORBE_ALLOWED_TENANT_ID : null]
       );
       return result.rows.map((row) => ({
         tenantId: row.tenant_id,

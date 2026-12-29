@@ -9,14 +9,15 @@ import { syncMandates } from './pix-scheduler.js';
 import { addBillingInterval } from './saas-billing.rules.js';
 
 const unavailable=()=>new ServiceUnavailableException('Pix indisponível no momento. Nenhum pagamento é necessário para solicitar uma proposta.');
-const offers=['pix-essencial','pix-equipe','pix-escritorio'];
-const selectPlans=`SELECT p.code,p.name,v.id,v.amount_cents::int AS cents,v.max_users AS users,
+const offers=['pix-essencial','pix-profissional','pix-escritorio','pix-enterprise'];
+const selectPlans=`SELECT p.code,p.name,v.id,(v.metadata->>'launchCents')::int AS cents,v.amount_cents::int AS "regularCents",
+  (v.metadata->>'launchMonths')::int AS months,v.max_users AS users,
   v.max_establishments AS companies,(v.max_storage_bytes/1073741824)::int AS gb
   FROM saas.plan_versions v JOIN saas.plans p ON p.id=v.plan_id
-  WHERE p.code=ANY($1) AND p.status='active' AND v.version=1 AND v.status='published'
+  WHERE p.code=ANY($1) AND p.status='active' AND v.metadata->>'campaign'='launch-v1' AND v.status='published'
     AND v.currency='BRL' AND v.billing_interval='month' AND v.tax_rate_bps=0 AND v.trial_days=0
   ORDER BY v.amount_cents`;
-type Plan={id:string;code:string;name:string;cents:number;users:number;companies:number;gb:number};
+type Plan={id:string;code:string;name:string;cents:number;regularCents:number;months:number;users:number;companies:number;gb:number};
 type Input={automatic?:unknown;legalName?:unknown;cnpj?:unknown;plan?:unknown;cents?:unknown};
 const conflict=()=>new ConflictException('Já existe um cadastro ou pedido para este CNPJ. Confira o escritório ou procure o atendimento.');
 
@@ -76,7 +77,7 @@ export class PixCheckoutService {
         [randomBytes(16).toString('hex'),this.bank.mode,owner,name,cnpj,plan.id,plan.cents]);
       if(auto)await this.db.query(`INSERT INTO saas.pix_mandates(contract,first_due)
         VALUES($1,((now() AT TIME ZONE 'America/Sao_Paulo')::date+interval '1 month')::date)`,[result.rows[0]!.txid]);
-      return {order:result.rows[0]!,create:true};
+      return {order:{...result.rows[0]!,regular_cents:plan.regularCents},create:true};
     });
     if(create)await this.sync(order,true);
     return this.view(await this.admin(()=>this.find(order.txid,owner)));
@@ -119,6 +120,7 @@ export class PixCheckoutService {
             mandate.rec_id=rec;
           }
           if(!mandate.rec_id)return;
+          if(!order.regular_cents)order.regular_cents=await this.admin(async()=>Number((await this.db.query('SELECT amount_cents FROM saas.plan_versions WHERE id=$1',[order.plan_version_id])).rows[0]?.amount_cents));
           result={...result,code:await this.recurring.read({...order,...mandate},true)};
         }
       }
@@ -149,13 +151,18 @@ export class PixCheckoutService {
         return;
       }
       await this.db.query('SELECT pg_advisory_xact_lock(22,hashtext($1))',[o.cnpj]);
-      const plans=(await this.db.query<Plan>(selectPlans,[offers])).rows;
-      if(!plans.some(p=>p.id===o.plan_version_id&&p.cents===o.amount_cents)||
+      // Reconcile the immutable offer captured by the order, including outstanding legacy QR codes.
+      const plan=(await this.db.query(`SELECT v.amount_cents::int regular,
+        coalesce((v.metadata->>'launchCents')::int,v.amount_cents)::int quoted
+        FROM saas.plan_versions v JOIN saas.plans p ON p.id=v.plan_id
+        WHERE v.id=$1 AND p.code=ANY($2) AND v.billing_interval='month' AND v.currency='BRL'`,
+        [o.plan_version_id,[...offers,'pix-equipe']])).rows[0];
+      if(!plan||plan.quoted!==o.amount_cents||
         (await this.db.query('SELECT 1 FROM core.tenants WHERE cnpj=$1',[o.cnpj])).rowCount){
         await this.db.query("UPDATE saas.pix_orders SET status='review',pix_code=NULL WHERE txid=$1",[o.txid]);
         return;
       }
-      await this.activate(o,result.receipt,result.paidAt);
+      await this.activate({...o,regular_cents:plan.regular},result.receipt,result.paidAt);
     });
   }
 
@@ -168,11 +175,14 @@ export class PixCheckoutService {
       VALUES ($1,$2,'active','inter_pix',$3,$4,$5) RETURNING id`,[tenant,o.plan_version_id,paid,end,env.ORBE_AUTOMATION_USER_ID])).rows[0]!.id;
     await this.db.query('SELECT saas.apply_subscription_limits($1,$2)',[tenant,o.plan_version_id]);
     const invoice=(await this.db.query<{id:string}>(`INSERT INTO saas.invoices (tenant_id,subscription_id,invoice_number,
-      period_start,period_end,status,currency,subtotal_cents,total_cents,paid_cents,due_date,paid_at)
-      VALUES ($1,$2,'ORBE-PIX-'||nextval('saas.invoice_number_seq'),$3,$4,'paid','BRL',$5,$5,$5,current_date,$3) RETURNING id`,
-      [tenant,sub,paid,end,o.amount_cents])).rows[0]!.id;
+      period_start,period_end,status,currency,subtotal_cents,discount_cents,total_cents,paid_cents,due_date,paid_at)
+      VALUES ($1,$2,'ORBE-PIX-'||nextval('saas.invoice_number_seq'),$3,$4,'paid','BRL',$6,$7,$5,$5,current_date,$3) RETURNING id`,
+      [tenant,sub,paid,end,o.amount_cents,o.regular_cents,o.regular_cents!-o.amount_cents])).rows[0]!.id;
     await this.db.query(`INSERT INTO saas.invoice_lines(tenant_id,invoice_id,line_type,description,quantity,unit_amount_cents,amount_cents)
-      VALUES ($1,$2,'plan','Primeira mensalidade ORBE',1,$3,$3)`,[tenant,invoice,o.amount_cents]);
+      VALUES ($1,$2,'plan','Primeira mensalidade ORBE',1,$3,$3)`,[tenant,invoice,o.regular_cents]);
+    if(o.regular_cents!>o.amount_cents)await this.db.query(`INSERT INTO saas.invoice_lines
+      (tenant_id,invoice_id,line_type,description,quantity,unit_amount_cents,amount_cents)
+      VALUES($1,$2,'discount','Lançamento · mensalidade 1 de 6',1,$3,$3)`,[tenant,invoice,o.amount_cents-o.regular_cents!]);
     await this.db.query(`INSERT INTO saas.payment_attempts(tenant_id,invoice_id,provider_code,payment_method_type,
       status,amount_cents,currency,provider_payment_id,idempotency_key)
       VALUES ($1,$2,'inter_pix','pix','approved',$3,'BRL',$4,$5)`,[tenant,invoice,o.amount_cents,receipt,o.txid]);

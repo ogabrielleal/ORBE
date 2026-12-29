@@ -9,10 +9,10 @@ import { ExpansionService } from './expansion.service.js';
 export class ExpansionController {
   constructor(private readonly service: ExpansionService) {}
 
-  @Get('dashboard') @RequirePermissions('expansion.read') dashboard() { return this.service.dashboard(); }
-  @Get('engagements') @RequirePermissions('expansion.read') listEngagements(@Query('serviceType') serviceType?: string, @Query('status') status?: string, @Query('limit') limit?: string) { return this.service.listEngagements({ serviceType, status, limit: Number(limit ?? 50) }); }
+  @Get('dashboard') @RequirePermissions('expansion.read') dashboard(@Query('establishmentId') establishmentId?: string) { return this.service.dashboard(establishmentId); }
+  @Get('engagements') @RequirePermissions('expansion.read') listEngagements(@Query('establishmentId') establishmentId?: string, @Query('serviceType') serviceType?: string, @Query('status') status?: string, @Query('limit') limit?: string) { return this.service.listEngagements({ establishmentId, serviceType, status, limit: Number(limit ?? 50) }); }
   @Post('engagements') @RequirePermissions('expansion.engagement.manage') createEngagement(@Req() req: AuthenticatedRequest, @Body() body: any) { return this.service.createEngagement(req.user!.id, body); }
-  @Get('engagements/:id') @RequirePermissions('expansion.read') getEngagement(@Param('id') id: string) { return this.service.getEngagement(id); }
+  @Get('engagements/:id') @RequirePermissions('expansion.read') getEngagement(@Param('id') id: string, @Query('establishmentId') establishmentId?: string) { return this.service.getEngagement(id, establishmentId); }
   @Post('engagements/:id/transitions') @RequirePermissions('expansion.engagement.manage') transition(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: any) { return this.service.transitionEngagement(req.user!.id, id, body.toStatus, body.reason); }
   @Patch('engagements/:engagementId/checklist/:itemId') @RequirePermissions('expansion.engagement.manage') checklist(@Req() req: AuthenticatedRequest, @Param('engagementId') engagementId: string, @Param('itemId') itemId: string, @Body() body: any) { return this.service.updateChecklistItem(req.user!.id, engagementId, itemId, body); }
 

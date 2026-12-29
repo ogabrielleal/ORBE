@@ -4,7 +4,9 @@ Monorepositório com API NestJS, frontend Next.js, PostgreSQL, autenticação Ke
 
 - [Guia dos três módulos, padrões e comparação de competências](docs/GUIA_CALCULOS.md)
 - [Auditoria de cálculos fiscais, folha e convenções](docs/AUDITORIA_MOTORES.md)
-- [Inventário das 12 telas](docs/INVENTARIO_TELAS.md)
+- [Autorização, isolamento e testes de carga](docs/ACESSO_E_CARGA.md) · [Matriz das 487 rotas](docs/PERMISSOES_API.tsv)
+- [Plano de melhorias, medições e testes dos 25 módulos](docs/PLANO_MELHORIAS_ORBE.md)
+- [Inventário inicial de telas](docs/INVENTARIO_TELAS.md)
 - [Validação técnica e limites da entrega](docs/VALIDACAO_LOCAL.md)
 - [Checklist para integrações oficiais](docs/official-layouts/P3_OFFICIAL_HOMOLOGATION_CHECKLIST.md)
 

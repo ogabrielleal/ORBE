@@ -46,6 +46,7 @@ export class OidcAuthGuard implements CanActivate {
         issuer: env.OIDC_ISSUER_URL,
         audience: env.OIDC_AUDIENCE,
         algorithms: ['RS256'],
+        requiredClaims: ['exp', 'sub'],
         clockTolerance: 5
       });
       if (typeof payload.sub !== 'string' || payload.sub.length === 0) {

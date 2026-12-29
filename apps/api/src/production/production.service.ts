@@ -31,7 +31,7 @@ export class ProductionService {
     if(!access.rowCount) throw new NotFoundException('Tarefa não encontrada ou fora do departamento autorizado.');
   }
   private async ensureDocumentAccess(documentId:string,departmentCode?:string) {
-    const access=await this.db.query(`SELECT 1 FROM docs.documents d WHERE d.tenant_id=$1 AND d.id=$2 AND d.status='active'
+    const access=await this.db.query(`SELECT 1 FROM docs.documents d WHERE d.tenant_id=$1 AND d.id=$2 AND d.status='active' AND d.scan_status='clean'
       AND (d.department_code='GENERAL' OR $3::text IS NULL OR d.department_code=$3)
       AND EXISTS(SELECT 1 FROM core.membership_roles mr WHERE mr.tenant_id=d.tenant_id AND mr.user_id=core.current_user_id() AND (mr.department_code IN ('ALL','ADMIN') OR mr.department_code=d.department_code OR d.department_code='GENERAL'))
       AND (d.classification<>'sensitive' OR EXISTS(SELECT 1 FROM core.membership_roles sm JOIN core.roles sr ON sr.id=sm.role_id WHERE sm.tenant_id=d.tenant_id AND sm.user_id=core.current_user_id() AND (sr.code IN ('partner-admin','orbe-manager','orbe-coordinator') OR (sm.department_code='PAYROLL' AND sr.code IN ('orbe-analyst','orbe-reviewer')))))`,[this.tenant(),documentId,departmentCode??null]);
@@ -200,7 +200,7 @@ export class ProductionService {
       FROM docs.documents d
       WHERE d.tenant_id=$1
         AND ((($2::uuid[] IS NULL OR ($4 AND d.id=ANY($2))) AND d.status IN ('active','archived'))
-          OR (d.id=ANY($2::uuid[]) AND d.status='active' AND saas.has_feature('documents.storage')))
+          OR (d.id=ANY($2::uuid[]) AND d.status='active' AND d.scan_status='clean' AND saas.has_feature('documents.storage')))
         AND EXISTS (
           SELECT 1 FROM core.membership_roles mr
           JOIN core.roles r ON r.id=mr.role_id

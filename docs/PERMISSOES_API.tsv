@@ -1,0 +1,488 @@
+Método	Rota	Escopo	Permissões	Plano	Arquivo	Controlador	Função
+DELETE	/modules/:module/:resource/:id	tenant	modules.delete		modules/modules.controller.ts	ModulesController	remove
+DELETE	/tenants/current/client-accounts/:id	tenant	portfolio.delete		portfolio/client-accounts.controller.ts	ClientAccountsController	remove
+DELETE	/tenants/current/establishments/:id	tenant	portfolio.delete		portfolio/establishments.controller.ts	EstablishmentsController	remove
+GET	/admin/platform/integration-settings	platform			admin/platform-admin.controller.ts	PlatformAdminController	settings
+GET	/admin/platform/service-inquiries	platform			admin/platform-admin.controller.ts	PlatformAdminController	inquiries
+GET	/admin/platform/tenants	platform			admin/platform-admin.controller.ts	PlatformAdminController	list
+GET	/checkout/pix/plans	public			saas/pix-checkout.controller.ts	PixCheckoutController	plans
+GET	/health	public			health/health.controller.ts	HealthController	getHealth
+GET	/health/ready	public			health/health.controller.ts	HealthController	getReadiness
+GET	/me	identity			identity/me.controller.ts	MeController	getMe
+GET	/modules	member			modules/modules.controller.ts	ModulesController	list
+GET	/modules/:module/:resource	tenant	modules.read		modules/modules.controller.ts	ModulesController	listRecords
+GET	/modules/:module/:resource/:id	tenant	modules.read		modules/modules.controller.ts	ModulesController	get
+GET	/platform/company-finance/accounts	platform			management/management.controller.ts	CompanyFinanceController	accounts
+GET	/platform/company-finance/bank-transactions	platform			management/management.controller.ts	CompanyFinanceController	bankTransactions
+GET	/platform/company-finance/budget-variance	platform			management/management.controller.ts	CompanyFinanceController	budgetVariance
+GET	/platform/company-finance/budgets	platform			management/management.controller.ts	CompanyFinanceController	budgets
+GET	/platform/company-finance/cashflow	platform			management/management.controller.ts	CompanyFinanceController	cashflow
+GET	/platform/company-finance/cost-centers	platform			management/management.controller.ts	CompanyFinanceController	costCenters
+GET	/platform/company-finance/dashboard	platform			management/management.controller.ts	CompanyFinanceController	dashboard
+GET	/platform/company-finance/dre	platform			management/management.controller.ts	CompanyFinanceController	dre
+GET	/platform/company-finance/entries	platform			management/management.controller.ts	CompanyFinanceController	entries
+GET	/platform/hr/dashboard	platform			management/management.controller.ts	InternalHrController	dashboard
+GET	/platform/hr/employees	platform			management/management.controller.ts	InternalHrController	employees
+GET	/platform/hr/performance-reviews	platform			management/management.controller.ts	InternalHrController	performanceList
+GET	/platform/hr/positions	platform			management/management.controller.ts	InternalHrController	positions
+GET	/platform/hr/requisitions	platform			management/management.controller.ts	InternalHrController	requisitions
+GET	/platform/hr/training	platform			management/management.controller.ts	InternalHrController	trainingList
+GET	/platform/itsm/assets	platform			management/management.controller.ts	InternalItsmController	assets
+GET	/platform/itsm/backups	platform			management/management.controller.ts	InternalItsmController	backups
+GET	/platform/itsm/changes	platform			management/management.controller.ts	InternalItsmController	changes
+GET	/platform/itsm/dashboard	platform			management/management.controller.ts	InternalItsmController	dashboard
+GET	/platform/itsm/licenses	platform			management/management.controller.ts	InternalItsmController	licenses
+GET	/platform/itsm/tickets	platform			management/management.controller.ts	InternalItsmController	tickets
+GET	/platform/itsm/tickets/:id/comments	platform			management/management.controller.ts	InternalItsmController	comments
+GET	/platform/saas/addons	platform			saas/saas-billing.controller.ts	SaasAdminController	addons
+GET	/platform/saas/billing-cycle/runs	platform			saas/saas-billing.controller.ts	SaasAdminController	cycleRuns
+GET	/platform/saas/dashboard	platform			saas/saas-billing.controller.ts	SaasAdminController	dashboard
+GET	/platform/saas/features	platform			saas/saas-billing.controller.ts	SaasAdminController	features
+GET	/platform/saas/invoices	platform			saas/saas-billing.controller.ts	SaasAdminController	invoices
+GET	/platform/saas/payment-attempts	platform			saas/saas-billing.controller.ts	SaasAdminController	paymentAttempts
+GET	/platform/saas/payment-refunds	platform			saas/saas-billing.controller.ts	SaasAdminController	paymentRefunds
+GET	/platform/saas/plans	platform			saas/saas-billing.controller.ts	SaasAdminController	plans
+GET	/platform/saas/promo-codes	platform			saas/saas-billing.controller.ts	SaasAdminController	promoCodes
+GET	/platform/saas/subscriptions	platform			saas/saas-billing.controller.ts	SaasAdminController	subscriptions
+GET	/platform/saas/usage	platform			saas/saas-billing.controller.ts	SaasAdminController	usage
+GET	/platform/technology/bi/dashboard	platform			technology/technology.controller.ts	TechnologyController	biDashboard
+GET	/platform/technology/bi/dashboards	platform			technology/technology.controller.ts	TechnologyController	dashboards
+GET	/platform/technology/bi/report-runs	platform			technology/technology.controller.ts	TechnologyController	reportRuns
+GET	/platform/technology/bi/report-runs/:id	platform			technology/technology.controller.ts	TechnologyController	reportRunDetails
+GET	/platform/technology/dashboard	platform			technology/technology.controller.ts	TechnologyController	dashboard
+GET	/platform/technology/integrations/connections	platform			technology/technology.controller.ts	TechnologyController	connections
+GET	/platform/technology/integrations/providers	platform			technology/technology.controller.ts	TechnologyController	providers
+GET	/platform/technology/integrations/runs	platform			technology/technology.controller.ts	TechnologyController	runs
+GET	/platform/technology/integrations/webhooks	platform			technology/technology.controller.ts	TechnologyController	webhooks
+GET	/platform/technology/itsm/maintenance-windows	platform			technology/technology.controller.ts	TechnologyController	maintenance
+GET	/platform/technology/itsm/sla-policies	platform			technology/technology.controller.ts	TechnologyController	slaPolicies
+GET	/platform/technology/itsm/tickets/:id/history	platform			technology/technology.controller.ts	TechnologyController	ticketHistory
+GET	/platform/technology/knowledge/articles	platform			technology/technology.controller.ts	TechnologyController	articles
+GET	/platform/technology/knowledge/articles/:id	platform			technology/technology.controller.ts	TechnologyController	getArticle
+GET	/platform/technology/notifications/deliveries	platform			technology/technology.controller.ts	TechnologyController	deliveries
+GET	/platform/technology/notifications/inbox	platform			technology/technology.controller.ts	TechnologyController	inbox
+GET	/platform/technology/notifications/templates	platform			technology/technology.controller.ts	TechnologyController	templates
+GET	/tenants/current	tenant	tenant.read		tenants/tenants.controller.ts	TenantsController	getCurrent
+GET	/tenants/current/billing/addons	tenant	billing.read		saas/saas-billing.controller.ts	SaasPartnerController	addons
+GET	/tenants/current/billing/addons/active	tenant	billing.read		saas/saas-billing.controller.ts	SaasPartnerController	activeAddons
+GET	/tenants/current/billing/entitlements	tenant	billing.read		saas/saas-billing.controller.ts	SaasPartnerController	entitlements
+GET	/tenants/current/billing/invoices	tenant	billing.read		saas/saas-billing.controller.ts	SaasPartnerController	invoices
+GET	/tenants/current/billing/invoices/:id	tenant	billing.read		saas/saas-billing.controller.ts	SaasPartnerController	invoice
+GET	/tenants/current/billing/payment-methods	tenant	billing.read		saas/saas-billing.controller.ts	SaasPartnerController	paymentMethods
+GET	/tenants/current/billing/plans	tenant	billing.read		saas/saas-billing.controller.ts	SaasPartnerController	plans
+GET	/tenants/current/billing/subscription	tenant	billing.read		saas/saas-billing.controller.ts	SaasPartnerController	subscription
+GET	/tenants/current/billing/usage	tenant	billing.read		saas/saas-billing.controller.ts	SaasPartnerController	usage
+GET	/tenants/current/calculation-defaults	tenant	engine.rules.manage,payroll.engine.calculate	department.payroll,engine.rules	engines/calculation-defaults.controller.ts	CalculationDefaultsController	list
+GET	/tenants/current/client-accounts	tenant	portfolio.read		portfolio/client-accounts.controller.ts	ClientAccountsController	list
+GET	/tenants/current/contracts	tenant	contracts.read	contracts.core	admin/foundation.controller.ts	FoundationController	contracts
+GET	/tenants/current/contracts/:id/establishments	tenant	contracts.read	contracts.core	admin/foundation.controller.ts	FoundationController	contractEstablishments
+GET	/tenants/current/contracts/:id/services	tenant	contracts.read	contracts.core	admin/foundation.controller.ts	FoundationController	contractServices
+GET	/tenants/current/crm/activities	tenant	crm.read	crm.access	admin/foundation.controller.ts	FoundationController	activities
+GET	/tenants/current/crm/diagnostics	tenant	crm.read	crm.access	admin/foundation.controller.ts	FoundationController	diagnostics
+GET	/tenants/current/crm/leads	tenant	crm.read	crm.access	admin/foundation.controller.ts	FoundationController	leads
+GET	/tenants/current/crm/leads/:id/contacts	tenant	crm.read	crm.access	admin/foundation.controller.ts	FoundationController	contacts
+GET	/tenants/current/crm/opportunities	tenant	crm.read	crm.access	admin/foundation.controller.ts	FoundationController	opportunities
+GET	/tenants/current/crm/proposals	tenant	crm.read	crm.access	admin/foundation.controller.ts	FoundationController	proposals
+GET	/tenants/current/department-dashboard/accounting	tenant	accounting.journal.read	department.accounting	engines/department-dashboard.controller.ts	DepartmentDashboardController	accounting
+GET	/tenants/current/department-dashboard/agreements	tenant	payroll.collective_agreement.read	department.payroll	engines/department-dashboard.controller.ts	DepartmentDashboardController	agreements
+GET	/tenants/current/department-dashboard/assets	tenant	accounting.engine.calculate	department.accounting	engines/department-dashboard.controller.ts	DepartmentDashboardController	assets
+GET	/tenants/current/department-dashboard/fiscal-review	tenant	fiscal.assessment.read,fiscal.documents.read,fiscal.engine.calculate	department.fiscal	engines/department-dashboard.controller.ts	DepartmentDashboardController	fiscalReview
+GET	/tenants/current/department-dashboard/leaves	tenant	payroll.leave.manage	department.payroll	engines/department-dashboard.controller.ts	DepartmentDashboardController	leaves
+GET	/tenants/current/department-dashboard/payroll	tenant	payroll.run.read	department.payroll	engines/department-dashboard.controller.ts	DepartmentDashboardController	payroll
+GET	/tenants/current/department-dashboard/posting-sources	tenant	accounting.source.post	department.accounting	engines/department-dashboard.controller.ts	DepartmentDashboardController	postingSources
+GET	/tenants/current/department-dashboard/reconciliations	tenant	accounting.reconciliation.manage	department.accounting	engines/department-dashboard.controller.ts	DepartmentDashboardController	reconciliations
+GET	/tenants/current/department-dashboard/statements	tenant	accounting.engine.calculate	department.accounting	engines/department-dashboard.controller.ts	DepartmentDashboardController	statements
+GET	/tenants/current/department-dashboard/time	tenant	payroll.time.manage	department.payroll	engines/department-dashboard.controller.ts	DepartmentDashboardController	time
+GET	/tenants/current/documents	tenant	documents.read	documents.storage	production/documents.controller.ts	DocumentsController	list
+GET	/tenants/current/documents/:id/download	tenant	documents.download	documents.storage	production/documents.controller.ts	DocumentsController	download
+GET	/tenants/current/documents/sieg	tenant	documents.download,documents.read,documents.write,fiscal.documents.manage	department.fiscal,documents.storage	production/sieg.ts	SiegController	status
+GET	/tenants/current/documents/sieg/sync	tenant	documents.download,documents.read,documents.write,fiscal.documents.manage	department.fiscal,documents.storage	production/sieg-sync.ts	SiegSyncController	status
+GET	/tenants/current/engines/accounting/chart-of-accounts	tenant	accounting.engine.calculate	department.accounting	engines/engines.controller.ts	EnginesController	chart
+GET	/tenants/current/engines/accounting/depreciations	tenant	accounting.engine.calculate	department.accounting	engines/engines.controller.ts	EnginesController	depreciationRuns
+GET	/tenants/current/engines/accounting/journals	tenant	accounting.journal.read	department.accounting	engines/engines.controller.ts	EnginesController	journals
+GET	/tenants/current/engines/accounting/source-postings	tenant	accounting.journal.read	department.accounting	engines/engines.controller.ts	EnginesController	sourcePostings
+GET	/tenants/current/engines/corporate/cases	tenant	corporate.case.read	department.corporate	engines/engines.controller.ts	EnginesController	corporateCases
+GET	/tenants/current/engines/corporate/cases/:caseId/protocols	tenant	corporate.case.read	department.corporate	engines/engines.controller.ts	EnginesController	corporateProtocols
+GET	/tenants/current/engines/fiscal/assessments	tenant	fiscal.assessment.read	department.fiscal	engines/engines.controller.ts	EnginesController	assessments
+GET	/tenants/current/engines/fiscal/documents	tenant	fiscal.documents.read	department.fiscal	engines/engines.controller.ts	EnginesController	fiscalDocuments
+GET	/tenants/current/engines/fiscal/documents/batches	tenant	fiscal.documents.read	department.fiscal	engines/engines.controller.ts	EnginesController	fiscalBatches
+GET	/tenants/current/engines/fiscal/obligations	tenant	fiscal.obligations.read	department.fiscal	engines/engines.controller.ts	EnginesController	taxObligations
+GET	/tenants/current/engines/payroll/collective-agreements	tenant	payroll.collective_agreement.read	department.payroll	engines/engines.controller.ts	EnginesController	collectiveAgreements
+GET	/tenants/current/engines/payroll/employees/:id/events	tenant	payroll.run.read	department.payroll	engines/engines.controller.ts	EnginesController	employmentEvents
+GET	/tenants/current/engines/payroll/employers/:id/employees	tenant	payroll.run.read	department.payroll	engines/engines.controller.ts	EnginesController	employees
+GET	/tenants/current/engines/payroll/leave-periods	tenant	payroll.leave.manage	department.payroll	engines/engines.controller.ts	EnginesController	leavePeriods
+GET	/tenants/current/engines/payroll/runs	tenant	payroll.run.read	department.payroll	engines/engines.controller.ts	EnginesController	payrollRuns
+GET	/tenants/current/engines/payroll/runs/:id	tenant	payroll.run.detail	department.payroll	engines/engines.controller.ts	EnginesController	payrollRunDetails
+GET	/tenants/current/engines/payroll/salary-adjustments	tenant	payroll.salary_adjustment.read	department.payroll	engines/engines.controller.ts	EnginesController	salaryAdjustments
+GET	/tenants/current/engines/payroll/time-entries	tenant	payroll.time.manage	department.payroll	engines/engines.controller.ts	EnginesController	timeEntries
+GET	/tenants/current/engines/rules/packs	tenant	engine.rules.read	engine.rules	engines/engines.controller.ts	EnginesController	listRules
+GET	/tenants/current/engines/rules/versions/:id	tenant	engine.rules.manage	engine.rules	engines/engines.controller.ts	EnginesController	ruleReview
+GET	/tenants/current/establishments	tenant	portfolio.read		portfolio/establishments.controller.ts	EstablishmentsController	list
+GET	/tenants/current/establishments/:id/accounting-profile	tenant	portfolio.read		portfolio/profiles.controller.ts	ProfilesController	getAccounting
+GET	/tenants/current/establishments/:id/payroll-profile	tenant	portfolio.read		portfolio/profiles.controller.ts	ProfilesController	getPayroll
+GET	/tenants/current/establishments/:id/tax-profile	tenant	portfolio.read		portfolio/profiles.controller.ts	ProfilesController	getTax
+GET	/tenants/current/expansion/bpo/bank-accounts	tenant	expansion.read	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	bankAccounts
+GET	/tenants/current/expansion/bpo/bank-transactions	tenant	expansion.read	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	bankTransactions
+GET	/tenants/current/expansion/bpo/cash-forecasts	tenant	expansion.read	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	forecasts
+GET	/tenants/current/expansion/bpo/dashboard	tenant	expansion.read	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	dashboard
+GET	/tenants/current/expansion/bpo/payables	tenant	expansion.read	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	payables
+GET	/tenants/current/expansion/bpo/payment-batches	tenant	expansion.read	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	paymentBatches
+GET	/tenants/current/expansion/bpo/payment-batches/:id	tenant	expansion.read	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	paymentBatch
+GET	/tenants/current/expansion/bpo/receivables	tenant	expansion.read	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	receivables
+GET	/tenants/current/expansion/dashboard	tenant	expansion.read	services.specialized	expansion/expansion.controller.ts	ExpansionController	dashboard
+GET	/tenants/current/expansion/engagements	tenant	expansion.read	services.specialized	expansion/expansion.controller.ts	ExpansionController	listEngagements
+GET	/tenants/current/expansion/engagements/:engagementId/audit-procedures	tenant	expansion.read	services.specialized	expansion/expansion.controller.ts	ExpansionController	auditProcedures
+GET	/tenants/current/expansion/engagements/:engagementId/expert-case	tenant	expansion.read	services.specialized	expansion/expansion.controller.ts	ExpansionController	expertCase
+GET	/tenants/current/expansion/engagements/:engagementId/findings	tenant	expansion.read	services.specialized	expansion/expansion.controller.ts	ExpansionController	findings
+GET	/tenants/current/expansion/engagements/:engagementId/recommendations	tenant	expansion.read	services.specialized	expansion/expansion.controller.ts	ExpansionController	recommendations
+GET	/tenants/current/expansion/engagements/:engagementId/time-entries	tenant	expansion.read	services.specialized	expansion/expansion.controller.ts	ExpansionController	timeEntries
+GET	/tenants/current/expansion/engagements/:engagementId/workpapers	tenant	expansion.read	services.specialized	expansion/expansion.controller.ts	ExpansionController	workpapers
+GET	/tenants/current/expansion/engagements/:id	tenant	expansion.read	services.specialized	expansion/expansion.controller.ts	ExpansionController	getEngagement
+GET	/tenants/current/expansion/irpf/cases	tenant	expansion.read	services.irpf	expansion/irpf.controller.ts	IrpfController	cases
+GET	/tenants/current/expansion/irpf/cases/:id	tenant	expansion.read	services.irpf	expansion/irpf.controller.ts	IrpfController	getCase
+GET	/tenants/current/expansion/irpf/rule-versions	tenant	expansion.read	services.irpf	expansion/irpf.controller.ts	IrpfController	rules
+GET	/tenants/current/knowledge/articles	member		knowledge.base	technology/technology.controller.ts	PartnerTechnologyController	articles
+GET	/tenants/current/knowledge/articles/:id	member		knowledge.base	technology/technology.controller.ts	PartnerTechnologyController	article
+GET	/tenants/current/memberships	tenant	identity.read		admin/foundation.controller.ts	FoundationController	members
+GET	/tenants/current/memberships/invitations	tenant	identity.read		admin/foundation.controller.ts	FoundationController	invitations
+GET	/tenants/current/notifications/inbox	member		notifications.inapp	technology/technology.controller.ts	PartnerTechnologyController	inbox
+GET	/tenants/current/official/capabilities	tenant	official.submission.read		official/official-integrations.controller.ts	OfficialIntegrationsController	capabilities
+GET	/tenants/current/official/connectors	tenant	official.connectors.manage		official/official-integrations.controller.ts	OfficialIntegrationsController	listConnectors
+GET	/tenants/current/official/credentials	tenant	official.credentials.manage		official/official-integrations.controller.ts	OfficialIntegrationsController	listCredentials
+GET	/tenants/current/official/esocial/submissions	tenant	official.submission.read	department.payroll	official/official-integrations.controller.ts	OfficialIntegrationsController	esocialSubmissions
+GET	/tenants/current/official/fiscal/xml/imports	tenant	fiscal.xml.read	department.fiscal	official/official-integrations.controller.ts	OfficialIntegrationsController	fiscalXmlImports
+GET	/tenants/current/official/submissions	tenant	official.submission.read		official/official-integrations.controller.ts	OfficialIntegrationsController	submissions
+GET	/tenants/current/onboarding/projects	tenant	onboarding.read	onboarding.core	admin/foundation.controller.ts	FoundationController	projects
+GET	/tenants/current/onboarding/projects/:id/checklist	tenant	onboarding.read	onboarding.core	admin/foundation.controller.ts	FoundationController	checklist
+GET	/tenants/current/portal/intake	tenant	portal.intake.read	portal.access	production/portal.controller.ts	PortalController	list
+GET	/tenants/current/portal/intake-options	tenant	portal.intake.read,portfolio.read	portal.access	production/portal.controller.ts	PortalController	options
+GET	/tenants/current/portal/notifications	tenant	portal.intake.read	portal.access	production/portal.controller.ts	PortalController	notifications
+GET	/tenants/current/portal/processes	tenant	portal.intake.read	portal.access	production/portal.controller.ts	PortalController	processes
+GET	/tenants/current/quality/actions	tenant	quality.read	quality.controls	management/management.controller.ts	QualityController	actions
+GET	/tenants/current/quality/dashboard	tenant	quality.read	quality.controls	management/management.controller.ts	QualityController	dashboard
+GET	/tenants/current/quality/nonconformities	tenant	quality.read	quality.controls	management/management.controller.ts	QualityController	nonconformities
+GET	/tenants/current/quality/reviews	tenant	quality.read	quality.controls	management/management.controller.ts	QualityController	reviews
+GET	/tenants/current/quality/risks	tenant	quality.read	quality.controls	management/management.controller.ts	QualityController	risks
+GET	/tenants/current/services	tenant	contracts.read	contracts.core	admin/foundation.controller.ts	FoundationController	services
+GET	/tenants/current/settings	tenant	tenant.settings.read		admin/foundation.controller.ts	FoundationController	settings
+GET	/tenants/current/summary	tenant	tenant.read		tenants/tenants.controller.ts	TenantsController	getSummary
+GET	/tenants/current/support/dashboard	tenant	support.read	partner.success	management/management.controller.ts	SupportController	dashboard
+GET	/tenants/current/support/health	tenant	support.read	partner.success	management/management.controller.ts	SupportController	health
+GET	/tenants/current/support/tickets	tenant	support.read	partner.success	management/management.controller.ts	SupportController	list
+GET	/tenants/current/support/tickets/:id	tenant	support.read	partner.success	management/management.controller.ts	SupportController	get
+GET	/tenants/current/workflow/deliveries	tenant	portal.delivery.read	workflow.core	production/workflow.controller.ts	WorkflowController	deliveries
+GET	/tenants/current/workflow/tasks	tenant	workflow.read	workflow.core	production/workflow.controller.ts	WorkflowController	list
+GET	/tenants/current/workflow/tasks/:id	tenant	workflow.read	workflow.core	production/workflow.controller.ts	WorkflowController	get
+GET	/tenants/current/workflow/tasks/:id/approvals	tenant	workflow.read	workflow.core	production/workflow.controller.ts	WorkflowController	approvals
+PATCH	/admin/platform/integration-settings/:section	platform			admin/platform-admin.controller.ts	PlatformAdminController	saveSettings
+PATCH	/admin/platform/service-inquiries/:id	platform			admin/platform-admin.controller.ts	PlatformAdminController	updateInquiry
+PATCH	/admin/platform/tenants/:id	platform			admin/platform-admin.controller.ts	PlatformAdminController	update
+PATCH	/admin/platform/tenants/:id/limits	platform			admin/platform-admin.controller.ts	PlatformAdminController	limits
+PATCH	/admin/platform/tenants/:id/status	platform			admin/platform-admin.controller.ts	PlatformAdminController	status
+PATCH	/modules/:module/:resource/:id	tenant	modules.write		modules/modules.controller.ts	ModulesController	update
+PATCH	/platform/itsm/tickets/:id	platform			management/management.controller.ts	InternalItsmController	updateTicket
+PATCH	/tenants/current/client-accounts/:id	tenant	portfolio.write		portfolio/client-accounts.controller.ts	ClientAccountsController	update
+PATCH	/tenants/current/contracts/:id	tenant	contracts.write	contracts.core	admin/foundation.controller.ts	FoundationController	updateContract
+PATCH	/tenants/current/crm/contacts/:id	tenant	crm.write	crm.access	admin/foundation.controller.ts	FoundationController	updateContact
+PATCH	/tenants/current/crm/leads/:id	tenant	crm.write	crm.access	admin/foundation.controller.ts	FoundationController	updateLead
+PATCH	/tenants/current/crm/opportunities/:id	tenant	crm.write	crm.access	admin/foundation.controller.ts	FoundationController	updateOpportunity
+PATCH	/tenants/current/crm/proposals/:id	tenant	crm.write	crm.access	admin/foundation.controller.ts	FoundationController	updateProposal
+PATCH	/tenants/current/documents/:id	tenant	documents.read,documents.write	documents.storage	production/documents.controller.ts	DocumentsController	change
+PATCH	/tenants/current/engines/payroll/employees/:id/category	tenant	payroll.employee.manage	department.payroll	engines/engines.controller.ts	EnginesController	updateEmployeeCategory
+PATCH	/tenants/current/establishments/:id	tenant	portfolio.write		portfolio/establishments.controller.ts	EstablishmentsController	update
+PATCH	/tenants/current/expansion/engagements/:engagementId/checklist/:itemId	tenant	expansion.engagement.manage	services.specialized	expansion/expansion.controller.ts	ExpansionController	checklist
+PATCH	/tenants/current/expansion/findings/:id	tenant	expansion.workpaper.manage	services.specialized	expansion/expansion.controller.ts	ExpansionController	updateFinding
+PATCH	/tenants/current/expansion/recommendations/:id	tenant	expansion.workpaper.manage	services.specialized	expansion/expansion.controller.ts	ExpansionController	updateRecommendation
+PATCH	/tenants/current/memberships/:userId/status	tenant	identity.manage		admin/foundation.controller.ts	FoundationController	updateMembershipStatus
+PATCH	/tenants/current/onboarding/checklist/:id	tenant	onboarding.write	onboarding.core	admin/foundation.controller.ts	FoundationController	updateChecklist
+PATCH	/tenants/current/onboarding/migration-batches/:id	tenant	onboarding.write	onboarding.core	admin/foundation.controller.ts	FoundationController	updateMigrationBatch
+PATCH	/tenants/current/onboarding/projects/:id	tenant	onboarding.write	onboarding.core	admin/foundation.controller.ts	FoundationController	updateProject
+PATCH	/tenants/current/quality/nonconformities/:id	tenant	quality.nc.write	quality.controls	management/management.controller.ts	QualityController	updateNc
+PATCH	/tenants/current/quality/risks/:id	tenant	quality.risk.write	quality.controls	management/management.controller.ts	QualityController	updateRisk
+PATCH	/tenants/current/settings	tenant	tenant.settings.write		admin/foundation.controller.ts	FoundationController	updateSettings
+PATCH	/tenants/current/support/tickets/:id	tenant	support.assign	partner.success	management/management.controller.ts	SupportController	update
+PATCH	/tenants/current/workflow/tasks/:taskId/checklist/:itemId	tenant	workflow.checklist	workflow.core	production/workflow.controller.ts	WorkflowController	checklist
+POST	/admin/platform/pix-automatic-trial	platform			admin/platform-admin.controller.ts	PlatformAdminController	trial
+POST	/admin/platform/support-grants	platform			admin/platform-admin.controller.ts	PlatformAdminController	grantSupport
+POST	/admin/platform/support-grants/:id/revoke	platform			admin/platform-admin.controller.ts	PlatformAdminController	revokeSupport
+POST	/admin/platform/tenants	platform			admin/platform-admin.controller.ts	PlatformAdminController	create
+POST	/checkout/pix	identity			saas/pix-checkout.controller.ts	PixCheckoutController	start
+POST	/checkout/pix/:txid/check	identity			saas/pix-checkout.controller.ts	PixCheckoutController	check
+POST	/identity/invitations/accept	identity			admin/invitation-acceptance.controller.ts	InvitationAcceptanceController	accept
+POST	/modules/:module/:resource	tenant	modules.write		modules/modules.controller.ts	ModulesController	create
+POST	/platform/company-finance/bank-transactions/:id/reconcile	platform			management/management.controller.ts	CompanyFinanceController	reconcileBank
+POST	/platform/company-finance/bank-transactions/import	platform			management/management.controller.ts	CompanyFinanceController	importBankTransactions
+POST	/platform/company-finance/budgets	platform			management/management.controller.ts	CompanyFinanceController	createBudget
+POST	/platform/company-finance/budgets/:id/approve	platform			management/management.controller.ts	CompanyFinanceController	approveBudget
+POST	/platform/company-finance/cost-centers	platform			management/management.controller.ts	CompanyFinanceController	createCostCenter
+POST	/platform/company-finance/entries	platform			management/management.controller.ts	CompanyFinanceController	create
+POST	/platform/company-finance/entries/:id/approve	platform			management/management.controller.ts	CompanyFinanceController	approve
+POST	/platform/company-finance/entries/:id/cancel	platform			management/management.controller.ts	CompanyFinanceController	cancel
+POST	/platform/company-finance/entries/:id/settle	platform			management/management.controller.ts	CompanyFinanceController	settle
+POST	/platform/company-finance/periods/:competence/close	platform			management/management.controller.ts	CompanyFinanceController	closePeriod
+POST	/platform/company-finance/periods/:competence/reopen	platform			management/management.controller.ts	CompanyFinanceController	reopenPeriod
+POST	/platform/hr/employees	platform			management/management.controller.ts	InternalHrController	createEmployee
+POST	/platform/hr/employees/:id/activate	platform			management/management.controller.ts	InternalHrController	activateEmployee
+POST	/platform/hr/employees/:id/status	platform			management/management.controller.ts	InternalHrController	employeeStatus
+POST	/platform/hr/employees/:id/terminate	platform			management/management.controller.ts	InternalHrController	terminate
+POST	/platform/hr/performance-reviews	platform			management/management.controller.ts	InternalHrController	performance
+POST	/platform/hr/performance-reviews/:id/acknowledge	platform			management/management.controller.ts	InternalHrController	performanceAck
+POST	/platform/hr/positions	platform			management/management.controller.ts	InternalHrController	position
+POST	/platform/hr/requisitions	platform			management/management.controller.ts	InternalHrController	requisition
+POST	/platform/hr/requisitions/:id/decision	platform			management/management.controller.ts	InternalHrController	requisitionDecision
+POST	/platform/hr/training	platform			management/management.controller.ts	InternalHrController	training
+POST	/platform/hr/training/:id/complete	platform			management/management.controller.ts	InternalHrController	trainingComplete
+POST	/platform/itsm/assets	platform			management/management.controller.ts	InternalItsmController	asset
+POST	/platform/itsm/assets/:id/assign	platform			management/management.controller.ts	InternalItsmController	assignAsset
+POST	/platform/itsm/assets/:id/return	platform			management/management.controller.ts	InternalItsmController	returnAsset
+POST	/platform/itsm/assets/:id/status	platform			management/management.controller.ts	InternalItsmController	assetStatus
+POST	/platform/itsm/automations/run	platform			management/management.controller.ts	InternalItsmController	automations
+POST	/platform/itsm/backups	platform			management/management.controller.ts	InternalItsmController	backup
+POST	/platform/itsm/changes	platform			management/management.controller.ts	InternalItsmController	change
+POST	/platform/itsm/changes/:id/decision	platform			management/management.controller.ts	InternalItsmController	decision
+POST	/platform/itsm/changes/:id/implemented	platform			management/management.controller.ts	InternalItsmController	implemented
+POST	/platform/itsm/changes/:id/schedule	platform			management/management.controller.ts	InternalItsmController	schedule
+POST	/platform/itsm/license-assignments/:id/revoke	platform			management/management.controller.ts	InternalItsmController	revokeLicense
+POST	/platform/itsm/licenses	platform			management/management.controller.ts	InternalItsmController	license
+POST	/platform/itsm/licenses/:id/assign	platform			management/management.controller.ts	InternalItsmController	assignLicense
+POST	/platform/itsm/tickets	platform			management/management.controller.ts	InternalItsmController	ticket
+POST	/platform/itsm/tickets/:id/comments	platform			management/management.controller.ts	InternalItsmController	comment
+POST	/platform/saas/addon-versions/:id/publish	platform			saas/saas-billing.controller.ts	SaasAdminController	publishAddonVersion
+POST	/platform/saas/addons	platform			saas/saas-billing.controller.ts	SaasAdminController	createAddon
+POST	/platform/saas/addons/:id/versions	platform			saas/saas-billing.controller.ts	SaasAdminController	createAddonVersion
+POST	/platform/saas/billing-cycle/run	platform			saas/saas-billing.controller.ts	SaasAdminController	runCycle
+POST	/platform/saas/invoices/:id/tax-document	platform			saas/saas-billing.controller.ts	SaasAdminController	taxDocument
+POST	/platform/saas/invoices/:id/void	platform			saas/saas-billing.controller.ts	SaasAdminController	voidInvoice
+POST	/platform/saas/payment-attempts/:id/settle	platform			saas/saas-billing.controller.ts	SaasAdminController	settle
+POST	/platform/saas/plan-versions/:id/publish	platform			saas/saas-billing.controller.ts	SaasAdminController	publishPlanVersion
+POST	/platform/saas/plan-versions/:planVersionId/addons/:addonId	platform			saas/saas-billing.controller.ts	SaasAdminController	linkAddon
+POST	/platform/saas/plans	platform			saas/saas-billing.controller.ts	SaasAdminController	createPlan
+POST	/platform/saas/plans/:id/archive	platform			saas/saas-billing.controller.ts	SaasAdminController	archivePlan
+POST	/platform/saas/plans/:id/versions	platform			saas/saas-billing.controller.ts	SaasAdminController	createPlanVersion
+POST	/platform/saas/promo-codes	platform			saas/saas-billing.controller.ts	SaasAdminController	createPromo
+POST	/platform/saas/subscription-addons/:id/remove	platform			saas/saas-billing.controller.ts	SaasAdminController	removeAddon
+POST	/platform/saas/subscriptions/:id/addons	platform			saas/saas-billing.controller.ts	SaasAdminController	addAddon
+POST	/platform/saas/subscriptions/:id/cancel	platform			saas/saas-billing.controller.ts	SaasAdminController	cancel
+POST	/platform/saas/subscriptions/:id/change-plan	platform			saas/saas-billing.controller.ts	SaasAdminController	changePlan
+POST	/platform/saas/subscriptions/:id/invoices	platform			saas/saas-billing.controller.ts	SaasAdminController	generateInvoice
+POST	/platform/saas/subscriptions/:id/pause	platform			saas/saas-billing.controller.ts	SaasAdminController	pause
+POST	/platform/saas/subscriptions/:id/resume	platform			saas/saas-billing.controller.ts	SaasAdminController	resume
+POST	/platform/saas/tenants/:tenantId/subscription	platform			saas/saas-billing.controller.ts	SaasAdminController	createSubscription
+POST	/platform/technology/bi/dashboards	platform			technology/technology.controller.ts	TechnologyController	createDashboard
+POST	/platform/technology/bi/reports	platform			technology/technology.controller.ts	TechnologyController	createReport
+POST	/platform/technology/bi/reports/:id/run	platform			technology/technology.controller.ts	TechnologyController	runReport
+POST	/platform/technology/integrations/connections	platform			technology/technology.controller.ts	TechnologyController	createConnection
+POST	/platform/technology/integrations/connections/:id/mappings	platform			technology/technology.controller.ts	TechnologyController	mapping
+POST	/platform/technology/integrations/connections/:id/runs	platform			technology/technology.controller.ts	TechnologyController	run
+POST	/platform/technology/integrations/connections/:id/status	platform			technology/technology.controller.ts	TechnologyController	connectionStatus
+POST	/platform/technology/integrations/mappings/:id/publish	platform			technology/technology.controller.ts	TechnologyController	publishMapping
+POST	/platform/technology/integrations/runs/:id/result	platform			technology/technology.controller.ts	TechnologyController	result
+POST	/platform/technology/integrations/runs/:id/retry	platform			technology/technology.controller.ts	TechnologyController	retry
+POST	/platform/technology/integrations/webhooks	platform			technology/technology.controller.ts	TechnologyController	createWebhook
+POST	/platform/technology/integrations/webhooks/:id/status	platform			technology/technology.controller.ts	TechnologyController	webhookStatus
+POST	/platform/technology/itsm/maintenance-windows	platform			technology/technology.controller.ts	TechnologyController	createMaintenance
+POST	/platform/technology/itsm/sla-policies	platform			technology/technology.controller.ts	TechnologyController	createSla
+POST	/platform/technology/knowledge/articles	platform			technology/technology.controller.ts	TechnologyController	createArticle
+POST	/platform/technology/knowledge/articles/:id/versions	platform			technology/technology.controller.ts	TechnologyController	newVersion
+POST	/platform/technology/knowledge/versions/:id/acknowledge	platform			technology/technology.controller.ts	TechnologyController	acknowledge
+POST	/platform/technology/knowledge/versions/:id/assign-reading	platform			technology/technology.controller.ts	TechnologyController	assignRead
+POST	/platform/technology/knowledge/versions/:id/decision	platform			technology/technology.controller.ts	TechnologyController	decideVersion
+POST	/platform/technology/knowledge/versions/:id/publish	platform			technology/technology.controller.ts	TechnologyController	publish
+POST	/platform/technology/notifications/:id/read	platform			technology/technology.controller.ts	TechnologyController	read
+POST	/platform/technology/notifications/enqueue	platform			technology/technology.controller.ts	TechnologyController	enqueue
+POST	/platform/technology/notifications/preferences	platform			technology/technology.controller.ts	TechnologyController	preference
+POST	/platform/technology/notifications/templates	platform			technology/technology.controller.ts	TechnologyController	createTemplate
+POST	/public/saas/webhooks/mercado-pago	public			saas/saas-billing.controller.ts	SaasWebhookController	mercadoPago
+POST	/public/service-inquiries	public			admin/service-inquiries.controller.ts	ServiceInquiriesController	submit
+POST	/tenants/current/billing/addons	tenant	billing.manage		saas/saas-billing.controller.ts	SaasPartnerController	addAddon
+POST	/tenants/current/billing/addons/:id/remove	tenant	billing.manage		saas/saas-billing.controller.ts	SaasPartnerController	removeAddon
+POST	/tenants/current/billing/cancel	tenant	billing.manage		saas/saas-billing.controller.ts	SaasPartnerController	cancel
+POST	/tenants/current/billing/change-plan	tenant	billing.manage		saas/saas-billing.controller.ts	SaasPartnerController	changePlan
+POST	/tenants/current/billing/invoices/:id/checkout	tenant	billing.manage		saas/saas-billing.controller.ts	SaasPartnerController	checkout
+POST	/tenants/current/billing/payment-methods	tenant	billing.manage		saas/saas-billing.controller.ts	SaasPartnerController	savePaymentMethod
+POST	/tenants/current/billing/payment-methods/:id/revoke	tenant	billing.manage		saas/saas-billing.controller.ts	SaasPartnerController	revokePaymentMethod
+POST	/tenants/current/billing/pix/cancel	tenant	billing.manage		saas/saas-billing.controller.ts	SaasPartnerController	stopPix
+POST	/tenants/current/billing/usage	tenant	billing.usage.write		saas/saas-billing.controller.ts	SaasPartnerController	usageEvent
+POST	/tenants/current/client-accounts	tenant	portfolio.write		portfolio/client-accounts.controller.ts	ClientAccountsController	create
+POST	/tenants/current/contracts	tenant	contracts.write	contracts.core	admin/foundation.controller.ts	FoundationController	createContract
+POST	/tenants/current/contracts/:id/establishments	tenant	contracts.write	contracts.core	admin/foundation.controller.ts	FoundationController	linkEstablishment
+POST	/tenants/current/contracts/:id/services	tenant	contracts.write	contracts.core	admin/foundation.controller.ts	FoundationController	addContractService
+POST	/tenants/current/crm/activities	tenant	crm.write	crm.access	admin/foundation.controller.ts	FoundationController	createActivity
+POST	/tenants/current/crm/activities/:id/complete	tenant	crm.write	crm.access	admin/foundation.controller.ts	FoundationController	completeActivity
+POST	/tenants/current/crm/diagnostics	tenant	crm.write	crm.access	admin/foundation.controller.ts	FoundationController	createDiagnostic
+POST	/tenants/current/crm/leads	tenant	crm.write	crm.access	admin/foundation.controller.ts	FoundationController	createLead
+POST	/tenants/current/crm/leads/:id/contacts	tenant	crm.write	crm.access	admin/foundation.controller.ts	FoundationController	createContact
+POST	/tenants/current/crm/opportunities	tenant	crm.write	crm.access	admin/foundation.controller.ts	FoundationController	createOpportunity
+POST	/tenants/current/crm/opportunities/:id/convert	tenant	crm.write	crm.access	admin/foundation.controller.ts	FoundationController	convertOpportunity
+POST	/tenants/current/crm/proposals	tenant	crm.write	crm.access	admin/foundation.controller.ts	FoundationController	createProposal
+POST	/tenants/current/department-dashboard/accounting-demo	tenant	accounting.journal.read	department.accounting	engines/department-dashboard.controller.ts	DepartmentDashboardController	simulateAccounting
+POST	/tenants/current/department-dashboard/fiscal	tenant	fiscal.assessment.read,fiscal.documents.read,fiscal.engine.calculate	department.fiscal	engines/department-dashboard.controller.ts	DepartmentDashboardController	fiscal
+POST	/tenants/current/department-dashboard/fiscal-demo	tenant	fiscal.engine.calculate	department.fiscal	engines/department-dashboard.controller.ts	DepartmentDashboardController	simulateFiscal
+POST	/tenants/current/department-dashboard/payroll-demo	tenant	payroll.run.read	department.payroll	engines/department-dashboard.controller.ts	DepartmentDashboardController	simulate
+POST	/tenants/current/documents	tenant	documents.write	documents.storage	production/documents.controller.ts	DocumentsController	upload
+POST	/tenants/current/documents/:id/link/:workItemId	tenant	documents.write	documents.storage	production/documents.controller.ts	DocumentsController	link
+POST	/tenants/current/documents/sieg/batch	tenant	documents.download,documents.read,documents.write,fiscal.documents.manage	department.fiscal,documents.storage	production/sieg.ts	SiegController	batch
+POST	/tenants/current/documents/sieg/oauth/:action	tenant	documents.download,documents.read,documents.write,fiscal.documents.manage	department.fiscal,documents.storage	production/sieg.ts	SiegController	authorize
+POST	/tenants/current/documents/sieg/sync	tenant	documents.download,documents.read,documents.write,fiscal.documents.manage	department.fiscal,documents.storage	production/sieg-sync.ts	SiegSyncController	change
+POST	/tenants/current/engines/accounting/chart-of-accounts	tenant	accounting.chart.manage	department.accounting	engines/engines.controller.ts	EnginesController	createChart
+POST	/tenants/current/engines/accounting/depreciations/:id/approve	tenant	accounting.depreciation.approve	department.accounting	engines/engines.controller.ts	EnginesController	approveDepreciation
+POST	/tenants/current/engines/accounting/executions/:id/approve	tenant	accounting.journal.approve	department.accounting	engines/engines.controller.ts	EnginesController	approveAccountingExecution
+POST	/tenants/current/engines/accounting/fixed-assets	tenant	accounting.asset.manage	department.accounting	engines/engines.controller.ts	EnginesController	createAsset
+POST	/tenants/current/engines/accounting/fixed-assets/:id/depreciation	tenant	accounting.engine.calculate	department.accounting	engines/engines.controller.ts	EnginesController	depreciation
+POST	/tenants/current/engines/accounting/journals/:id/approve	tenant	accounting.journal.approve	department.accounting	engines/engines.controller.ts	EnginesController	approveJournal
+POST	/tenants/current/engines/accounting/journals/:id/post	tenant	accounting.journal.post	department.accounting	engines/engines.controller.ts	EnginesController	postJournal
+POST	/tenants/current/engines/accounting/journals/:id/reverse	tenant	accounting.journal.reverse	department.accounting	engines/engines.controller.ts	EnginesController	reverseJournal
+POST	/tenants/current/engines/accounting/journals/validate	tenant	accounting.journal.manage	department.accounting	engines/engines.controller.ts	EnginesController	journal
+POST	/tenants/current/engines/accounting/periods/close	tenant	accounting.period.close	department.accounting	engines/engines.controller.ts	EnginesController	closeAccountingPeriod
+POST	/tenants/current/engines/accounting/periods/compare	tenant	accounting.engine.calculate,fiscal.assessment.read,payroll.run.read	department.accounting,department.fiscal,department.payroll	engines/engines.controller.ts	EnginesController	comparePeriod
+POST	/tenants/current/engines/accounting/reconciliations/calculate	tenant	accounting.reconciliation.manage	department.accounting	engines/engines.controller.ts	EnginesController	reconciliation
+POST	/tenants/current/engines/accounting/source-postings/depreciation/:id	tenant	accounting.source.post	department.accounting	engines/engines.controller.ts	EnginesController	postDepreciationSource
+POST	/tenants/current/engines/accounting/source-postings/fiscal/:id	tenant	accounting.source.post	department.accounting	engines/engines.controller.ts	EnginesController	postFiscalSource
+POST	/tenants/current/engines/accounting/source-postings/payroll/:id	tenant	accounting.source.post	department.accounting	engines/engines.controller.ts	EnginesController	postPayrollSource
+POST	/tenants/current/engines/accounting/statements/calculate	tenant	accounting.engine.calculate	department.accounting	engines/engines.controller.ts	EnginesController	statement
+POST	/tenants/current/engines/accounting/trial-balance	tenant	accounting.engine.calculate	department.accounting	engines/engines.controller.ts	EnginesController	trialBalance
+POST	/tenants/current/engines/corporate/cases/:caseId/documents	tenant	corporate.case.manage,documents.read	department.corporate	engines/engines.controller.ts	EnginesController	attachCorporateDocument
+POST	/tenants/current/engines/corporate/cases/:caseId/documents/:documentId/review	tenant	corporate.case.document.review	department.corporate	engines/engines.controller.ts	EnginesController	reviewCorporateDocument
+POST	/tenants/current/engines/corporate/cases/:caseId/transition	tenant	corporate.case.transition	department.corporate	engines/engines.controller.ts	EnginesController	transitionCorporateCase
+POST	/tenants/current/engines/corporate/cases/validate	tenant	corporate.case.manage	department.corporate	engines/engines.controller.ts	EnginesController	corporate
+POST	/tenants/current/engines/fiscal/assessments/:id/approve	tenant	tax.assessment.approve	department.fiscal	engines/engines.controller.ts	EnginesController	approveAssessment
+POST	/tenants/current/engines/fiscal/assessments/:id/reject	tenant	tax.assessment.approve	department.fiscal	engines/engines.controller.ts	EnginesController	rejectFiscal
+POST	/tenants/current/engines/fiscal/calculate	tenant	fiscal.engine.calculate	department.fiscal	engines/engines.controller.ts	EnginesController	fiscal
+POST	/tenants/current/engines/fiscal/documents/:id/review	tenant	fiscal.documents.manage	department.fiscal	engines/engines.controller.ts	EnginesController	reviewFiscalDocument
+POST	/tenants/current/engines/fiscal/documents/batches	tenant	fiscal.documents.manage	department.fiscal	engines/engines.controller.ts	EnginesController	createFiscalBatch
+POST	/tenants/current/engines/fiscal/obligations	tenant	fiscal.obligations.manage	department.fiscal	engines/engines.controller.ts	EnginesController	createTaxObligation
+POST	/tenants/current/engines/fiscal/obligations/:id/transition	tenant	fiscal.obligations.manage	department.fiscal	engines/engines.controller.ts	EnginesController	transitionTaxObligation
+POST	/tenants/current/engines/fiscal/periods/close	tenant	fiscal.period.close	department.fiscal	engines/engines.controller.ts	EnginesController	closeFiscalPeriod
+POST	/tenants/current/engines/payroll/calculate	tenant	payroll.engine.calculate	department.payroll	engines/engines.controller.ts	EnginesController	payroll
+POST	/tenants/current/engines/payroll/collective-agreements	tenant	payroll.collective_agreement.manage	department.payroll	engines/engines.controller.ts	EnginesController	createCollectiveAgreement
+POST	/tenants/current/engines/payroll/collective-agreements/:id/activate	tenant	payroll.collective_agreement.activate	department.payroll	engines/engines.controller.ts	EnginesController	activateCollectiveAgreement
+POST	/tenants/current/engines/payroll/collective-agreements/:id/approve	tenant	payroll.collective_agreement.approve	department.payroll	engines/engines.controller.ts	EnginesController	approveCollectiveAgreement
+POST	/tenants/current/engines/payroll/employees/:id/events	tenant	payroll.event.manage	department.payroll	engines/engines.controller.ts	EnginesController	createEmploymentEvent
+POST	/tenants/current/engines/payroll/employees/:id/leave-periods	tenant	payroll.leave.manage	department.payroll	engines/engines.controller.ts	EnginesController	createLeavePeriod
+POST	/tenants/current/engines/payroll/employees/:id/time-entries	tenant	payroll.time.manage	department.payroll	engines/engines.controller.ts	EnginesController	createTimeEntry
+POST	/tenants/current/engines/payroll/employers	tenant	payroll.employer.manage	department.payroll	engines/engines.controller.ts	EnginesController	createEmployer
+POST	/tenants/current/engines/payroll/employers/:id/employees	tenant	payroll.employee.manage	department.payroll	engines/engines.controller.ts	EnginesController	createEmployee
+POST	/tenants/current/engines/payroll/employment-events/:id/approve	tenant	payroll.run.approve	department.payroll	engines/engines.controller.ts	EnginesController	approveEmploymentEvent
+POST	/tenants/current/engines/payroll/employment-events/:id/validate	tenant	payroll.event.manage	department.payroll	engines/engines.controller.ts	EnginesController	validateEmploymentEvent
+POST	/tenants/current/engines/payroll/leave-periods/:id/review	tenant	payroll.leave.manage	department.payroll	engines/engines.controller.ts	EnginesController	reviewLeavePeriod
+POST	/tenants/current/engines/payroll/periods/close	tenant	payroll.period.close	department.payroll	engines/engines.controller.ts	EnginesController	closePayrollPeriod
+POST	/tenants/current/engines/payroll/runs/:id/approve	tenant	payroll.run.approve	department.payroll	engines/engines.controller.ts	EnginesController	approvePayroll
+POST	/tenants/current/engines/payroll/runs/:id/close	tenant	payroll.run.close	department.payroll	engines/engines.controller.ts	EnginesController	closePayroll
+POST	/tenants/current/engines/payroll/runs/:id/close-termination	tenant	payroll.employee.manage,payroll.run.close	department.payroll	engines/engines.controller.ts	EnginesController	closeTermination
+POST	/tenants/current/engines/payroll/runs/:id/reconcile	tenant	payroll.run.read	department.payroll	engines/engines.controller.ts	EnginesController	reconcileRun
+POST	/tenants/current/engines/payroll/runs/:id/reject	tenant	payroll.run.approve	department.payroll	engines/engines.controller.ts	EnginesController	rejectPayroll
+POST	/tenants/current/engines/payroll/salary-adjustments	tenant	payroll.salary_adjustment.manage	department.payroll	engines/engines.controller.ts	EnginesController	createSalaryAdjustment
+POST	/tenants/current/engines/payroll/salary-adjustments/:id/apply	tenant	payroll.salary_adjustment.apply	department.payroll	engines/engines.controller.ts	EnginesController	applySalaryAdjustment
+POST	/tenants/current/engines/payroll/salary-adjustments/:id/approve	tenant	payroll.salary_adjustment.approve	department.payroll	engines/engines.controller.ts	EnginesController	approveSalaryAdjustment
+POST	/tenants/current/engines/payroll/special-runs/calculate	tenant	payroll.engine.calculate	department.payroll	engines/engines.controller.ts	EnginesController	specialPayroll
+POST	/tenants/current/engines/payroll/time-entries/:id/review	tenant	payroll.time.manage	department.payroll	engines/engines.controller.ts	EnginesController	reviewTimeEntry
+POST	/tenants/current/engines/rules/catalog	tenant	engine.rules.manage,fiscal.documents.manage	department.fiscal,engine.rules	engines/engines.controller.ts	EnginesController	draftCatalog
+POST	/tenants/current/engines/rules/packs	tenant	engine.rules.manage	engine.rules	engines/engines.controller.ts	EnginesController	createPack
+POST	/tenants/current/engines/rules/packs/:id/versions	tenant	engine.rules.manage	engine.rules	engines/engines.controller.ts	EnginesController	createVersion
+POST	/tenants/current/engines/rules/versions/:id/activate	tenant	engine.rules.manage	engine.rules	engines/engines.controller.ts	EnginesController	activateVersion
+POST	/tenants/current/engines/rules/versions/:id/approve	tenant	engine.rules.manage	engine.rules	engines/engines.controller.ts	EnginesController	approveVersion
+POST	/tenants/current/establishments	tenant	portfolio.write		portfolio/establishments.controller.ts	EstablishmentsController	create
+POST	/tenants/current/expansion/audit-procedures/:id/decision	tenant	expansion.workpaper.review	services.specialized	expansion/expansion.controller.ts	ExpansionController	reviewAuditProcedure
+POST	/tenants/current/expansion/audit-procedures/:id/submit	tenant	expansion.workpaper.manage	services.specialized	expansion/expansion.controller.ts	ExpansionController	submitAuditProcedure
+POST	/tenants/current/expansion/bpo/bank-accounts	tenant	expansion.manage	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	createBankAccount
+POST	/tenants/current/expansion/bpo/bank-accounts/:id/import/csv	tenant	expansion.manage	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	importCsv
+POST	/tenants/current/expansion/bpo/bank-accounts/:id/import/manual	tenant	expansion.manage	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	importManual
+POST	/tenants/current/expansion/bpo/bank-accounts/:id/import/ofx	tenant	expansion.manage	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	importOfx
+POST	/tenants/current/expansion/bpo/bank-transactions/:id/match	tenant	expansion.manage	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	matchTransaction
+POST	/tenants/current/expansion/bpo/cash-forecasts	tenant	expansion.manage	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	createForecast
+POST	/tenants/current/expansion/bpo/payables	tenant	expansion.manage	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	createPayable
+POST	/tenants/current/expansion/bpo/payables/:id/approve	tenant	expansion.financial.approve	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	approvePayable
+POST	/tenants/current/expansion/bpo/payables/:id/payments	tenant	expansion.manage	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	recordPayment
+POST	/tenants/current/expansion/bpo/payment-batches	tenant	expansion.manage	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	createPaymentBatch
+POST	/tenants/current/expansion/bpo/payment-batches/:id/approve	tenant	expansion.financial.approve	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	approvePaymentBatch
+POST	/tenants/current/expansion/bpo/payment-batches/:id/execution	tenant	expansion.financial.approve	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	recordExecution
+POST	/tenants/current/expansion/bpo/payment-batches/:id/export	tenant	expansion.financial.approve	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	exportPaymentBatch
+POST	/tenants/current/expansion/bpo/receivables	tenant	expansion.manage	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	createReceivable
+POST	/tenants/current/expansion/bpo/receivables/:id/receipts	tenant	expansion.manage	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	recordReceipt
+POST	/tenants/current/expansion/bpo/reconciliations/run	tenant	expansion.manage	bpo.finance	expansion/bpo-finance.controller.ts	BpoFinanceController	reconcile
+POST	/tenants/current/expansion/deliverables/:id/decision	tenant	expansion.deliverable.approve	services.specialized	expansion/expansion.controller.ts	ExpansionController	decideDeliverable
+POST	/tenants/current/expansion/deliverables/:id/deliver	tenant	expansion.deliverable.approve	services.specialized	expansion/expansion.controller.ts	ExpansionController	deliver
+POST	/tenants/current/expansion/deliverables/:id/submit	tenant	expansion.workpaper.manage	services.specialized	expansion/expansion.controller.ts	ExpansionController	submitDeliverable
+POST	/tenants/current/expansion/engagements	tenant	expansion.engagement.manage	services.specialized	expansion/expansion.controller.ts	ExpansionController	createEngagement
+POST	/tenants/current/expansion/engagements/:engagementId/audit-procedures	tenant	expansion.workpaper.manage	services.specialized	expansion/expansion.controller.ts	ExpansionController	createAuditProcedure
+POST	/tenants/current/expansion/engagements/:engagementId/deliverables	tenant	expansion.workpaper.manage	services.specialized	expansion/expansion.controller.ts	ExpansionController	createDeliverable
+POST	/tenants/current/expansion/engagements/:engagementId/expert-case	tenant	expansion.workpaper.manage	services.specialized	expansion/expansion.controller.ts	ExpansionController	createExpertCase
+POST	/tenants/current/expansion/engagements/:engagementId/expert-case/transitions	tenant	expansion.workpaper.manage	services.specialized	expansion/expansion.controller.ts	ExpansionController	transitionExpertCase
+POST	/tenants/current/expansion/engagements/:engagementId/expert-questions	tenant	expansion.workpaper.manage	services.specialized	expansion/expansion.controller.ts	ExpansionController	addExpertQuestion
+POST	/tenants/current/expansion/engagements/:engagementId/findings	tenant	expansion.workpaper.manage	services.specialized	expansion/expansion.controller.ts	ExpansionController	createFinding
+POST	/tenants/current/expansion/engagements/:engagementId/recommendations	tenant	expansion.workpaper.manage	services.specialized	expansion/expansion.controller.ts	ExpansionController	createRecommendation
+POST	/tenants/current/expansion/engagements/:engagementId/time-entries	tenant	expansion.workpaper.manage	services.specialized	expansion/expansion.controller.ts	ExpansionController	timeEntry
+POST	/tenants/current/expansion/engagements/:engagementId/workpapers	tenant	expansion.workpaper.manage	services.specialized	expansion/expansion.controller.ts	ExpansionController	createWorkpaper
+POST	/tenants/current/expansion/engagements/:id/transitions	tenant	expansion.engagement.manage	services.specialized	expansion/expansion.controller.ts	ExpansionController	transition
+POST	/tenants/current/expansion/expert-questions/:id/answer	tenant	expansion.workpaper.manage	services.specialized	expansion/expansion.controller.ts	ExpansionController	answerExpertQuestion
+POST	/tenants/current/expansion/irpf/cases	tenant	expansion.irpf.manage	services.irpf	expansion/irpf.controller.ts	IrpfController	createCase
+POST	/tenants/current/expansion/irpf/cases/:caseId/calculations/:calculationId/approve	tenant	expansion.irpf.review	services.irpf	expansion/irpf.controller.ts	IrpfController	approveCalculation
+POST	/tenants/current/expansion/irpf/cases/:id/calculate	tenant	expansion.irpf.manage	services.irpf	expansion/irpf.controller.ts	IrpfController	calculate
+POST	/tenants/current/expansion/irpf/cases/:id/documents	tenant	expansion.irpf.manage	services.irpf	expansion/irpf.controller.ts	IrpfController	linkDocument
+POST	/tenants/current/expansion/irpf/cases/:id/filing	tenant	expansion.irpf.review	services.irpf	expansion/irpf.controller.ts	IrpfController	recordFiling
+POST	/tenants/current/expansion/irpf/cases/:id/items	tenant	expansion.irpf.manage	services.irpf	expansion/irpf.controller.ts	IrpfController	addItem
+POST	/tenants/current/expansion/irpf/rule-versions	tenant	expansion.rules.manage	services.irpf	expansion/irpf.controller.ts	IrpfController	createRule
+POST	/tenants/current/expansion/irpf/rule-versions/:id/activate	tenant	expansion.rules.manage	services.irpf	expansion/irpf.controller.ts	IrpfController	activateRule
+POST	/tenants/current/expansion/irpf/rule-versions/:id/approve	tenant	expansion.rules.manage	services.irpf	expansion/irpf.controller.ts	IrpfController	approveRule
+POST	/tenants/current/expansion/time-entries/:id/decision	tenant	expansion.workpaper.review	services.specialized	expansion/expansion.controller.ts	ExpansionController	timeEntryDecision
+POST	/tenants/current/expansion/workpapers/:id/review	tenant	expansion.workpaper.review	services.specialized	expansion/expansion.controller.ts	ExpansionController	reviewWorkpaper
+POST	/tenants/current/expansion/workpapers/:id/submit	tenant	expansion.workpaper.manage	services.specialized	expansion/expansion.controller.ts	ExpansionController	submitWorkpaper
+POST	/tenants/current/memberships/:userId/roles/revoke	tenant	identity.manage		admin/foundation.controller.ts	FoundationController	revokeRole
+POST	/tenants/current/memberships/invitations	tenant	identity.manage		admin/foundation.controller.ts	FoundationController	invite
+POST	/tenants/current/memberships/invitations/:id/revoke	tenant	identity.manage		admin/foundation.controller.ts	FoundationController	revokeInvitation
+POST	/tenants/current/memberships/roles	tenant	identity.manage		admin/foundation.controller.ts	FoundationController	assignRole
+POST	/tenants/current/notifications/:id/read	member		notifications.inapp	technology/technology.controller.ts	PartnerTechnologyController	read
+POST	/tenants/current/notifications/preferences	member		notifications.inapp	technology/technology.controller.ts	PartnerTechnologyController	preference
+POST	/tenants/current/official/connectors	tenant	official.connectors.manage		official/official-integrations.controller.ts	OfficialIntegrationsController	createConnector
+POST	/tenants/current/official/connectors/:id/activate	tenant	official.connectors.manage		official/official-integrations.controller.ts	OfficialIntegrationsController	activateConnector
+POST	/tenants/current/official/connectors/:id/nfse/consult	tenant	official.connectors.execute	department.fiscal	official/official-integrations.controller.ts	OfficialIntegrationsController	consultNationalNfse
+POST	/tenants/current/official/connectors/:id/nfse/dps-consult	tenant	official.connectors.execute	department.fiscal	official/official-integrations.controller.ts	OfficialIntegrationsController	consultDps
+POST	/tenants/current/official/connectors/:id/nfse/emit	tenant	official.connectors.execute	department.fiscal	official/official-integrations.controller.ts	OfficialIntegrationsController	emitNationalNfse
+POST	/tenants/current/official/connectors/:id/nfse/events	tenant	official.connectors.execute	department.fiscal	official/official-integrations.controller.ts	OfficialIntegrationsController	registerNfseEvent
+POST	/tenants/current/official/connectors/:id/nfse/municipal-parameters	tenant	official.connectors.execute	department.fiscal	official/official-integrations.controller.ts	OfficialIntegrationsController	municipalParameters
+POST	/tenants/current/official/connectors/:id/rest	tenant	official.connectors.execute		official/official-integrations.controller.ts	OfficialIntegrationsController	sendConfiguredRest
+POST	/tenants/current/official/connectors/:id/soap	tenant	official.connectors.execute		official/official-integrations.controller.ts	OfficialIntegrationsController	sendSoap
+POST	/tenants/current/official/connectors/:id/test	tenant	official.connectors.execute		official/official-integrations.controller.ts	OfficialIntegrationsController	testConnector
+POST	/tenants/current/official/credentials	tenant	official.credentials.manage		official/official-integrations.controller.ts	OfficialIntegrationsController	createCredential
+POST	/tenants/current/official/esocial/prepare	tenant	payroll.esocial.prepare	department.payroll	official/official-integrations.controller.ts	OfficialIntegrationsController	prepareEsocial
+POST	/tenants/current/official/esocial/sign	tenant	payroll.esocial.prepare	department.payroll	official/official-integrations.controller.ts	OfficialIntegrationsController	signEsocialXml
+POST	/tenants/current/official/esocial/submissions/:id/consult	tenant	official.connectors.execute	department.payroll	official/official-integrations.controller.ts	OfficialIntegrationsController	consultEsocial
+POST	/tenants/current/official/esocial/submissions/:id/register-external-result	tenant	official.submission.manage	department.payroll	official/official-integrations.controller.ts	OfficialIntegrationsController	registerEsocialExternalResult
+POST	/tenants/current/official/esocial/submissions/:id/transmit	tenant	official.connectors.execute	department.payroll	official/official-integrations.controller.ts	OfficialIntegrationsController	transmitEsocial
+POST	/tenants/current/official/fiscal/xml/import	tenant	fiscal.xml.import	department.fiscal	official/official-integrations.controller.ts	OfficialIntegrationsController	importFiscalXml
+POST	/tenants/current/official/fiscal/xml/imports/:id/transmit	tenant	official.connectors.execute	department.fiscal	official/official-integrations.controller.ts	OfficialIntegrationsController	transmitFiscalXml
+POST	/tenants/current/official/procurations	tenant	official.procurations.manage		official/official-integrations.controller.ts	OfficialIntegrationsController	createProcuration
+POST	/tenants/current/official/procurations/:id/approve	tenant	official.procurations.manage		official/official-integrations.controller.ts	OfficialIntegrationsController	approveProcuration
+POST	/tenants/current/official/sped/pva-evidence	tenant	official.pva.evidence		official/official-integrations.controller.ts	OfficialIntegrationsController	registerPvaEvidence
+POST	/tenants/current/official/sped/validate	tenant	fiscal.sped.validate	department.fiscal	official/official-integrations.controller.ts	OfficialIntegrationsController	validateSped
+POST	/tenants/current/official/submissions/:id/register-external-result	tenant	official.submission.manage		official/official-integrations.controller.ts	OfficialIntegrationsController	registerExternalResult
+POST	/tenants/current/official/xml/validate	tenant	official.xsd.validate		official/official-integrations.controller.ts	OfficialIntegrationsController	validateXml
+POST	/tenants/current/onboarding/go-live-approvals/:id/decision	tenant	onboarding.approve	onboarding.core	admin/foundation.controller.ts	FoundationController	decideGoLive
+POST	/tenants/current/onboarding/projects	tenant	onboarding.write	onboarding.core	admin/foundation.controller.ts	FoundationController	createProject
+POST	/tenants/current/onboarding/projects/:id/go-live	tenant	onboarding.write	onboarding.core	admin/foundation.controller.ts	FoundationController	requestGoLive
+POST	/tenants/current/onboarding/projects/:id/migration-batches	tenant	onboarding.write	onboarding.core	admin/foundation.controller.ts	FoundationController	migrationBatch
+POST	/tenants/current/portal/intake	tenant	portal.intake.write	portal.access	production/portal.controller.ts	PortalController	create
+POST	/tenants/current/portal/notifications/:id/read	tenant	portal.intake.read	portal.access	production/portal.controller.ts	PortalController	markRead
+POST	/tenants/current/quality/actions	tenant	quality.actions.write	quality.controls	management/management.controller.ts	QualityController	action
+POST	/tenants/current/quality/actions/:id/decision	tenant	quality.actions.write	quality.controls	management/management.controller.ts	QualityController	actionDecision
+POST	/tenants/current/quality/nonconformities	tenant	quality.nc.write	quality.controls	management/management.controller.ts	QualityController	createNc
+POST	/tenants/current/quality/reviews	tenant	quality.review	quality.controls	management/management.controller.ts	QualityController	createReview
+POST	/tenants/current/quality/reviews/:id/decision	tenant	quality.review	quality.controls	management/management.controller.ts	QualityController	decide
+POST	/tenants/current/quality/risks	tenant	quality.risk.write	quality.controls	management/management.controller.ts	QualityController	risk
+POST	/tenants/current/support/health/recalculate	tenant	support.assign	partner.success	management/management.controller.ts	SupportController	recalculate
+POST	/tenants/current/support/surveys/:id/answer	tenant	support.write	partner.success	management/management.controller.ts	SupportController	answer
+POST	/tenants/current/support/tickets	tenant	support.write	partner.success	management/management.controller.ts	SupportController	create
+POST	/tenants/current/support/tickets/:id/messages	tenant	support.write	partner.success	management/management.controller.ts	SupportController	message
+POST	/tenants/current/support/tickets/:id/surveys	tenant	support.close	partner.success	management/management.controller.ts	SupportController	survey
+POST	/tenants/current/workflow/approvals/:id/decision	tenant	workflow.review	workflow.core	production/workflow.controller.ts	WorkflowController	decision
+POST	/tenants/current/workflow/deliveries	tenant	workflow.review	workflow.core	production/workflow.controller.ts	WorkflowController	delivery
+POST	/tenants/current/workflow/deliveries/:id/acknowledge	tenant	portal.delivery.acknowledge	workflow.core	production/workflow.controller.ts	WorkflowController	acknowledge
+POST	/tenants/current/workflow/tasks/:id/approvals	tenant	workflow.review	workflow.core	production/workflow.controller.ts	WorkflowController	approval
+POST	/tenants/current/workflow/tasks/:id/assignments	tenant	workflow.assign	workflow.core	production/workflow.controller.ts	WorkflowController	assign
+POST	/tenants/current/workflow/tasks/:id/comments	tenant	workflow.comment	workflow.core	production/workflow.controller.ts	WorkflowController	comment
+POST	/tenants/current/workflow/tasks/:id/dependencies	tenant	workflow.dependency	workflow.core	production/workflow.controller.ts	WorkflowController	dependency
+POST	/tenants/current/workflow/tasks/:id/transitions	tenant	workflow.transition	workflow.core	production/workflow.controller.ts	WorkflowController	transition
+PUT	/tenants/current/calculation-defaults	tenant	engine.rules.manage,payroll.engine.calculate	department.payroll,engine.rules	engines/calculation-defaults.controller.ts	CalculationDefaultsController	save
+PUT	/tenants/current/establishments/:id/accounting-profile	tenant	portfolio.write		portfolio/profiles.controller.ts	ProfilesController	accounting
+PUT	/tenants/current/establishments/:id/payroll-profile	tenant	portfolio.write		portfolio/profiles.controller.ts	ProfilesController	payroll
+PUT	/tenants/current/establishments/:id/tax-profile	tenant	portfolio.write		portfolio/profiles.controller.ts	ProfilesController	tax

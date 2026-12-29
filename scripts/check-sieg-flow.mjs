@@ -35,6 +35,8 @@ const user = process.env.ORBE_AUTOMATION_USER_ID;
 const tenant = '00000000-0000-4000-8000-000000000001';
 
 
+const { BpoFinanceService } = await import('../apps/api/dist/expansion/bpo-finance.service.js');
+const operations = new BpoFinanceService(db);
 const rollback = new Error('Test completed, roll back all fixtures.');
 const one = async (sql, args=[]) => {
   const { rows } = await db.query(sql,args);
@@ -88,6 +90,62 @@ async function load(name,file){
   const {outputText}=ts.transpileModule(src,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}});
   await page.addScriptTag({content:'window.'+name+'={};((exports,require)=>{'+outputText+'\n})(window.'+name+',()=>window.forms);'});
 }
+async function checkBulkInsert({establishmentId,competence}) {
+  await db.query('SAVEPOINT qa_bulk');
+  const sources=(await db.query(`INSERT INTO docs.documents
+    (tenant_id,storage_key,file_name,media_type,byte_size,sha256,uploaded_by,scan_status)
+    SELECT $1, 'qa/'||k, 'qa.xml','application/xml',10,encode(sha256(convert_to(k,'UTF8')),'hex'),$2,'clean'
+    FROM (SELECT gen_random_uuid()::text AS k FROM generate_series(1,5000)) x RETURNING id,sha256`,[tenant,user])).rows;
+  const first=sources[0].id;
+  const entry={establishmentId,categoryCode:'QA',description:'QA',amountCents:'100',
+    dueDate:'2020-01-01',sourceDocumentId:first};
+  const payable=await operations.createPayable(user,{...entry,payeeName:'QA'});
+  const receivable=await operations.createReceivable(user,{...entry,payerName:'QA'});
+  await assert.rejects(operations.approvePayable(user,payable.id),{status:409});
+  await db.query("UPDATE expansion.bpo_payables SET status='approved' WHERE tenant_id=$1 AND id=$2",[tenant,payable.id]);
+  await operations.dashboard(establishmentId);
+  const filters={establishmentId,status:'overdue',limit:200};
+  assert.ok((await operations.listPayables(filters)).some(row=>row.id===payable.id));
+  assert.ok((await operations.listReceivables(filters)).some(row=>row.id===receivable.id));
+  await operations.listPaymentBatches(100,establishmentId);
+  await operations.listBankTransactions({establishmentId});
+  const statuses=await one(`SELECT p.status AS payable, r.status AS receivable FROM expansion.bpo_payables p
+    JOIN expansion.bpo_receivables r ON p.tenant_id=r.tenant_id WHERE p.tenant_id=$1 AND p.id=$2 AND r.id=$3`,
+    [tenant,payable.id,receivable.id]);
+  assert.deepEqual(statuses,{payable:'approved',receivable:'open'});
+  console.log('BPO · vencimentos calculados sem alterar registros e autoaprovação bloqueada');
+  await db.query("UPDATE docs.documents SET scan_status='pending' WHERE tenant_id=$1 AND id=$2",[tenant,first]);
+  await assert.rejects(operations.createReceivable(user,{...entry,payerName:'QA'}),{status:404});
+  await db.query("UPDATE docs.documents SET scan_status='clean' WHERE tenant_id=$1 AND id=$2",[tenant,first]);
+  const documents=sources.map(({id,sha256},i)=>({sourceDocumentId:id,contentHash:sha256,documentType:'NFE',
+    documentKey:'qa-'+id,issuedAt:competence+'-01',competence,grossAmountCents:'9007199254740993',
+    documentNumber:String(i),series:'001',normalizedPayload:{index:i,description:"Café d'água"}}));
+  const input={establishmentId,competence,documents};
+  await db.query('SAVEPOINT qa_success');
+  const start=performance.now();
+  const batch=await engine.createFiscalDocumentBatch(user,input);
+  const elapsed=performance.now()-start;
+  const saved=await one(`SELECT count(*)::int AS n, bool_and(gross_amount_cents=9007199254740993
+    AND tax_amount_cents=0 AND series='001' AND normalized_payload->>'index'=document_number
+    AND normalized_payload->>'description'=$3) AS ok FROM tax.fiscal_documents WHERE tenant_id=$1 AND batch_id=$2`,
+    [tenant,batch.id,"Café d'água"]);
+  assert.deepEqual(saved,{n:5000,ok:true});
+  console.log('Gravação de 5000 documentos conferida em',Math.round(elapsed),'ms');
+  await db.query('ROLLBACK TO SAVEPOINT qa_success');
+  await db.query('RELEASE SAVEPOINT qa_success');
+  // The last row conflicts with a previously stored document. Roll back the entire failed import.
+  await engine.createFiscalDocumentBatch(user,{...input,documents:documents.slice(-1)});
+  await db.query('SAVEPOINT qa_failure');
+  await assert.rejects(engine.createFiscalDocumentBatch(user,input),{code:'23505'});
+  await db.query('ROLLBACK TO SAVEPOINT qa_failure');
+  const count=async()=>one('SELECT count(*)::int AS n FROM tax.fiscal_documents WHERE tenant_id=$1 AND source_document_id=ANY($2::uuid[])',[tenant,sources.map(x=>x.id)]);
+  assert.equal((await count()).n,1);
+  await db.query('ROLLBACK TO SAVEPOINT qa_bulk');
+  await db.query('RELEASE SAVEPOINT qa_bulk');
+  assert.equal((await count()).n,0);
+  console.log('GED pendente bloqueado e lote de 5000 com conflito final revertido');
+}
+
 async function exercise(){
   const {id:reviewer}=await one("SELECT id FROM core.users WHERE email='revisor@orbe.local'");
   assert.notEqual(user,reviewer);
@@ -150,6 +208,7 @@ async function exercise(){
       const {body}=window.forms.departmentRequest('fiscalBatch','','',{...period,sourceCode:'INTEGRATION',documents});
       return {body,patches};
     },{sources,guide,period,cnpj});
+    if(i===0) await checkBulkInsert(body);
     const batch=await engine.createFiscalDocumentBatch(user,body);
     const history={...period,rbt12Cents:i?'12000000':'30000000'},das=i?'8000':'5320';
     const calculate=()=>engine.calculateFiscal(user,{...history,rulePackCode:preferences.fiscalPack,taxCode:'DAS',regimeCode:'SIMPLES',

@@ -14,12 +14,12 @@ export async function syncMandates(db:TenantDatabaseService,bank:RecurringInter,
   for(const {contract} of contracts){
     try{
       await admin(async()=>{
-        const o=(await db.query<Contract>(`SELECT o.*,m.contract,m.rec_id,m.subscription_id,m.state,m.first_due::text,
+        const o=(await db.query<Contract>(`SELECT o.*,v.amount_cents::int regular_cents,m.contract,m.rec_id,m.subscription_id,m.state,m.first_due::text,
           (m.cancel_requested_at IS NOT NULL OR m.state='canceling' OR o.status IN ('expired','review')
             OR s.status IN ('paused','canceled') OR s.cancel_at_period_end OR s.plan_version_id<>o.plan_version_id) stop,
           (s.status='active' AND s.provider_code='inter_pix') AS active
           FROM saas.pix_mandates m JOIN saas.pix_orders o ON o.txid=m.contract
-          LEFT JOIN saas.subscriptions s ON s.id=m.subscription_id AND s.tenant_id=m.tenant_id
+          JOIN saas.plan_versions v ON v.id=o.plan_version_id LEFT JOIN saas.subscriptions s ON s.id=m.subscription_id AND s.tenant_id=m.tenant_id
           WHERE m.contract=$1 AND m.state<>'canceled' FOR UPDATE OF m SKIP LOCKED`,[contract])).rows[0];
         if(!o)return;
         const state=async(value:string)=>db.query(`UPDATE saas.pix_mandates SET state=$2,

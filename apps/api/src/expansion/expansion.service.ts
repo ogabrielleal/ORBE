@@ -1,8 +1,11 @@
+import { bpoSummary } from './bpo-summary.js';
+import { ExpansionOperations } from './expansion-operations.js';
+import { parseCents } from './validation.js';
 import { requiredRow } from '../database/required-row.js';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { TenantDatabaseService } from '../database/tenant-database.service.js';
-import { validateEngagementTransition, toCents } from './expansion.engines.js';
+import { validateEngagementTransition } from './expansion.engines.js';
 
 type ServiceType = 'tax_consulting' | 'business_consulting' | 'audit' | 'expert_accounting' | 'specialized_project' | 'irpf';
 type EngagementStatus = 'draft' | 'scoped' | 'awaiting_documents' | 'in_progress' | 'in_review' | 'awaiting_approval' | 'delivered' | 'closed' | 'cancelled';
@@ -25,36 +28,45 @@ const CHECKLISTS: Record<ServiceType, Array<[string, string]>> = {
 };
 
 @Injectable()
-export class ExpansionService {
-  constructor(private readonly db: TenantDatabaseService) {}
-  private tenant(): string { return this.db.currentTenantId(); }
+export class ExpansionService extends ExpansionOperations {
+  constructor(db: TenantDatabaseService) { super(db); }
 
-  private async audit(userId: string, action: string, entityType: string, entityId: string, details: Record<string, unknown> = {}) {
-    await this.db.query(`INSERT INTO audit.events(tenant_id,actor_user_id,action_code,entity_type,entity_id,details) VALUES($1,$2,$3,$4,$5,$6::jsonb)`, [this.tenant(), userId, action, entityType, entityId, JSON.stringify(details)]);
+  async dashboard(establishmentId?: string) {
+    // Return only aggregates belonging to the selected establishment and subscribed products.
+    const result = await this.db.query(`
+      WITH projects AS (
+        SELECT id, status, due_date FROM expansion.engagements
+        WHERE tenant_id=$1 AND ($2::uuid IS NULL OR establishment_id=$2)
+      )
+      SELECT (SELECT json_build_object(
+        'total',count(*),'open',count(*) FILTER(WHERE status NOT IN ('closed','cancelled')),
+        'in_review',count(*) FILTER(WHERE status='in_review'),
+        'overdue',count(*) FILTER(WHERE due_date<current_date AND status NOT IN ('closed','cancelled','delivered'))
+      ) FROM projects) AS engagements,
+      (SELECT coalesce(sum(t.minutes),0)::int FROM expansion.time_entries t
+        JOIN projects p ON t.engagement_id=p.id WHERE t.tenant_id=$1 AND t.status='pending_approval') AS "pendingTimeMinutes",
+      CASE WHEN saas.has_feature('services.irpf') THEN
+        (SELECT json_build_object('total',count(*),
+          'open',count(*) FILTER(WHERE c.status NOT IN ('filed','closed','cancelled')),
+          'in_review',count(*) FILTER(WHERE c.status='in_review'))
+        FROM expansion.irpf_cases c JOIN projects p ON c.engagement_id=p.id WHERE c.tenant_id=$1)
+      END AS irpf,
+      CASE WHEN saas.has_feature('bpo.finance') THEN
+        (SELECT json_build_object('open_payables',b."openPayables",'payable_balance_cents',b."payableBalanceCents",
+          'open_receivables',b."openReceivables",'receivable_balance_cents',b."receivableBalanceCents",
+          'unmatched_bank_transactions',b."unmatchedTransactions") FROM (${bpoSummary}) b)
+      END AS bpo`, [this.tenant(), establishmentId ?? null]);
+    return requiredRow(result);
   }
 
-  private async emit(eventType: string, aggregateType: string, aggregateId: string, payload: Record<string, unknown>) {
-    await this.db.query(`INSERT INTO integration.outbox_events(tenant_id,event_type,aggregate_type,aggregate_id,payload) VALUES($1,$2,$3,$4,$5::jsonb)`, [this.tenant(), eventType, aggregateType, aggregateId, JSON.stringify(payload)]);
-  }
-
-  async dashboard() {
-    const [engagements, bpo, irpf, hours] = await Promise.all([
-      this.db.query(`SELECT count(*)::int AS total,count(*) FILTER(WHERE status NOT IN ('closed','cancelled'))::int AS open,count(*) FILTER(WHERE status='in_review')::int AS in_review,count(*) FILTER(WHERE due_date<current_date AND status NOT IN ('closed','cancelled','delivered'))::int AS overdue FROM expansion.engagements WHERE tenant_id=$1`, [this.tenant()]),
-      this.db.query(`SELECT (SELECT count(*)::int FROM expansion.bpo_payables WHERE tenant_id=$1 AND status NOT IN ('paid','cancelled','rejected')) AS open_payables,(SELECT coalesce(sum(amount_cents-amount_paid_cents),0)::text FROM expansion.bpo_payables WHERE tenant_id=$1 AND status NOT IN ('paid','cancelled','rejected')) AS payable_balance_cents,(SELECT count(*)::int FROM expansion.bpo_receivables WHERE tenant_id=$1 AND status NOT IN ('received','cancelled')) AS open_receivables,(SELECT coalesce(sum(amount_cents-amount_received_cents),0)::text FROM expansion.bpo_receivables WHERE tenant_id=$1 AND status NOT IN ('received','cancelled')) AS receivable_balance_cents,(SELECT count(*)::int FROM expansion.bpo_bank_transactions WHERE tenant_id=$1 AND status='unmatched') AS unmatched_bank_transactions`, [this.tenant()]),
-      this.db.query(`SELECT count(*)::int AS total,count(*) FILTER(WHERE status NOT IN ('filed','closed','cancelled'))::int AS open,count(*) FILTER(WHERE status='in_review')::int AS in_review FROM expansion.irpf_cases WHERE tenant_id=$1`, [this.tenant()]),
-      this.db.query(`SELECT coalesce(sum(minutes),0)::int AS minutes_pending FROM expansion.time_entries WHERE tenant_id=$1 AND status='pending_approval'`, [this.tenant()])
-    ]);
-    return { engagements: engagements.rows[0], bpo: bpo.rows[0], irpf: irpf.rows[0], pendingTimeMinutes: hours.rows[0]?.minutes_pending ?? 0 };
-  }
-
-  async listEngagements(filters: { serviceType?: string; status?: string; limit?: number } = {}) {
+  async listEngagements(filters: { establishmentId?: string; serviceType?: string; status?: string; limit?: number } = {}) {
     const limit = Math.max(1, Math.min(Number.isInteger(filters.limit) ? Number(filters.limit) : 50, 200));
-    const r = await this.db.query(`SELECT e.id,e.engagement_code AS "engagementCode",e.service_type AS "serviceType",e.service_code AS "serviceCode",e.title,e.client_name AS "clientName",e.establishment_id AS "establishmentId",s.legal_name AS "establishmentName",e.status,e.priority,e.competence,e.due_date AS "dueDate",e.fee_cents::text AS "feeCents",e.budget_cents::text AS "budgetCents",e.actual_cost_cents::text AS "actualCostCents",e.owner_user_id AS "ownerUserId",e.created_at AS "createdAt",e.updated_at AS "updatedAt" FROM expansion.engagements e LEFT JOIN core.establishments s ON s.tenant_id=e.tenant_id AND s.id=e.establishment_id WHERE e.tenant_id=$1 AND ($2::text IS NULL OR e.service_type=$2) AND ($3::text IS NULL OR e.status=$3) ORDER BY e.created_at DESC LIMIT $4`, [this.tenant(), filters.serviceType ?? null, filters.status ?? null, limit]);
+    const r = await this.db.query(`SELECT e.id,e.engagement_code AS "engagementCode",e.service_type AS "serviceType",e.service_code AS "serviceCode",e.title,e.client_name AS "clientName",e.establishment_id AS "establishmentId",s.legal_name AS "establishmentName",e.status,e.priority,e.competence,e.due_date AS "dueDate",e.fee_cents::text AS "feeCents",e.budget_cents::text AS "budgetCents",e.actual_cost_cents::text AS "actualCostCents",e.owner_user_id AS "ownerUserId",e.created_at AS "createdAt",e.updated_at AS "updatedAt" FROM expansion.engagements e LEFT JOIN core.establishments s ON s.tenant_id=e.tenant_id AND s.id=e.establishment_id WHERE e.tenant_id=$1 AND ($2::text IS NULL OR e.service_type=$2) AND ($3::text IS NULL OR e.status=$3) AND ($5::uuid IS NULL OR e.establishment_id=$5) ORDER BY e.created_at DESC LIMIT $4`, [this.tenant(), filters.serviceType ?? null, filters.status ?? null, limit, filters.establishmentId ?? null]);
     return r.rows;
   }
 
-  async getEngagement(id: string) {
-    const r = await this.db.query(`SELECT e.*,e.engagement_code AS "engagementCode",e.service_type AS "serviceType",e.service_code AS "serviceCode",e.client_name AS "clientName",e.client_reference AS "clientReference",e.establishment_id AS "establishmentId",e.contract_id AS "contractId",e.work_item_id AS "workItemId",e.scope_json AS "scope",e.fee_cents::text AS "feeCents",e.budget_cents::text AS "budgetCents",e.actual_cost_cents::text AS "actualCostCents",e.owner_user_id AS "ownerUserId",e.due_date AS "dueDate",e.created_at AS "createdAt" FROM expansion.engagements e WHERE e.tenant_id=$1 AND e.id=$2`, [this.tenant(), id]);
+  async getEngagement(id: string, establishmentId?: string) {
+    const r = await this.db.query(`SELECT e.*,e.engagement_code AS "engagementCode",e.service_type AS "serviceType",e.service_code AS "serviceCode",e.client_name AS "clientName",e.client_reference AS "clientReference",e.establishment_id AS "establishmentId",e.contract_id AS "contractId",e.work_item_id AS "workItemId",e.scope_json AS "scope",e.fee_cents::text AS "feeCents",e.budget_cents::text AS "budgetCents",e.actual_cost_cents::text AS "actualCostCents",e.owner_user_id AS "ownerUserId",e.due_date AS "dueDate",e.created_at AS "createdAt" FROM expansion.engagements e WHERE e.tenant_id=$1 AND e.id=$2 AND ($3::uuid IS NULL OR e.establishment_id=$3)`, [this.tenant(), id, establishmentId ?? null]);
     if (!r.rowCount) throw new NotFoundException('Projeto ou contratação especializada não encontrado.');
     const [checklist, workpapers, findings, recommendations, deliverables, timeEntries, auditProcedures, events] = await Promise.all([
       this.db.query(`SELECT id,item_code AS "itemCode",title,required,status,notes,completed_at AS "completedAt" FROM expansion.engagement_checklist_items WHERE tenant_id=$1 AND engagement_id=$2 ORDER BY created_at`, [this.tenant(), id]),
@@ -381,21 +393,4 @@ export class ExpansionService {
     if (!r.rowCount) throw new NotFoundException('Projeto não encontrado.');
     return r.rows[0] as { id: string; service_type: ServiceType; status: EngagementStatus };
   }
-
-  private async assertDocument(id: string) {
-    const r = await this.db.query(`SELECT id FROM docs.documents WHERE tenant_id=$1 AND id=$2 AND status='active'`, [this.tenant(), id]);
-    if (!r.rowCount) throw new NotFoundException('Documento ativo não encontrado no GED deste escritório.');
-  }
-}
-
-function parseCents(value: string | number | bigint, field = 'amountCents'): bigint {
-  try { return toCents(value, field); }
-  catch (error) { throw new BadRequestException(error instanceof Error ? error.message : 'Valor monetário inválido.'); }
-}
-
-function isIsoDate(value: string): boolean {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const year = Number(value.slice(0, 4)), month = Number(value.slice(5, 7)), day = Number(value.slice(8));
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }

@@ -33,12 +33,49 @@ export class TenantDatabaseService implements OnModuleDestroy {
     return this.withTransaction({ userId }, work);
   }
 
-  async withTenantContext<T>(userId: string, tenantId: string, work: () => Promise<T>): Promise<T> {
+  async assertPlatformAdmin(userId: string): Promise<void> {
+    await this.withUserContext(userId, async () => {
+      const result = await this.query(`SELECT 1 FROM core.users
+        WHERE id=$1 AND status='active' AND core.is_platform_admin()`, [userId]);
+      if (result.rowCount !== 1) throw new ForbiddenException('Acesso restrito à administração da plataforma.');
+    });
+  }
+
+  async withTenantContext<T>(userId: string, tenantId: string, work: () => Promise<T>,
+    access: {permissions: string[]; features: string[]} = {permissions: [], features: []}
+  ): Promise<T> {
+    if (env.ORBE_DEPLOYMENT_MODE === 'dedicated' && tenantId !== env.ORBE_ALLOWED_TENANT_ID)
+      throw new ForbiddenException('Escritório fora desta instalação.');
     return this.withTransaction({ userId, tenantId }, async () => {
-      const membership = await this.query<{ tenant_id: string }>(
-        `SELECT m.tenant_id
+      // One trip to PostgreSQL, scoped to this transaction. Never cache grants across requests.
+      const permissions = [...new Set(access.permissions)];
+      const features = [...new Set(access.features)];
+      const membership = await this.query<{ granted: number; included: number }>(
+        `SELECT
+           (SELECT count(DISTINCT p.code)::int AS permission_count
+               FROM core.membership_roles mr
+               JOIN core.roles r ON r.id = mr.role_id
+               JOIN core.role_permissions rp ON rp.role_id = r.id
+               JOIN core.permissions p ON p.id = rp.permission_id
+              WHERE mr.tenant_id = $1
+                AND mr.user_id = $2
+                AND p.code = ANY($4::text[])
+                AND (mr.department_code IN ('ALL','ADMIN')
+                  OR ((p.code LIKE 'fiscal.%' OR p.code LIKE 'tax.%') AND mr.department_code='FISCAL')
+                  OR (p.code LIKE 'accounting.%' AND mr.department_code='ACCOUNTING')
+                  OR (p.code LIKE 'payroll.%' AND mr.department_code='PAYROLL')
+                  OR (p.code LIKE 'corporate.%' AND mr.department_code='CORPORATE')
+                  OR (p.code='engine.rules.read' AND mr.department_code IN ('FISCAL','ACCOUNTING','PAYROLL','CORPORATE'))
+                  OR (p.code LIKE 'support.%' AND mr.department_code IN ('SUPPORT','ALL','ADMIN'))
+                  OR (p.code LIKE 'quality.%' AND mr.department_code IN ('QUALITY','FISCAL','ACCOUNTING','PAYROLL','CORPORATE','ALL','ADMIN'))
+                  OR (p.code LIKE 'expansion.%' AND mr.department_code IN ('EXPANSION','FINANCE','ACCOUNTING','ALL','ADMIN'))
+                  OR (p.code LIKE 'portfolio.%' AND mr.department_code IN ('EXPANSION','FINANCE','ACCOUNTING','ALL','ADMIN'))
+                  OR ((p.code LIKE 'workflow.%' OR p.code IN ('documents.read','documents.write','documents.download')) AND mr.department_code IN ('FISCAL','ACCOUNTING','PAYROLL','CORPORATE')))) AS granted,
+           (SELECT count(*)::int FROM unnest($5::text[]) AS required(code)
+             WHERE saas.has_feature(required.code)) AS included
            FROM core.tenant_memberships m
            JOIN core.tenants t ON t.id = m.tenant_id
+           JOIN core.users u ON u.id=m.user_id AND u.status='active'
           WHERE m.tenant_id = $1
             AND m.user_id = $2
             AND m.status = 'active'
@@ -46,13 +83,17 @@ export class TenantDatabaseService implements OnModuleDestroy {
             AND t.status = 'active'
             AND t.deployment_mode = $3
           LIMIT 1`,
-        [tenantId, userId, env.ORBE_DEPLOYMENT_MODE]
+        [tenantId, userId, env.ORBE_DEPLOYMENT_MODE, permissions, features]
       );
 
       if (membership.rowCount !== 1) {
         throw new ForbiddenException('The authenticated user is not an active member of this tenant.');
       }
 
+      if (membership.rows[0]?.granted !== permissions.length)
+        throw new ForbiddenException('O perfil não permite esta operação.');
+      if (membership.rows[0]?.included !== features.length)
+        throw new ForbiddenException('O plano não inclui este recurso.');
       return work();
     });
   }
@@ -122,7 +163,7 @@ export class TenantDatabaseService implements OnModuleDestroy {
       return result;
     } catch (error) {
       if (transactionOpen) {
-        await client.query('ROLLBACK').catch(() => undefined);
+        await client.query('ROLLBACK').catch(() => { disconnected = true; });
       }
       throw error;
     } finally {

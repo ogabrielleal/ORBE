@@ -7,6 +7,10 @@
     "node": ">=26"
   },
   "scripts": {
+    "test:access": "pnpm --filter @orbe/api build && node scripts/check-sieg-disposable.mjs --access",
+    "quality": "node scripts/quality-inventory.mjs --check all",
+    "benchmark:engines": "pnpm --filter @orbe/api build && node scripts/benchmark-engines.mjs",
+    "test:headers": "node scripts/check-http-headers.mjs",
     "env:init": "node scripts/init-env.mjs",
     "db:migrate": "node scripts/migrate.mjs",
     "bootstrap:dev": "node scripts/bootstrap-dev.mjs",

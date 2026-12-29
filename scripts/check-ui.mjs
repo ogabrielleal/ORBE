@@ -257,6 +257,10 @@ try {
       await page.goto(origin + route);
       await settle();
       assert.equal(new URL(page.url()).pathname, route);
+      if(route==='/expansion'){
+        const opened=requests.slice(before).filter(p=>p.includes('/expansion/'));
+        assert.deepEqual(opened.sort(),['/tenants/current/expansion/dashboard','/tenants/current/expansion/engagements']);
+      }
       const heading = await page.locator('main h1').first().innerText();
       if(route!=='/servicos'&&route!=='/'){
         assert.equal(await menu.locator('[aria-current=page]').innerText(),heading);

@@ -1,3 +1,5 @@
+import {productIndex} from './fiscal/product-reference.js';
+import {siegClassifier,currentReview} from './fiscal/sieg-analysis.js';
 import {documentItems,publicSources} from './fiscal/document-review.js';
 import { pendingSources, statementReviews, reconciliationReviews } from './accounting/period-review.js';
 import { journalExample, taxExample } from './finance-demo.js';
@@ -295,7 +297,7 @@ export class DepartmentDashboardController {
     const {settings,closed}=config.rows[0]!;
     const {fiscalPack,regimeCode,jurisdictionType,jurisdictionCode}=settings??{};
     const saved=await this.db.query<TaxRow>(`SELECT a.id,a.regime_code AS regime,rv.source_references AS sources,rv.version_number AS version,
-        x.result_payload->'lines' AS lines,a.document_batch_id AS batch,x.result_payload->>'taxCode' AS code,
+        x.result_payload->'lines' AS lines,x.input_payload->'coveredBatchIds' AS covered,a.document_batch_id AS batch,x.result_payload->>'taxCode' AS code,
         CASE WHEN x.result_payload#>>'{lines,0,method}'='SIMPLES_PROGRESSIVE' THEN
           x.result_payload#>>'{lines,0,components,rbt12Cents}' END AS rbt12,
         a.status,a.total_tax_cents::text AS tax,coalesce(x.result_payload->>'totalCreditsCents','0') AS credits,
@@ -307,13 +309,16 @@ export class DepartmentDashboardController {
     const batches=await this.db.query<Batch>(`SELECT b.id,b.status,b.received_count-b.rejected_count AS count,
         coalesce(jsonb_agg(jsonb_build_object('id',d.id,'status',d.status,'gross',d.gross_amount_cents::text,
           'payload',CASE WHEN b.status IN ('validated','partially_rejected') AND NOT $4::boolean THEN d.normalized_payload END)
-          ORDER BY d.document_key,d.id) FILTER(WHERE g.id IS NOT NULL AND d.status='validated'),'[]'::jsonb) AS docs
+          ORDER BY d.document_key,d.id) FILTER(WHERE g.id IS NOT NULL AND d.status='validated' AND NOT integration.sieg_cancelled(d.tenant_id,d.establishment_id,d.document_key)),'[]'::jsonb) AS docs
       FROM tax.fiscal_document_batches b LEFT JOIN tax.fiscal_documents d
         ON d.tenant_id=b.tenant_id AND d.establishment_id=b.establishment_id AND d.competence=b.competence AND d.batch_id=b.id
       LEFT JOIN docs.documents g ON g.tenant_id=d.tenant_id AND g.id=d.source_document_id
         AND g.status='active' AND g.scan_status='clean' AND lower(g.sha256)=lower(d.content_hash)
       WHERE b.tenant_id=$1 AND b.establishment_id=$2 AND b.competence=$3 GROUP BY b.id,b.status,b.received_count,b.rejected_count ORDER BY b.id`,[...args,closed]);
     const documents=await this.db.query(`SELECT d.id,d.batch_id AS batch,d.document_key AS key,d.document_type AS type,
+      integration.sieg_cancelled(d.tenant_id,d.establishment_id,d.document_key) AS sieg_event,
+      EXISTS(SELECT 1 FROM integration.sieg_files s WHERE s.tenant_id=d.tenant_id AND s.establishment_id=d.establishment_id
+        AND s.source_id=d.source_document_id AND s.document_key=d.document_key AND s.outcome='received') AS synced,
       d.issued_at::date::text AS date,d.gross_amount_cents::text AS gross,d.status,d.document_number AS number,
       d.series,d.issuer_cnpj AS issuer,d.recipient_cnpj AS recipient,d.normalized_payload AS payload,
       d.validation_message AS message,d.tax_amount_cents::text AS declared,d.source_document_id AS source
@@ -331,7 +336,7 @@ export class DepartmentDashboardController {
       SELECT b.establishment_id AS id,b.id AS batch,count(d.id)::int AS documents,sum(d.gross_amount_cents) AS gross
       FROM tax.fiscal_document_batches b
       JOIN tax.fiscal_documents d ON d.tenant_id=b.tenant_id AND d.establishment_id=b.establishment_id
-        AND d.competence=b.competence AND d.batch_id=b.id AND d.status='validated'
+        AND d.competence=b.competence AND d.batch_id=b.id AND d.status='validated' AND NOT integration.sieg_cancelled(d.tenant_id,d.establishment_id,d.document_key)
       LEFT JOIN docs.documents g ON g.tenant_id=d.tenant_id AND g.id=d.source_document_id
         AND g.status='active' AND g.scan_status='clean' AND lower(g.sha256)=lower(d.content_hash)
       WHERE b.tenant_id=$1 AND b.competence=$2 AND b.status IN ('validated','partially_rejected')
@@ -353,12 +358,21 @@ export class DepartmentDashboardController {
         WHERE tenant_id=$1 AND establishment_id=$2 AND status<>'cancelled'
       UNION SELECT competence FROM tax.fiscal_documents WHERE tenant_id=$1 AND establishment_id=$2
       ORDER BY competence DESC LIMIT 24`,args.slice(0,2));
+    if(documents.rows.some(d=>d.sieg_event&&d.status!=='rejected'))
+      notices.add('Cancelamento recebido pelo SIEG. Confira a situação oficial e o efeito sobre apurações e lançamentos já registrados.');
+    let classify=siegClassifier();
+    const stale=new Set<string>();
+    const awaiting=documents.rows.filter(d=>d.synced&&d.status==='received').length;
+    if(awaiting)notices.add('SIEG · '+awaiting+' documento(s) aguardam conferência antes da apuração.');
     let guidance:unknown;
     const finish=()=>({...header,guidance,
       bookSettings:{state:settings?.electronicBookState,code:settings?.electronicBookCode,city:settings?.issCity},
       months:months.rows.map(r=>r.competence),portfolio:portfolio.rows,documents:documents.rows.map(({payload,...d})=>{
         const detail=documentItems(payload,d.gross);
-        return {...d,...detail,eligible:d.status==='validated'&&eligible.has(d.batch)};
+        const analysis=d.synced&&!d.sieg_event&&(d.status==='received'||stale.has(d.id))?classify(d.type,payload,d.gross,d.date,d.key):undefined;
+        const savedReview=d.synced&&['validated','posted'].includes(d.status)?payload?.siegReview:undefined;
+        const reviewed=savedReview&&!stale.has(d.id)?{analysis:savedReview.analysis,decisions:savedReview.decisions}:undefined;
+        return {...d,...detail,analysis,reviewed,recheck:stale.has(d.id),cancelled:detail.cancelled||!!d.sieg_event,eligible:!d.sieg_event&&!stale.has(d.id)&&d.status==='validated'&&eligible.has(d.batch)};
       }),lots:batches.rows.map(({id,count,status})=>({id,count,status})),fiscal:{...fiscal,taxes:fiscal.taxes.map(t=>({...t,sources:publicSources(t.sources)})),notices:[...notices]}});
     if(valid.some(b=>b.status==='partially_rejected'))notices.add('Lote com rejeições justificadas. Apenas os documentos validados compõem a base.');
     if(batches.rows.length!==valid.length)notices.add('Há lotes fora da prévia. Confira a validação dos documentos e a origem no GED.');
@@ -378,16 +392,28 @@ export class DepartmentDashboardController {
     const {pack,version}=approved;
     fiscal.version=version;
     // Share only selectors and citations for this company's effective pack, never the raw rules.
-    guidance={version,pack:fiscalPack,regime:regimeCode,sources:publicSources(approved.sources),
-      rules:classificationRules(pack,approved.sources,header.company.id)};
-    if(closed||!valid.length)return finish();
+    const catalog=classificationRules(pack,approved.sources,header.company.id);
+    if(!closed)for(const d of documents.rows){
+      if(d.synced&&!d.sieg_event&&d.status==='validated'&&!currentReview(d.payload?.siegReview?.analysis,fiscalPack,version,regimeCode))stale.add(d.id);
+    }
+    if(stale.size)notices.add('O pacote mudou desde a validação. Confira novamente os itens do SIEG antes de apurar.');
+    if(awaiting||stale.size){
+      try{classify=siegClassifier({index:await productIndex(),pack:fiscalPack,version,regime:regimeCode,rules:catalog});}
+      catch(e){
+        if(!(e instanceof ConflictException))throw e;
+        notices.add('Catálogo local indisponível. Revise os itens do SIEG manualmente.');
+      }
+    }
+    guidance={version,pack:fiscalPack,regime:regimeCode,sources:publicSources(approved.sources),rules:catalog};
+    if(closed||awaiting||stale.size||!valid.length)return finish();
     const codes=new Set(pack.rules.map(r=>r.taxCode));
     for(const code of codes){
       if(!code){notices.add('Há regras sem código de tributo. Confira o pacote para automatizar o cálculo.');continue;}
       const block=transitionIssue(input.competence,regimeCode,code);
       if(block){notices.add(block);continue;}
       const history=await this.engine.batchHistory(header.company.id,input.competence,code);
-      const pending=valid.filter(b=>!history.some(h=>h.covered.includes(b.id)));
+      const coveredIds = new Set(history.flatMap(h => h.covered));
+      const pending = valid.filter(b => !coveredIds.has(b.id));
       if(!pending.length)continue;
       let rules;
       try{rules=this.engine.batchRules(pack,code);}

@@ -15,7 +15,7 @@ const inquiry=z.object({
 }).strict();
 
 @Controller('public/service-inquiries')
-@SkipTenant()
+@SkipTenant('public')
 export class ServiceInquiriesController {
   constructor(@Inject(DATABASE_POOL) private readonly pool:Pool){}
   private readonly recent=new Map<string,{until:number;count:number}>();

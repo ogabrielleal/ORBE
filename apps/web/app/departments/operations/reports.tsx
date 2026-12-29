@@ -13,7 +13,7 @@ export type Slip={socialBase?:Cents;incomeBase?:Cents;incomeMethod?:string;incom
   salaryBase?:Cents;dependents?:string|null;cpp?:Cents;rat?:Cents;third?:Cents;employerCost?:Cents;
   lines?:{description:string;amountCents:string;rubricCode?:string;code?:string;nature?:string}[];absencePeriods?:{id:string;treatment:string}[];employeeId:string;code:string;gross:string;net:string;deductions:string;inss:Cents;irrf:Cents;fgts:Cents;advance?:Cents;installment?:string};
 export type Run={id:string;type:string;employer:string;net:string;gross:string;deductions:string;charges:Cents;items:Slip[];status:string};
-export type Tax={lines?:Memory[];sources?:Source[];regime?:string;version?:number;id?:string;rbt12?:Cents;code:string|null;status:string;tax:string;credits:string;batch:string|null;base:Cents};
+export type Tax={covered?:string[];lines?:Memory[];sources?:Source[];regime?:string;version?:number;id?:string;rbt12?:Cents;code:string|null;status:string;tax:string;credits:string;batch:string|null;base:Cents};
 type Entry={id:string;number:string;date:string;description:string;source:string;debit:string;credit:string;status:string};
 export type Accounting={sources?:{payroll:boolean;fiscal:boolean};posted:number;pending:number;closed:boolean;accounts:{code:string;name:string;debit:string;credit:string}[];entries:Entry[]};
 export type Company={state?:string;city?:string;id:string;name:string;cnpj:string};
@@ -164,7 +164,7 @@ export function reports(dept:Department,data:Records,taxes:Tax[],id=data.company
   }
   if(dept==='fiscal'){
     out.push(...fiscalBooks(data,taxes));
-    add('documents','Escrituração de documentos','docs','Data|Tipo|Chave|Lote|Valor|Situação|No total validado',(data.documents??[]).map(d=>({cells:[date(d.date),d.type,d.key,d.batch.slice(0,8),brl(d.gross),title(d.status),d.eligible==null?'—':d.eligible?'Sim':'Não'],open:d.status!=='validated'?{key:'fiscalReview',target:d.id}:undefined})));
+    add('documents','Escrituração de documentos','docs','Data|Tipo|Chave|Lote|Valor|Situação|No total validado',(data.documents??[]).map(d=>({cells:[date(d.date),d.type,d.key,d.batch.slice(0,8),brl(d.gross),d.cancelled?'Cancelado':title(d.status),d.eligible==null?'—':d.eligible?'Sim':'Não'],open:d.status==='received'||(d.status==='validated'&&d.cancelled)?{key:'fiscalReview',target:d.id}:undefined})));
     add('lots','Lotes','docs','Identificador|Documentos|Situação',(data.lots??[]).map(l=>({cells:[l.id,l.count,title(l.status)]})));
     const history=taxes.some(t=>t.rbt12!=null);
     add('assess','Apurações e prévias','assess taxes close','Tributo|Lote|Base|'+(history?'RBT12|':'')+'Débitos|Créditos|Saldo|Situação',taxes.map(t=>({cells:[t.code??'Sem código',t.batch?.slice(0,8)??'—',brl(t.base),...(history?[brl(t.rbt12)]:[]),brl(t.tax),brl(t.credits),brl(BigInt(t.tax)-BigInt(t.credits)),title(t.status)],open:t.status==='requires_review'&&t.id?{key:'fiscalApprove',target:t.id}:undefined})));

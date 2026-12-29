@@ -14,9 +14,9 @@ export class IrpfController {
   @Post('rule-versions/:id/approve') @RequirePermissions('expansion.rules.manage') approveRule(@Req() req: AuthenticatedRequest, @Param('id') id: string) { return this.service.approveRuleVersion(req.user!.id, id); }
   @Post('rule-versions/:id/activate') @RequirePermissions('expansion.rules.manage') activateRule(@Req() req: AuthenticatedRequest, @Param('id') id: string) { return this.service.activateRuleVersion(req.user!.id, id); }
 
-  @Get('cases') @RequirePermissions('expansion.read') cases(@Query('taxYear') taxYear?: string, @Query('status') status?: string, @Query('limit') limit?: string) { return this.service.listCases({ taxYear: taxYear ? Number(taxYear) : undefined, status, limit: Number(limit ?? 50) }); }
+  @Get('cases') @RequirePermissions('expansion.read') cases(@Query('establishmentId') establishmentId?: string, @Query('taxYear') taxYear?: string, @Query('status') status?: string, @Query('limit') limit?: string) { return this.service.listCases({ establishmentId, taxYear: taxYear ? Number(taxYear) : undefined, status, limit: Number(limit ?? 50) }); }
   @Post('cases') @RequirePermissions('expansion.irpf.manage') createCase(@Req() req: AuthenticatedRequest, @Body() body: any) { return this.service.createCase(req.user!.id, body); }
-  @Get('cases/:id') @RequirePermissions('expansion.read') getCase(@Param('id') id: string) { return this.service.getCase(id); }
+  @Get('cases/:id') @RequirePermissions('expansion.read') getCase(@Param('id') id: string, @Query('establishmentId') establishmentId?: string) { return this.service.getCase(id, establishmentId); }
   @Post('cases/:id/items') @RequirePermissions('expansion.irpf.manage') addItem(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: any) { return this.service.addItem(req.user!.id, id, body); }
   @Post('cases/:id/documents') @RequirePermissions('expansion.irpf.manage') linkDocument(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: any) { return this.service.linkDocument(req.user!.id, id, body); }
   @Post('cases/:id/calculate') @RequirePermissions('expansion.irpf.manage') calculate(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: any) { return this.service.calculateCase(req.user!.id, id, body); }

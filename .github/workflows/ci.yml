@@ -21,6 +21,8 @@ jobs:
         run: test -f pnpm-lock.yaml
       - name: Install frozen dependencies
         run: pnpm install --frozen-lockfile
+      - name: Source quality checks
+        run: pnpm quality
       - name: Typecheck
         run: pnpm typecheck
       - name: Build

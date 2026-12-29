@@ -5,13 +5,14 @@ import { useSearchParams } from 'next/navigation';
 import { changeQuery } from '@/components/workspace';
 import { Icon } from '@/components/icon';
 import { areas, modules } from '@/lib/navigation';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '../../../components/auth-provider';
 import { OfficeDefaults, type Office } from '../../../components/office-defaults';
 import { apiRequest } from '../../../lib/api';
 import { navigation, labelOf, type Intent, type Department } from './routines';
 import { brl, sum, totals, title, payrollTax, portfolioRows, reports, ReportTable, type Run, type Tax, type Records } from './reports';
 import { Advance, ExamplePay, ExampleFinance, cents } from './pay-tools';
+import {SiegQueue} from './sieg-queue';
 import { CatalogPanel } from './catalog';
 import { PeriodWorkflow } from './period-workflow';
 import { type ActionKey } from '../../../lib/department-actions';
@@ -353,13 +354,15 @@ export function Dashboard({department,render}:{department:Department;render:(sco
     setLoading(true);setScope(undefined);setView('overview');refresh(n=>n+1);
   }
   const demo=!!data&&!data.company&&!data.companies.length;
-  const shown=demo?sample(month,demoId==='demo2',department):data;
+  const shown = useMemo(() => demo ? sample(month, demoId==='demo2', department) : data,
+    [demo, month, demoId, department, data]);
   const f=department==='fiscal'?shown?.fiscal:undefined;
   const selected=data?.company;
   const area=departments[department];
   const current=sections.find(s=>s.id===section)??sections[0]!;
   const activeCompany=demo?shown?.companies.find(c=>c.id===demoId):selected;
-  const tables=shown?reports(department,shown,f?.taxes??[],activeCompany?.id):[];
+  const tables = useMemo(() => shown ? reports(department, shown, f?.taxes ?? [], activeCompany?.id) : [],
+    [department, shown, f?.taxes, activeCompany?.id]);
   const visible=tables.filter(t=>section==='reports'?t.id!=='portfolio':t.sections.includes(section));
   const selectedReport=tables.find(t=>t.id===reportId);
   // Voltar e Avançar não devem manter o formulário de outra rotina.
@@ -488,6 +491,9 @@ export function Dashboard({department,render}:{department:Department;render:(sco
             {example?.mode&&<ExamplePay key={example.mode} mode={example.mode} tenant={tenant} month={month}/>}
             {department==='payroll'&&['vacations','monthly','close'].includes(section)&&<LeaveCalendar data={shown} month={month}/>}
             {section==='advance'&&<Advance staff={shown.staff??[]} percent={demo?'30':shown.defaults?.preferences.advancePercent} open={demo?undefined:operate}/>}
+            {department==='fiscal'&&!demo&&['docs','assess','overview'].includes(section)&&<SiegQueue
+              documents={shown.documents??[]} taxes={f?.taxes??[]} month={month} busy={busy} assess={section==='assess'}
+              review={target=>void operate({key:'fiscalReview',target})} go={go}/>}
             {department==='fiscal'&&section==='catalog'&&<CatalogPanel records={shown} tenant={tenant} demo={demo}/>}
             {!['catalog','reports','rules','docs','obligations','assess','journal','accounts','assets','integrations','reconcile','statements'].includes(section)&&<Summary data={shown} area={department} section={section} go={go}/>}
             {section==='overview'&&department==='payroll'&&<PayTaxes runs={shown.runs??[]} go={go}/>}

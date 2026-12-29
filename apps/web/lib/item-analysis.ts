@@ -7,7 +7,14 @@ export type TaxItem={
   purpose:string;accumulator:string;city:string;unit:string;quantity:string|null;gross:string|null;base:string|null;
   icms:string|null;ipi:string|null;pis:string|null;cofins:string|null;iss:string|null;retained:string|null;opening:string|null
 };
+export type SiegAnalysis={
+  key:string;pack:string|null;version:number|null;regime:string|null;
+  items:{index:number;issues:string[];ambiguous:boolean;
+    changes:{index:number;field:keyof typeof import('./fiscal-guidance').codeLabels;before:string;after:string}[];
+    evidence:{tax:string;description:string;code:string;legalBasis:string;sourceUrl:string;similarity:number;proposed:Record<string,string>}[]}[];
+};
 export type FiscalDocument={
+  synced?:boolean;recheck?:boolean;analysis?:SiegAnalysis;reviewed?:{analysis:SiegAnalysis;decisions:{index:number;accepted:boolean;reason:string}[]};
   id:string;eligible?:boolean;type:string;key:string;batch:string;date:string;gross:string;status:string;
   issuer?:string;recipient?:string;source?:string;number?:string;series?:string;items?:TaxItem[];message?:string;
   xmlOrigin?:boolean;declared?:string;explicit?:boolean;balanced?:boolean;cancelled?:boolean;
@@ -69,7 +76,7 @@ export function analyzeItem(doc:FiscalDocument,i:TaxItem,cnpj:string,regime:stri
     if(i.retained!=null&&i.iss!=null&&BigInt(i.retained)>BigInt(i.iss))reasons.push('ISS retido maior que o ISS informado.');
   }else{
     if(!cfop)reasons.push('Confira o CFOP.');
-    if(!/^\d{8}$/.test(i.ncm))reasons.push('Confira o NCM.');
+    if(doc.type!=='CTE'&&!/^\d{8}$/.test(i.ncm))reasons.push('Confira o NCM.');
     if(!i.cst)reasons.push('Confira CST ou CSOSN.');
   }
   if((prediction.label==='Serviço'&&!service)||(prediction.label==='Mercadoria'&&service))

@@ -42,7 +42,44 @@ export function reconcileExact(input:{bank:Array<{id:string;amountCents:Cents;da
   const tolerance=input.dateToleranceDays??0;if(!Number.isSafeInteger(tolerance)||tolerance<0||tolerance>90)throw new Error('dateToleranceDays must be between 0 and 90.');
   const bankIds=new Set(input.bank.map(x=>x.id)),ledgerIds=new Set(input.ledger.map(x=>x.id));if(bankIds.size!==input.bank.length||ledgerIds.size!==input.ledger.length)throw new Error('Bank and ledger input IDs must be unique.');const used=new Set<string>();const matches:Array<Record<string,string>>=[];const ambiguous:Array<Record<string,unknown>>=[];const unmatchedBank:Array<string>=[];
   const day=(date:string)=>{if(!isRealIsoDate(date))throw new Error(`Invalid date ${date}.`);const value=Date.parse(`${date}T00:00:00Z`);return Math.floor(value/86400000);};
-  for(const bank of input.bank){const amount=toBigIntCents(bank.amountCents),bd=day(bank.date);const candidates=input.ledger.filter(ledger=>!used.has(ledger.id)&&toBigIntCents(ledger.amountCents)===amount&&Math.abs(day(ledger.date)-bd)<=tolerance&&((!bank.reference&&!ledger.reference)||(Boolean(bank.reference&&ledger.reference&&bank.reference===ledger.reference))));if(candidates.length===1){const candidate=candidates[0]!;used.add(candidate.id);matches.push({bankId:bank.id,ledgerId:candidate.id,amountCents:asCents(amount),matchType:bank.reference&&candidate.reference?'REFERENCE_AMOUNT_DATE':'AMOUNT_DATE'});}else if(candidates.length>1){ambiguous.push({bankId:bank.id,candidateLedgerIds:candidates.map(x=>x.id),reason:'MULTIPLE_EXACT_CANDIDATES'});}else unmatchedBank.push(bank.id);}
+  type Candidate = {id:string; order:number; dateDay:number};
+  const ledgerIndex = new Map<string, Map<number, Candidate[]>>();
+  function key(row:typeof input.ledger[number], amount:bigint) {
+    if (row.reference != null && typeof row.reference !== 'string') throw new Error('Invalid reference.');
+    return amount.toString() + '|' + (row.reference ?? '');
+  }
+  input.ledger.forEach((row, order) => {
+    const group = key(row, toBigIntCents(row.amountCents));
+    const dateDay = day(row.date);
+    let days = ledgerIndex.get(group);
+    if (!days) ledgerIndex.set(group, days = new Map());
+    const entries = days.get(dateDay) ?? [];
+    entries.push({id:row.id, order, dateDay});
+    days.set(dateDay, entries);
+  });
+  for (const bank of input.bank) {
+    const amount = toBigIntCents(bank.amountCents);
+    const bankDay = day(bank.date);
+    const days = ledgerIndex.get(key(bank, amount));
+    const candidates: Candidate[] = [];
+    if (days) {
+      for (let d = bankDay - tolerance; d <= bankDay + tolerance; d++) {
+        const entries = days.get(d);
+        if (entries) for (const entry of entries) candidates.push(entry);
+      }
+    }
+    if (candidates.length === 1) {
+      const candidate = candidates[0]!;
+      // Only a singleton can be consumed. Ambiguous groups remain available for review.
+      days!.delete(candidate.dateDay);
+      used.add(candidate.id);
+      matches.push({bankId:bank.id, ledgerId:candidate.id, amountCents:asCents(amount),
+        matchType:bank.reference ? 'REFERENCE_AMOUNT_DATE' : 'AMOUNT_DATE'});
+    } else if (candidates.length > 1) {
+      if (tolerance) candidates.sort((a,b) => a.order - b.order);
+      ambiguous.push({bankId:bank.id, candidateLedgerIds:candidates.map(x=>x.id), reason:'MULTIPLE_EXACT_CANDIDATES'});
+    } else unmatchedBank.push(bank.id);
+  }
   const unmatchedLedger=input.ledger.filter(x=>!used.has(x.id)).map(x=>x.id);
   return {engineCode:'ORBE-ACCOUNTING-1',matches,ambiguous,unmatchedBank,unmatchedLedger,status:ambiguous.length||unmatchedBank.length||unmatchedLedger.length?'REQUIRES_REVIEW' as const:'RECONCILED' as const,autoPostingAllowed:false};
 }

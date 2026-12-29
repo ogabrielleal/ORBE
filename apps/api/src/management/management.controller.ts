@@ -40,7 +40,7 @@ export class QualityController {
  @Patch('risks/:id') @RequirePermissions('quality.risk.write') updateRisk(@Param('id') id:string,@Body() b:any){return this.s.updateRisk(id,b);}
 }
 
-@SkipTenant()
+@SkipTenant('platform')
 @Controller('platform/company-finance')
 export class CompanyFinanceController {
  constructor(private readonly s:ManagementService){}
@@ -66,7 +66,7 @@ export class CompanyFinanceController {
  @Post('periods/:competence/reopen') reopenPeriod(@Req() r:AuthenticatedRequest,@Param('competence') competence:string,@Body() b:any){return this.s.reopenFinancePeriod(r.user!.id,competence,b.reason);}
 }
 
-@SkipTenant()
+@SkipTenant('platform')
 @Controller('platform/hr')
 export class InternalHrController {
  constructor(private readonly s:ManagementService){}
@@ -89,7 +89,7 @@ export class InternalHrController {
  @Post('performance-reviews/:id/acknowledge') performanceAck(@Req() r:AuthenticatedRequest,@Param('id') id:string){return this.s.acknowledgePerformanceReview(r.user!.id,id);}
 }
 
-@SkipTenant()
+@SkipTenant('platform')
 @Controller('platform/itsm')
 export class InternalItsmController {
  constructor(private readonly s:ManagementService){}

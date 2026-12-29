@@ -6,7 +6,7 @@ import type { AuthenticatedRequest } from '../common/interfaces/authenticated-re
 import { SaasBillingService } from './saas-billing.service.js';
 
 @Controller('platform/saas')
-@SkipTenant()
+@SkipTenant('platform')
 export class SaasAdminController {
   constructor(private readonly s: SaasBillingService) {}
   @Get('dashboard') dashboard(@Req() r:AuthenticatedRequest){return this.s.dashboard(r.user!.id);}
@@ -67,7 +67,7 @@ export class SaasPartnerController {
 }
 
 @Controller('public/saas/webhooks')
-@SkipTenant()
+@SkipTenant('public')
 export class SaasWebhookController {
   constructor(private readonly s:SaasBillingService){}
   @Post('mercado-pago') @Public()

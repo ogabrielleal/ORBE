@@ -44,6 +44,9 @@ const xml='<NFe><infNFe Id="NFe00000000000000000001"><ide><nNF>130</nNF><serie>1
   '<NCM>12345678</NCM><qCom>2.0000</qCom><uCom>UN</uCom><vProd>152.36</vProd></prod></det><total><ICMSTot><vNF>152.36</vNF></ICMSTot></total></infNFe></NFe>';
 const service='<NFSe><infNFSe Id="NFSe00000000000000000001"><nNFSe>2</nNFSe><dhEmi>2026-01-01</dhEmi><emit><CNPJ>'+company.cnpj+'</CNPJ></emit>'+
   '<cTribNac>0101</cTribNac><xDescServ>Serviços de assessoria</xDescServ><vServ>300.00</vServ><vISSQN>15.00</vISSQN></infNFSe></NFSe>';
+const state='c'.repeat(64);
+let connected=false,syncEnabled=false;
+await page.context().route('https://app.sieg.com/**',route=>route.fulfill({status:302,headers:{location:origin+'/sieg-callback.html?state='+state+'&accessToken=temporary'}}));
 const uploads=[],stored=[],reviews=[],proposals=[];
 const pendingId='00000000-0000-4000-8000-000000002010';
 const guidance={pack:'TESTE',version:1,regime:'SIMPLES',sources:[{title:'Fonte sintética',url:'https://example.invalid'}],
@@ -64,7 +67,19 @@ await page.route(api+'**',async route=>{
  if(path==='engines/fiscal/obligations')return json([{id:'1',obligationCode:'TESTE',status:'prepared',jurisdictionType:'STATE',dueDate:'2026-02-01'}]);
  if(path==='engines/fiscal/documents/'+pendingId+'/review'){reviews.push(req.postDataJSON());return json({decision:'validated'});}
  if(path==='engines/fiscal/documents/batches'){uploads.push(req.postDataJSON());return json({status:'received'});}
- if(path==='documents/sieg')return json({configured:true});
+ if(path==='documents/sieg')return json({configured:connected,partner:{connected,manage:true,valid:connected}});
+ if(path==='documents/sieg/sync'){
+   if(req.method()==='POST'){
+     const body=req.postDataJSON();assert.equal(body.establishmentId,company.id);syncEnabled=body.enabled;
+   }
+   return json({manage:true,enabled:syncEnabled,documents:6,cancellations:2,pending:1,skipped:0,files:[]});
+ }
+ if(path==='documents/sieg/oauth/begin')return json({url:'https://app.sieg.com/AuthorizeAccess.aspx?clientId=mock&state='+state+'&accessLevel=read',origin});
+ if(path==='documents/sieg/oauth/complete'){
+   assert.deepEqual(req.postDataJSON(),{establishmentId:company.id,state,temporary:'temporary'});
+   connected=true;return json({connected});
+ }
+ if(path==='documents/sieg/oauth/disconnect'){connected=false;return json({connected});}
  if(path==='documents/sieg/batch'){
    const filters=req.postDataJSON();
    assert.deepEqual(filters,{establishmentId:company.id,competence,model:'NFE',direction:'SAIDA',skip:0});
@@ -183,6 +198,29 @@ assert.deepEqual(reviews[0].corrections,[
  {index:1,field:'icmsBaseCents',before:'',after:'6789'}
 ]);
 docs.pop();
+const automated={...doc,id:pendingId,key:'SIEG-CLASS',number:'31',status:'received',synced:true,eligible:false,analysis:{
+  key:'current-classification',pack:'TESTE',version:1,regime:'SIMPLES',items:[
+    {index:1,ambiguous:false,issues:[],evidence:[{code:'A',tax:'DAS',description:'Mercadoria para revenda',similarity:100,
+      proposed:{ncm:'01020304'},legalBasis:'Referência do produto de teste',sourceUrl:'https://example.invalid/'}],
+      changes:[{index:1,field:'ncm',before:'12345678',after:'01020304'}]},
+    {index:2,ambiguous:true,issues:['Classificações concorrentes'],evidence:[],changes:[]}
+  ]}};
+docs.push(automated);
+await open('fiscal','docs');
+await page.getByRole('button',{name:/Revisar itens .2./}).click();
+await page.getByRole('link',{name:/Referência do produto de teste/}).first().waitFor();
+await button('Aplicar sugestões da nota (1)').click();
+assert.equal(await page.getByLabel('NCM · nota 1 item 1',{exact:true}).inputValue(),'01020304');
+await page.getByLabel('NCM · nota 1 item 2',{exact:true}).focus();
+await page.getByLabel('Justificativa e base legal do item 2').fill('Revisão manual com referência de teste');
+await reason.fill('Fonte do catálogo de teste');
+await checkWidth();
+await page.locator('[data-action=execute]').click();
+await button('Conferir apurações →').waitFor();
+assert.deepEqual(reviews.at(-1).siegReview,{key:'current-classification',reasons:{2:'Revisão manual com referência de teste'}});
+assert.deepEqual(reviews.at(-1).corrections,[{index:1,field:'ncm',before:'12345678',after:'01020304'}]);
+docs.pop();
+console.log('Conferência do SIEG, aplicação da sugestão e justificativa individual OK');
 await open('fiscal','catalog');
 await page.getByLabel('Produto ou NCM',{exact:true}).fill('cafe torrado');
 await page.getByText('0901.21.00',{exact:true}).first().waitFor();
@@ -252,6 +290,14 @@ await open('fiscal','docs');
 assert.equal(await office.inputValue(),offices[1].tenantId);
 await button('Importar documentos').click();
 await page.getByText('Buscar no SIEG Hub',{exact:true}).click();
+await button('Conectar com SIEG').click();
+await button('Importar do SIEG').waitFor();
+await page.getByText('Sincronização automática',{exact:true}).click();
+await button('Ativar sincronização').click();
+await button('Pausar sincronização').waitFor();assert.equal(syncEnabled,true);
+await page.getByText(/6 documentos · 2 cancelamentos/).waitFor();
+await button('Pausar sincronização').click();
+await button('Ativar sincronização').waitFor();assert.equal(syncEnabled,false);
 await button('Importar do SIEG').click();
 await page.getByText(/1 de 1 arquivo/).waitFor();
 await page.getByText(/2 fora dos filtros/).waitFor();
@@ -259,7 +305,16 @@ assert.equal(stored.at(-1),'SIEG-1.xml');
 assert.equal(await page.getByRole('combobox',{name:'Origem do lote'}).inputValue(),'INTEGRATION');
 assert.equal(await button('Importar do SIEG').isDisabled(),true);
 await checkWidth();
-console.log('SIEG simulado → rascunho do lote e GED OK');
+page.once('dialog',dialog=>dialog.accept());
+await button('Desconectar SIEG').click();
+await button('Conectar com SIEG').waitFor();
+assert.equal(connected,false);
+const freight='<CTe><infCte Id="CTe352601'+company.cnpj+'57'+'1'.repeat(22)+'"><ide><mod>57</mod><nCT>18</nCT><natOp>Frete</natOp><dhEmi>2026-01-15</dhEmi></ide><emit><CNPJ>'+company.cnpj+'</CNPJ></emit><vPrest><vTPrest>25.00</vTPrest></vPrest></infCte></CTe>';
+const coupon='<CFe><infCFe Id="CFe352601'+company.cnpj+'59'+'1'.repeat(22)+'"><ide><mod>59</mod><nCFe>21</nCFe><dEmi>20260115</dEmi></ide><emit><CNPJ>'+company.cnpj+'</CNPJ></emit><det><prod><xProd>Lápis</xProd><vProd>10.00</vProd></prod><vItem>9.00</vItem></det><total><vCFe>9.00</vCFe></total></infCFe></CFe>';
+await page.locator('input[type=file]').setInputFiles([freight,coupon].map((x,i)=>({name:'sieg'+i+'.xml',mimeType:'text/xml',buffer:Buffer.from(x)})));
+await page.getByText(/2 de 2 arquivo/).waitFor();
+assert.deepEqual(stored.slice(-2),['sieg0.xml','sieg1.xml']);
+console.log('SIEG simulado → ativação, pausa, CT-e, CF-e, rascunho e GED OK');
 await visit('/operations');
 assert.equal(await office.inputValue(),offices[1].tenantId);
 console.log('Seleção de escritório entre Tarefas e Fiscal OK');

@@ -299,17 +299,22 @@
 .priceIntro,.plans,.prices .paymentNote{max-width:var(--measure);margin-inline:auto}
 .priceIntro h2{margin:16px 0}
 .priceIntro p{font-size:17px;max-width:620px}
-.plans{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;margin-top:42px}
-.plans article{padding:clamp(22px,2.8vw,45px);border:1px solid #c7e3df;border-radius:24px;background:#fff;box-shadow:0 18px 40px -28px #16345735}
+.plans{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:42px}
+.plans article{display:flex;flex-direction:column;padding:clamp(18px,1.65vw,32px);border:1px solid #c7e3df;border-radius:24px;background:#fff;box-shadow:0 18px 40px -28px #16345735}
 .plans article[data-featured=true]{background:#092e46;color:white;border-color:#092e46}
 .plans article[data-featured=true] p{color:#dbf6ed}
 .plans article[data-featured=true] :is(strong,li svg){color:#d5fd9e}
 .plans p{margin:18px 0 24px}
-.plans strong{font:800 clamp(28px,2.75vw,46px)/1.2 Manrope,sans-serif;letter-spacing:-.05em;color:var(--ink);white-space:nowrap}
+.plans .saving{align-self:flex-start;font-size:13px;line-height:1.4;font-weight:700;min-height:3em;color:var(--green)}
+.plans [data-featured=true] .saving{color:#d5fd9e}
+.plans .offerPrice{margin-top:22px;font-size:14px}
+.plans .terms{font-size:15px;line-height:1.55;margin:6px 0 22px}
+.plans article h3{font-size:clamp(22px,1.8vw,30px);overflow-wrap:anywhere}
+.plans strong{font:800 clamp(25px,2.1vw,39px)/1.2 Manrope,sans-serif;letter-spacing:-.05em;color:var(--ink);white-space:nowrap}
 .plans ul{border-top:1px solid #83aca84a;list-style:none;padding:24px 0 0;margin:0 0 28px}
 .plans li{display:flex;align-items:center;gap:10px;margin-bottom:12px}
 .plans li svg{color:var(--green)}
-.page .plans button{width:100%;justify-content:space-between;padding:15px 18px;background:var(--soft);color:var(--green);border-radius:12px}
+.page .plans button{margin-top:auto;width:100%;justify-content:space-between;padding:15px 18px;background:var(--soft);color:var(--green);border-radius:12px}
 .page .plans [data-featured=true] button{color:var(--ink);background:#d5fd9e}
 .page .plans button:hover{background:var(--green);color:white}
 .prices .paymentNote{text-align:center;font-size:14px;margin-top:24px}
@@ -326,4 +331,5 @@
 .pixDialog img{margin:auto;max-width:100%;height:auto}
 .pixDialog .production-shell{min-height:0}
 @media(max-width:1100px){.header>div,.header nav{gap:16px}.plans{gap:12px}.plans article{padding:20px}}
-@media(max-width:840px){.plans{grid-template-columns:1fr}.plans article{padding:26px}.prices{padding-inline:var(--edge)}.plans strong{font-size:36px}}
+@media(max-width:1180px){.plans{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:630px){.plans{grid-template-columns:1fr}.plans article{padding:26px}.prices{padding-inline:var(--edge)}.plans strong{font-size:36px}}

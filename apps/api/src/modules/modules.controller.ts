@@ -1,3 +1,4 @@
+import { MemberAccess } from '../common/decorators/skip-tenant.decorator.js';
 import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import type { AuthenticatedRequest } from '../common/interfaces/authenticated-request.interface.js';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator.js';
@@ -7,7 +8,7 @@ import { ModulesService } from './modules.service.js';
 @Controller('modules')
 export class ModulesController {
   constructor(private readonly service:ModulesService){}
-  @Get() list(){return MODULES.filter((module)=>!module.adminOnly);}
+  @Get() @MemberAccess() list(){return MODULES.filter((module)=>!module.adminOnly);}
   @Get(':module/:resource') @RequirePermissions('modules.read')
   listRecords(@Param('module') m:string,@Param('resource') r:string,@Query('limit') l:string,@Query('cursor') c:string,@Req() req:AuthenticatedRequest){this.assertResource(m,r);return this.service.list(req,m,r,Number(l||50),c);}
   @Get(':module/:resource/:id') @RequirePermissions('modules.read')

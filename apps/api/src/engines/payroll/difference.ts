@@ -3,8 +3,12 @@ import { toBigIntCents } from '../money.js';
 type Payroll = ReturnType<typeof calculatePayroll>;
 type Correction = {employeeId:string; correctedSalaryCents?:string|number; events:PayrollEmployeeInput['events']};
 export function calculateDifference(competence:string, original:Payroll, originals:PayrollEmployeeInput[], corrections:Correction[], pack:PayrollRulePack){
+  const inputsById = new Map(originals.map(row => [row.employeeId, row]));
+  const resultsById = new Map(original.employees.map(row => [row.employeeId, row]));
+  if (inputsById.size !== originals.length || resultsById.size !== original.employees.length)
+    throw new Error('Colaborador duplicado na folha original.');
   const revisedInputs=corrections.map(change=>{
-    const previous=originals.find(row=>row.employeeId===change.employeeId);
+    const previous=inputsById.get(change.employeeId);
     if(!previous) throw new Error('Colaborador ausente da folha original.');
     const salary=toBigIntCents(change.correctedSalaryCents??0);
     if(salary<0n) throw new Error('Salário retificado inválido.');
@@ -13,7 +17,7 @@ export function calculateDifference(competence:string, original:Payroll, origina
   });
   const revised=calculatePayroll({competence,employees:revisedInputs},pack);
   const employees=revised.employees.map(current=>{
-    const prior=original.employees.find(row=>row.employeeId===current.employeeId);
+    const prior=resultsById.get(current.employeeId);
     if(!prior) throw new Error('Resultado anterior ausente.');
     const delta=(key:keyof typeof current)=>String(BigInt(String(current[key]))-BigInt(String(prior[key])));
     const grossEarningsCents=delta('grossEarningsCents'),totalDeductionsCents=delta('totalDeductionsCents'),netPayCents=delta('netPayCents');

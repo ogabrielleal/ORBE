@@ -1,7 +1,7 @@
 'use client';
 import { Records } from '@/components/record-list';
 import { PageHeading, ModuleTabs, useView } from '@/components/workspace';
-import { modules, type View } from '@/lib/navigation';
+import { modules } from '@/lib/navigation';
 
 
 import { useCallback, useEffect, useState } from 'react';
@@ -11,7 +11,7 @@ import { apiRequest } from '../../lib/api';
 type Row = Record<string, any>;
 type Membership = { tenantId: string; legalName: string };
 type Establishment = { id: string; legalName: string; cnpj: string; status: string };
-type Tab=View<'expansion'>;
+
 
 
 const irpfRulesExample = '';
@@ -20,9 +20,62 @@ export default function ExpansionPage() {
   const auth = useAuth();
   const [members, setMembers] = useState<Membership[]>([]);
   const [tenant, setTenant] = useState('');
+  const [portfolio, setPortfolio] = useState<{tenant:string; rows:Establishment[]}>();
+  const [choice, setChoice] = useState<string>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!auth.authenticated) return;
+    let active = true;
+    void (async () => {
+      const token = await auth.getAccessToken();
+      const me = await apiRequest<{ memberships: Membership[] }>('/me', token);
+      if (!active) return;
+      setMembers(me.memberships);
+      if (!me.memberships.length) setError('Nenhum escritório disponível.');
+      setTenant(current => current || me.memberships[0]?.tenantId || '');
+    })().catch(e => { if (active) setError(e instanceof Error ? e.message : 'Falha ao identificar o escritório.'); });
+    return () => { active = false; };
+  }, [auth.authenticated, auth.getAccessToken]);
+
+  useEffect(() => {
+    if (!auth.authenticated || !tenant) return;
+    let active = true;
+    setError('');
+    void (async () => {
+      const token = await auth.getAccessToken();
+      const rows = await apiRequest<Establishment[]>('/tenants/current/establishments',token,{tenantId:tenant});
+      if (active) setPortfolio({tenant,rows});
+    })().catch(e => { if (active) setError(e instanceof Error ? e.message : 'Falha ao carregar empresas.'); });
+    return () => { active = false; };
+  }, [auth.authenticated,auth.getAccessToken,tenant]);
+
+  if (!auth.authenticated) return <main className="management-shell"><h1>{modules.expansion.title}</h1><p>Entre para acessar o Financeiro de clientes e os serviços especializados.</p><button onClick={() => void auth.login()}>Entrar</button></main>;
+  const establishments = portfolio?.tenant === tenant ? portfolio.rows : undefined;
+  const selectedEstablishment = choice ?? establishments?.[0]?.id ?? '';
+  return <main className="management-shell expansion-shell">
+    <PageHeading id="expansion"/>
+    <div className="management-toolbar">
+      <label>Escritório<select value={tenant} onChange={e => {
+        setChoice(undefined);
+        setPortfolio(undefined);
+        setTenant(e.target.value);
+      }}>{members.map(m => <option key={m.tenantId} value={m.tenantId}>{m.legalName}</option>)}</select></label>
+      <label>Empresa da carteira<select disabled={!establishments} value={selectedEstablishment} onChange={e => setChoice(e.target.value)}>
+        <option value="">Todas / não vinculada</option>
+        {establishments?.map(e => <option key={e.id} value={e.id}>{e.legalName} · {e.cnpj}</option>)}
+      </select></label>
+      <span>Empresas ({establishments?.length ?? 0}) · Escritórios ({members.length})</span>
+    </div>
+    <small>Salve o formulário antes de trocar de escritório ou empresa. A troca limpa os campos em edição.</small>
+    {error && <div className="management-alert error">{error}</div>}
+    {establishments && <ExpansionWorkspace key={tenant+'|'+selectedEstablishment} tenant={tenant} selectedEstablishment={selectedEstablishment}/>}
+  </main>;
+}
+
+function ExpansionWorkspace({tenant,selectedEstablishment}:{tenant:string;selectedEstablishment:string}) {
+  const auth = useAuth();
+  const [revision, reload] = useState(0);
   const [tab, setTab] = useView('expansion');
-  const [establishments, setEstablishments] = useState<Establishment[]>([]);
-  const [selectedEstablishment, setSelectedEstablishment] = useState('');
   const [dashboard, setDashboard] = useState<Row | null>(null);
   const [bpoDashboard, setBpoDashboard] = useState<Row | null>(null);
   const [payables, setPayables] = useState<Row[]>([]);
@@ -111,82 +164,74 @@ export default function ExpansionPage() {
     return apiRequest<T>(path, token, { tenantId: options.tenant === false ? undefined : tenant, method: options.method, body: options.body });
   }, [auth, tenant]);
 
-  const refresh = useCallback(async (target: Tab = tab) => {
-    if (!tenant) return;
+  useEffect(() => {
+    let active = true;
     setError('');
-    try {
-      const [dash, est] = await Promise.all([
-        request<Row>('/tenants/current/expansion/dashboard', { tenant: true }),
-        request<Establishment[]>('/tenants/current/establishments', { tenant: true })
-      ]);
-      setDashboard(dash);
-      setEstablishments(est);
-      if (!selectedEstablishment && est[0]) setSelectedEstablishment(est[0].id);
-      if (target === 'overview' || target === 'bpo') {
-        const [bd, p, r, ba, tx, pb, fc] = await Promise.all([
-          request<Row>(`/tenants/current/expansion/bpo/dashboard${selectedEstablishment ? `?establishmentId=${selectedEstablishment}` : ''}`, { tenant: true }),
-          request<Row[]>(`/tenants/current/expansion/bpo/payables${selectedEstablishment ? `?establishmentId=${selectedEstablishment}` : ''}`, { tenant: true }),
-          request<Row[]>(`/tenants/current/expansion/bpo/receivables${selectedEstablishment ? `?establishmentId=${selectedEstablishment}` : ''}`, { tenant: true }),
-          request<Row[]>(`/tenants/current/expansion/bpo/bank-accounts${selectedEstablishment ? `?establishmentId=${selectedEstablishment}` : ''}`, { tenant: true }),
-          request<Row[]>('/tenants/current/expansion/bpo/bank-transactions?limit=100', { tenant: true }),
-          request<Row[]>('/tenants/current/expansion/bpo/payment-batches', { tenant: true }),
-          request<Row[]>(`/tenants/current/expansion/bpo/cash-forecasts${selectedEstablishment ? `?establishmentId=${selectedEstablishment}` : ''}`, { tenant: true })
+    const base = '/tenants/current/expansion';
+    const scoped = (path:string) => base+path+(selectedEstablishment
+      ? (path.includes('?')?'&':'?')+'establishmentId='+encodeURIComponent(selectedEstablishment) : '');
+    const bpo = (path:string) => scoped('/bpo/'+path);
+    async function loadTab() {
+      if (tab === 'overview') {
+        const [dash, recent] = await Promise.all([
+          request<Row>(scoped('/dashboard')), request<Row[]>(scoped('/engagements?limit=8'))
         ]);
-        setBpoDashboard(bd); setPayables(p); setReceivables(r); setBankAccounts(ba); setTransactions(tx); setBatches(pb); setForecasts(fc);
-        const firstBatch = pb[0]; if (!selectedBatchId && firstBatch) setSelectedBatchId(firstBatch.id);
-        if (!selectedPayable && p[0]) setSelectedPayable(p[0].id);
-        const firstReceivable = r.find(x => ['open','partially_received','overdue'].includes(x.status)); if (!selectedReceivable && firstReceivable) setSelectedReceivable(firstReceivable.id);
-        const firstBankAccount = ba[0]; if (!ofxAccount && firstBankAccount) setOfxAccount(firstBankAccount.id);
-      }
-      if (target === 'overview' || target === 'projects') {
-        const rows = await request<Row[]>('/tenants/current/expansion/engagements?limit=100', { tenant: true });
+        if (!active) return;
+        setDashboard(dash);
+        setBpoDashboard(dash.bpo ? {openPayables:dash.bpo.open_payables,receivableBalanceCents:dash.bpo.receivable_balance_cents,
+          unmatchedTransactions:dash.bpo.unmatched_bank_transactions} : null);
+        setEngagements(recent);
+      } else if (tab === 'bpo') {
+        const [balances, p, r, accounts, tx, batches, forecasts] = await Promise.all([
+          request<Row>(bpo('dashboard')), request<Row[]>(bpo('payables')), request<Row[]>(bpo('receivables')),
+          request<Row[]>(bpo('bank-accounts')), request<Row[]>(bpo('bank-transactions?limit=100')),
+          request<Row[]>(bpo('payment-batches')), request<Row[]>(bpo('cash-forecasts'))
+        ]);
+        if (!active) return;
+        setBpoDashboard(balances);
+        setPayables(p); setReceivables(r); setBankAccounts(accounts);
+        setTransactions(tx); setBatches(batches); setForecasts(forecasts);
+        setSelectedBatchId(id => id || batches[0]?.id || '');
+        setSelectedPayable(id => id || p[0]?.id || '');
+        setSelectedReceivable(id => id || r.find(x => ['open','partially_received','overdue'].includes(x.status))?.id || '');
+        setOfxAccount(id => id || accounts[0]?.id || '');
+      } else if (tab === 'projects') {
+        const rows = await request<Row[]>(scoped('/engagements?limit=100'));
+        if (!active) return;
         setEngagements(rows);
-        const firstEngagement = rows[0]; if (!selectedEngagement && firstEngagement) setSelectedEngagement(firstEngagement.id);
-        if (selectedEngagement && target === 'projects') { const detail = await request<Row>(`/tenants/current/expansion/engagements/${selectedEngagement}`, { tenant: true }); setEngagementDetail(detail); }
+        setSelectedEngagement(id => id || rows[0]?.id || '');
+      } else if (tab === 'irpf') {
+        const cases = await request<Row[]>(scoped('/irpf/cases?limit=100'));
+        if (!active) return;
+        setIrpfCases(cases);
+        setSelectedCase(id => id || cases[0]?.id || '');
+      } else if (tab === 'rules') {
+        const versions = await request<Row[]>(base+'/irpf/rule-versions');
+        if (active) setRules(versions);
       }
-      if (target === 'overview' || target === 'irpf' || target === 'rules') {
-        const [cases, versions] = await Promise.all([
-          request<Row[]>('/tenants/current/expansion/irpf/cases?limit=100', { tenant: true }),
-          request<Row[]>('/tenants/current/expansion/irpf/rule-versions', { tenant: true })
-        ]);
-        setIrpfCases(cases); setRules(versions);
-        const firstCase = cases[0]; if (!selectedCase && firstCase) setSelectedCase(firstCase.id);
-        if (selectedCase && target === 'irpf') { const detail = await request<Row>(`/tenants/current/expansion/irpf/cases/${selectedCase}`, { tenant: true }); setCaseDetail(detail); }
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Não foi possível carregar a área de expansão.');
     }
-  }, [tenant, tab, request, selectedEstablishment, selectedEngagement, selectedCase, ofxAccount]);
+    void loadTab().catch(e => { if (active) setError(e instanceof Error ? e.message : 'Falha ao carregar os serviços.'); });
+    return () => { active = false; };
+  }, [tab, selectedEstablishment, request, revision]);
 
   useEffect(() => {
-    if (!auth.authenticated) return;
-    void (async () => {
-      try {
-        const token = await auth.getAccessToken();
-        const me = await apiRequest<{ memberships: Membership[] }>('/me', token);
-        setMembers(me.memberships);
-        const firstMembership = me.memberships[0]; if (firstMembership) setTenant((current) => current || firstMembership.tenantId);
-      } catch (e) { setError(e instanceof Error ? e.message : 'Falha ao identificar o escritório.'); }
-    })();
-  }, [auth.authenticated, auth.getAccessToken]);
-
-  useEffect(() => { if (auth.authenticated && tenant) void refresh(tab); }, [auth.authenticated, tenant, tab, refresh]);
-  useEffect(() => {
-    if (!tenant || !selectedBatchId || tab !== 'bpo') return;
-    void request<Row>(`/tenants/current/expansion/bpo/payment-batches/${selectedBatchId}`, { tenant: true }).then(setBatchDetail).catch((e) => setError(e instanceof Error ? e.message : 'Falha ao abrir lote.'));
-  }, [tenant, selectedBatchId, tab, request]);
-  useEffect(() => {
-    if (!tenant || !selectedCase || tab !== 'irpf') return;
-    void request<Row>(`/tenants/current/expansion/irpf/cases/${selectedCase}`, { tenant: true }).then(setCaseDetail).catch((e) => setError(e instanceof Error ? e.message : 'Falha ao abrir caso IRPF.'));
-  }, [tenant, selectedCase, tab, request]);
-  useEffect(() => {
-    if (!tenant || !selectedEngagement || tab !== 'projects') return;
-    void request<Row>(`/tenants/current/expansion/engagements/${selectedEngagement}`, { tenant: true }).then(setEngagementDetail).catch((e) => setError(e instanceof Error ? e.message : 'Falha ao abrir projeto.'));
-  }, [tenant, selectedEngagement, tab, request]);
+    const detail = tab === 'bpo' ? {id:selectedBatchId, path:'bpo/payment-batches', show:setBatchDetail}
+      : tab === 'irpf' ? {id:selectedCase, path:'irpf/cases', show:setCaseDetail}
+      : tab === 'projects' ? {id:selectedEngagement, path:'engagements', show:setEngagementDetail} : undefined;
+    if (!detail) return;
+    detail.show(null);
+    if (!detail.id) return;
+    let active = true;
+    void request<Row>('/tenants/current/expansion/'+detail.path+'/'+encodeURIComponent(detail.id) +
+      (selectedEstablishment ? '?establishmentId='+encodeURIComponent(selectedEstablishment) : ''))
+      .then(row => { if (active) detail.show(row); })
+      .catch(e => { if (active) setError(e instanceof Error ? e.message : 'Falha ao abrir os detalhes.'); });
+    return () => { active = false; };
+  }, [selectedBatchId, selectedCase, selectedEngagement, tab, request, revision, selectedEstablishment]);
 
   async function action(fn: () => Promise<unknown>, success = 'Operação concluída.') {
     setBusy(true); setError(''); setMessage('');
-    try { await fn(); setMessage(success); await refresh(tab); }
+    try { await fn(); setMessage(success); reload(n => n + 1); }
     catch (e) { setError(e instanceof Error ? e.message : 'Falha na operação.'); }
     finally { setBusy(false); }
   }
@@ -211,7 +256,6 @@ export default function ExpansionPage() {
     await action(() => request(`/tenants/current/expansion/bpo/bank-accounts/${ofxAccount}/import/csv`, { method: 'POST', body: { content: ofxContent, fileName: 'extrato.csv', delimiter: ';' }, tenant: true }), 'Extrato CSV importado com controle de duplicidade.');
     setOfxContent('');
   }
-  async function approveBatch(id: string) { await action(() => request(`/tenants/current/expansion/bpo/payment-batches/${id}/approve`, { method: 'POST', tenant: true }), 'Lote aprovado por usuário distinto.'); const detail = await request<Row>(`/tenants/current/expansion/bpo/payment-batches/${id}`, { tenant: true }); setBatchDetail(detail); }
   async function approvePayable(id: string) { await action(() => request(`/tenants/current/expansion/bpo/payables/${id}/approve`, { method: 'POST', tenant: true }), 'Compromisso aprovado por usuário distinto do solicitante.'); }
   async function recordPayment() {
     await action(() => request(`/tenants/current/expansion/bpo/payables/${selectedPayable}/payments`, { method: 'POST', body: { amountCents: moneyCents(paymentAmount), paidAt: new Date().toISOString().slice(0, 10), externalReference: paymentReference, proofDocumentId: paymentProof }, tenant: true }), 'Pagamento registrado com comprovante.');
@@ -229,11 +273,13 @@ export default function ExpansionPage() {
     await action(async () => { const row = await request<Row>('/tenants/current/expansion/bpo/payment-batches', { method: 'POST', body: { establishmentId: selectedEstablishment, payableIds: ids }, tenant: true }); setSelectedBatchId(row.id); }, 'Lote de pagamentos criado e enviado para aprovação.');
     setBatchIds('');
   }
+  async function approveBatch(id: string) {
+    await action(() => request(`/tenants/current/expansion/bpo/payment-batches/${id}/approve`, { method: 'POST' }), 'Lote aprovado por usuário distinto.');
+  }
   async function recordBatchExecution() {
     if (!batchDetail?.items?.length) return;
     await action(() => request(`/tenants/current/expansion/bpo/payment-batches/${selectedBatchId}/execution`, { method: 'POST', body: { executionReference, executedAt: executionDate, proofDocumentId: executionProofDocumentId, payments: batchDetail.items.map((item: Row) => ({ payableId: item.payableId, amountCents: item.amountCents })) }, tenant: true }), 'Execução externa registrada e contas baixadas com comprovante.');
     setExecutionReference(''); setExecutionProofDocumentId('');
-    const detail = await request<Row>(`/tenants/current/expansion/bpo/payment-batches/${selectedBatchId}`, { tenant: true }); setBatchDetail(detail);
   }
   async function createIrpfCase() {
     await action(async () => {
@@ -284,14 +330,11 @@ export default function ExpansionPage() {
       warning = data.warning;
     }, 'Arquivo de instruções gerado.');
     if (warning) setMessage(warning);
-    if (selectedBatchId === id) { const detail = await request<Row>(`/tenants/current/expansion/bpo/payment-batches/${id}`, { tenant: true }); setBatchDetail(detail); }
   }
 
-  if (!auth.authenticated) return <main className="management-shell"><h1>{modules.expansion.title}</h1><p>Entre para acessar o Financeiro de clientes e os serviços especializados.</p><button onClick={() => void auth.login()}>Entrar</button></main>;
 
-  return <main className="management-shell expansion-shell">
-    <PageHeading id="expansion"/>
-    <div className="management-toolbar"><label>Escritório<select value={tenant} onChange={e => setTenant(e.target.value)}>{members.map(m => <option key={m.tenantId} value={m.tenantId}>{m.legalName}</option>)}</select></label><label>Empresa da carteira<select value={selectedEstablishment} onChange={e => setSelectedEstablishment(e.target.value)}><option value="">Todas / não vinculada</option>{establishments.map(e => <option key={e.id} value={e.id}>{e.legalName} · {e.cnpj}</option>)}</select></label><span>Empresas ({establishments.length}) · Escritórios ({members.length})</span></div>
+
+  return <>
     <ModuleTabs id="expansion" active={tab} select={setTab} disabled={busy}/>
     {error && <div className="management-alert error">{error}</div>}{message && <div className="management-alert success">{message}</div>}
 
@@ -305,7 +348,7 @@ export default function ExpansionPage() {
       <section className="management-kpis">{kpi('Contas a pagar em aberto', bpoDashboard?.openPayables)}{kpi('Saldo a pagar', money(bpoDashboard?.payableBalanceCents))}{kpi('Contas a receber em aberto', bpoDashboard?.openReceivables)}{kpi('Saldo a receber', money(bpoDashboard?.receivableBalanceCents))}</section>
       <section className="management-card"><h2>Registrar conta a pagar</h2><div className="management-form"><label className="work-field"><span>Fornecedor / favorecido</span><input value={payeeName} onChange={e => setPayeeName(e.target.value)} /></label><label className="work-field"><span>Descrição do compromisso</span><input value={payableDescription} onChange={e => setPayableDescription(e.target.value)} /></label><label className="work-field"><span>Categoria</span><input value={payableCategory} onChange={e => setPayableCategory(e.target.value)} /></label><label className="work-field"><span>Vencimento</span><input type="date" value={payableDue} onChange={e => setPayableDue(e.target.value)}/></label><label className="work-field"><span>Valor em R$</span><input type="number" min="0.01" step="0.01" value={payableAmount} onChange={e => setPayableAmount(e.target.value)} /></label><div className="work-actions"><button disabled={busy || !selectedEstablishment} onClick={() => void createPayable()}>Cadastrar e enviar para aprovação</button><button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setPayeeName('');setPayableDescription('');setPayableCategory('operational');setPayableDue('');setPayableAmount('')}}>Cancelar edição</button></div></div></section>
       <section className="management-card"><h2>Registrar conta a receber</h2><div className="management-form"><label className="work-field"><span>Cliente / pagador</span><input value={payerName} onChange={e => setPayerName(e.target.value)} /></label><label className="work-field"><span>Descrição / receita</span><input value={receivableDescription} onChange={e => setReceivableDescription(e.target.value)} /></label><label className="work-field"><span>Vencimento</span><input type="date" value={receivableDue} onChange={e => setReceivableDue(e.target.value)}/></label><label className="work-field"><span>Valor em R$</span><input type="number" min="0.01" step="0.01" value={receivableAmount} onChange={e => setReceivableAmount(e.target.value)} /></label><div className="work-actions"><button disabled={busy || !selectedEstablishment} onClick={() => void createReceivable()}>Cadastrar recebível</button><button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setPayerName('');setReceivableDescription('');setReceivableDue('');setReceivableAmount('')}}>Cancelar edição</button></div></div></section>
-      <section className="management-card"><h2>Contas bancárias e importação OFX</h2><p className="management-muted">O sistema guarda apenas identificadores mascarados. Credenciais bancárias não devem ser inseridas neste formulário.</p><div className="management-form"><label className="work-field"><span>Nome da conta</span><input value={accountName} onChange={e => setAccountName(e.target.value)} /></label><label className="work-field"><span>Banco</span><input value={bankName} onChange={e => setBankName(e.target.value)} /></label><label className="work-field"><span>Código do banco (opcional)</span><input value={bankCode} onChange={e => setBankCode(e.target.value)} /></label><label className="work-field"><span>Conta mascarada, ex.: ****1234</span><input value={accountMasked} onChange={e => setAccountMasked(e.target.value)} /></label><div className="work-actions"><button disabled={busy || !selectedEstablishment} onClick={() => void createBankAccount()}>Cadastrar conta</button><button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setAccountName('');setBankName('');setBankCode('');setAccountMasked('****1234')}}>Cancelar edição</button></div></div><div className="management-form expansion-spaced"><label className="work-field"><span>Conta bancária</span><select value={ofxAccount} onChange={e => setOfxAccount(e.target.value)}>{bankAccounts.map(a => <option key={a.id} value={a.id}>{a.bankName} · {a.accountName}</option>)}</select></label><label className="work-field"><span>Extrato OFX ou CSV</span><textarea value={ofxContent} onChange={e => setOfxContent(e.target.value)} placeholder="Cole o conteúdo do arquivo OFX ou CSV aqui"/></label><div className="work-actions"><button disabled={busy || !ofxAccount || !ofxContent.trim()} onClick={() => void importOfx()}>Importar OFX</button><button disabled={busy || !ofxAccount || !ofxContent.trim()} onClick={() => void importCsv()}>Importar CSV</button><button disabled={busy || !bankAccounts.length} onClick={() => void action(() => request('/tenants/current/expansion/bpo/reconciliations/run', { method: 'POST', body: { accountId: ofxAccount || undefined }, tenant: true }), 'Conciliação automática executada; somente correspondências únicas e exatas foram baixadas.')}>Executar conciliação</button><button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setOfxContent('')}}>Cancelar edição</button></div></div><Rows name="contas bancárias" rows={bankAccounts} empty="Nenhuma conta bancária cadastrada."/></section>
+      <section className="management-card"><h2>Contas bancárias e importação OFX</h2><p className="management-muted">O sistema guarda apenas identificadores mascarados. Credenciais bancárias não devem ser inseridas neste formulário.</p><div className="management-form"><label className="work-field"><span>Nome da conta</span><input value={accountName} onChange={e => setAccountName(e.target.value)} /></label><label className="work-field"><span>Banco</span><input value={bankName} onChange={e => setBankName(e.target.value)} /></label><label className="work-field"><span>Código do banco (opcional)</span><input value={bankCode} onChange={e => setBankCode(e.target.value)} /></label><label className="work-field"><span>Conta mascarada, ex.: ****1234</span><input value={accountMasked} onChange={e => setAccountMasked(e.target.value)} /></label><div className="work-actions"><button disabled={busy || !selectedEstablishment} onClick={() => void createBankAccount()}>Cadastrar conta</button><button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setAccountName('');setBankName('');setBankCode('');setAccountMasked('****1234')}}>Cancelar edição</button></div></div><div className="management-form expansion-spaced"><label className="work-field"><span>Conta bancária</span><select value={ofxAccount} onChange={e => setOfxAccount(e.target.value)}>{bankAccounts.map(a => <option key={a.id} value={a.id}>{a.bankName} · {a.accountName}</option>)}</select></label><label className="work-field"><span>Extrato OFX ou CSV</span><textarea value={ofxContent} onChange={e => setOfxContent(e.target.value)} placeholder="Cole o conteúdo do arquivo OFX ou CSV aqui"/></label><div className="work-actions"><button disabled={busy || !ofxAccount || !ofxContent.trim()} onClick={() => void importOfx()}>Importar OFX</button><button disabled={busy || !ofxAccount || !ofxContent.trim()} onClick={() => void importCsv()}>Importar CSV</button><button disabled={busy || !ofxAccount} onClick={() => void action(() => request('/tenants/current/expansion/bpo/reconciliations/run', { method: 'POST', body: { accountId: ofxAccount, establishmentId: selectedEstablishment || undefined }, tenant: true }), 'Conciliação automática executada; somente correspondências únicas e exatas foram baixadas.')}>Executar conciliação</button><button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setOfxContent('')}}>Cancelar edição</button></div></div><Rows name="contas bancárias" rows={bankAccounts} empty="Nenhuma conta bancária cadastrada."/></section>
       <section className="management-card"><h2>Projeção de caixa</h2><div className="management-form"><label className="work-field"><span>Saldo inicial em R$</span><input type="number" step="0.01" value={forecastOpening} onChange={e => setForecastOpening(e.target.value)} /></label><label className="work-field"><span>Dias projetados</span><input type="number" min="1" max="365" value={forecastDays} onChange={e => setForecastDays(e.target.value)} /></label><div className="work-actions"><button disabled={busy || !selectedEstablishment} onClick={() => void createForecast()}>Calcular projeção</button><button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setForecastOpening('');setForecastDays('30')}}>Cancelar edição</button></div></div><Rows name="projeções de caixa" rows={forecasts.slice(0, 5)} empty="Nenhuma projeção calculada."/></section>
       <section className="management-card"><h2>Lote de pagamento</h2><p className="management-muted">Informe os IDs das contas aprovadas, separados por vírgula. A aprovação exige outra pessoa. O arquivo gerado é uma instrução genérica, não um CNAB nem uma ordem bancária.</p><div className="management-form"><label className="work-field"><span>IDs de contas a pagar aprovadas</span><textarea value={batchIds} onChange={e => setBatchIds(e.target.value)} /></label><div className="work-actions"><button disabled={busy || !selectedEstablishment} onClick={() => void createBatch()}>Criar lote</button><button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setBatchIds('')}}>Cancelar edição</button></div></div><Rows name="lotes" rows={batches} empty="Nenhum lote criado."/><div className="expansion-action-list">{batches.map(b => <div key={b.id}><span>{b.batchCode} · {b.status} · {money(b.totalCents)}</span><button className="mini" onClick={() => setSelectedBatchId(b.id)}>Detalhes</button><button className="mini" disabled={busy || b.status !== 'pending_approval'} onClick={() => void approveBatch(b.id)}>Aprovar</button><button className="mini" disabled={busy || !['approved', 'exported'].includes(b.status)} onClick={() => void downloadBatch(b.id)}>Exportar CSV</button></div>)}</div>{batchDetail && <><h3>Detalhes do lote {batchDetail.batchCode}</h3><Rows name="itens do lote" rows={batchDetail.items ?? []} empty="Lote sem itens."/><div className="management-form"><label className="work-field"><span>Referência da operação no banco</span><input value={executionReference} onChange={e => setExecutionReference(e.target.value)} /></label><label className="work-field"><span>Data da execução</span><input type="date" value={executionDate} onChange={e => setExecutionDate(e.target.value)}/></label><label className="work-field"><span>ID do comprovante</span><input value={executionProofDocumentId} onChange={e => setExecutionProofDocumentId(e.target.value)} /></label><div className="work-actions"><button disabled={busy || batchDetail.status !== 'exported' || !executionReference || !executionProofDocumentId} onClick={() => void recordBatchExecution()}>Registrar execução bancária externa</button><button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setExecutionReference('');setExecutionDate(new Date().toISOString().slice(0, 10));setExecutionProofDocumentId('')}}>Cancelar edição</button></div></div></>}</section>
       <section className="management-card"><h2>Contas a pagar</h2><Rows name="contas a pagar" rows={payables} empty="Nenhuma conta a pagar."/><div className="expansion-action-list">{payables.map(p => <div key={p.id}><span>{p.payeeName} · {money(p.remainingCents)} · {p.status}</span><button className="mini" disabled={busy || p.status !== 'pending_approval'} onClick={() => void approvePayable(p.id)}>Aprovar</button></div>)}</div><div className="management-form expansion-spaced"><label className="work-field"><span>Conta a pagar</span><select value={selectedPayable} onChange={e => setSelectedPayable(e.target.value)}><option value="">Conta a pagar</option>{payables.filter(p => ['approved','scheduled','partially_paid','overdue'].includes(p.status)).map(p => <option key={p.id} value={p.id}>{p.payeeName} · {money(p.remainingCents)}</option>)}</select></label><label className="work-field"><span>Valor pago em R$</span><input type="number" min="0.01" step="0.01" value={paymentAmount} onChange={e => setPaymentAmount(e.target.value)} /></label><label className="work-field"><span>Referência bancária</span><input value={paymentReference} onChange={e => setPaymentReference(e.target.value)} /></label><label className="work-field"><span>ID do comprovante</span><input value={paymentProof} onChange={e => setPaymentProof(e.target.value)} /></label><div className="work-actions"><button disabled={busy || !selectedPayable} onClick={() => void recordPayment()}>Registrar pagamento</button><button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setPaymentAmount('');setPaymentReference('');setPaymentProof('')}}>Cancelar edição</button></div></div><h2>Contas a receber</h2><Rows name="contas a receber" rows={receivables} empty="Nenhuma conta a receber."/><div className="management-form expansion-spaced"><label className="work-field"><span>Conta a receber</span><select value={selectedReceivable} onChange={e => setSelectedReceivable(e.target.value)}><option value="">Conta a receber</option>{receivables.filter(r => ['open','partially_received','overdue'].includes(r.status)).map(r => <option key={r.id} value={r.id}>{r.payerName} · {money(r.remainingCents)}</option>)}</select></label><label className="work-field"><span>Valor recebido em R$</span><input type="number" min="0.01" step="0.01" value={receiptAmount} onChange={e => setReceiptAmount(e.target.value)} /></label><label className="work-field"><span>Referência do recebimento</span><input value={receiptReference} onChange={e => setReceiptReference(e.target.value)} /></label><label className="work-field"><span>ID do comprovante</span><input value={receiptProof} onChange={e => setReceiptProof(e.target.value)} /></label><div className="work-actions"><button disabled={busy || !selectedReceivable} onClick={() => void recordReceipt()}>Registrar recebimento</button><button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setReceiptAmount('');setReceiptReference('');setReceiptProof('')}}>Cancelar edição</button></div></div><h2>Movimentações bancárias</h2><Rows name="movimentações bancárias" rows={transactions} empty="Nenhuma movimentação importada."/></section>
@@ -330,7 +373,7 @@ export default function ExpansionPage() {
     </>}
 
     <footer>Cálculos determinísticos, regras versionadas e aprovação humana.</footer>
-  </main>;
+  </>;
 }
 
 function kpi(label: string, value: unknown) { return <div key={label}><small>{label}</small><strong>{value == null ? '—' : String(value)}</strong></div>; }

@@ -9,7 +9,7 @@ export class HealthController {
   constructor(@Inject(DATABASE_POOL) private readonly pool: Pool) {}
   @Get()
   @Public()
-  @SkipTenant()
+  @SkipTenant('public')
   getHealth() {
     return {
       status: 'ok',
@@ -20,7 +20,7 @@ export class HealthController {
 
   @Get('ready')
   @Public()
-  @SkipTenant()
+  @SkipTenant('public')
   async getReadiness() {
     try {
       await this.pool.query('SELECT 1');

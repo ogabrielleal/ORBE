@@ -2,6 +2,8 @@
 import {useEffect,useRef,useState} from 'react';
 import {apiRequest,documentBlob} from '@/lib/api';
 import {uploadDocument} from '@/lib/documents';
+import {SiegSyncPanel} from './sieg-sync';
+import {SiegConnect,type Partner} from './sieg-connect';
 import {xmlDraft} from '@/lib/xml-draft';
 import {useAuth} from '../../providers';
 import type {FormData} from '@/lib/department-actions';
@@ -27,14 +29,16 @@ export function GedPicker({tenant,establishmentId,cnpj,period,add,busy,existing,
     return ()=>{alive=false;req.current?.abort();};
   },[tenant,auth.getAccessToken]);
 
+  const [partner,setPartner]=useState<Partner>();
   const [connection,setConnection]=useState(''),[model,setModel]=useState('NFE'),[direction,setDirection]=useState('SAIDA');
   const [skip,setSkip]=useState<number|null>(0),[result,setResult]=useState('');
   async function check(){
     setConnection('Consultando configuração…');
     try{
-      const response=await apiRequest<{configured:boolean}>(endpoint+'?establishmentId='+establishmentId,
+      const response=await apiRequest<{configured:boolean;partner?:Partner}>(endpoint+'?establishmentId='+establishmentId,
         await auth.getAccessToken(),{tenantId:tenant});
-      setConnection(response.configured?'ok':'SIEG ainda não configurado para esta empresa. Você pode anexar os XMLs acima.');
+      setPartner(response.partner);
+      setConnection(response.configured?'ok':response.partner?'':'SIEG ainda não configurado para esta empresa. Você pode anexar os XMLs acima.');
     }catch(error){setConnection(error instanceof Error?error.message:'Falha ao consultar o SIEG.');}
   }
   function reset(){setSkip(0);setResult('');}
@@ -96,7 +100,7 @@ export function GedPicker({tenant,establishmentId,cnpj,period,add,busy,existing,
     <label className="work-field"><strong>Anexar XMLs</strong>
       <input type="file" accept=".xml,application/xml,text/xml" multiple disabled={loading||busy}
         onChange={e=>{const input=e.currentTarget;void load(Array.from(input.files??[]));input.value='';}}/>
-      <small>NF-e, NFC-e ou NFS-e · uma nota por arquivo, até 10 MB cada. A leitura não valida assinatura ou autorização fiscal.</small>
+      <small>NF-e, NFC-e, NFS-e, CT-e ou CF-e · uma nota por arquivo, até 10 MB cada. A leitura não valida assinatura ou autorização fiscal.</small>
     </label>
     <div className="inline-form">
       <label className="work-field">XML do escritório<select disabled={loading||busy} value={file} onChange={e=>choose(e.target.value)}>
@@ -107,16 +111,19 @@ export function GedPicker({tenant,establishmentId,cnpj,period,add,busy,existing,
     </div>
     <details onToggle={e=>{if(e.currentTarget.open)void check();}}>
       <summary>Buscar no SIEG Hub</summary>
+      {partner&&<SiegConnect tenant={tenant} establishmentId={establishmentId} partner={partner} disabled={loading||busy}
+        reload={async()=>{reset();await check();}}/>}
+      <SiegSyncPanel key={tenant+establishmentId+String(connection==='ok')} tenant={tenant} establishmentId={establishmentId} connected={connection==='ok'}/>
       {connection!=='ok'?<p role="status">{connection}</p>:<>
-        <p>Emissão em {period} · até 50 XMLs por página e duas consultas por minuto. Confira os eventos de cancelamento separadamente.</p>
+        <p>Emissão em {period} · até 50 XMLs por página e duas consultas por minuto. Para trazer cancelamentos, ative a sincronização automática.</p>
         <div className="inline-form">
           <label className="work-field">Modelo no SIEG<select value={model} disabled={loading||busy}
             onChange={e=>{setModel(e.target.value);reset();}}>
-            <option value="NFE">NF-e</option><option value="NFCE">NFC-e</option><option value="NFSE">NFS-e</option>
+            <option value="NFE">NF-e</option><option value="NFCE">NFC-e</option><option value="NFSE">NFS-e</option><option value="CTE">CT-e</option><option value="CFE">CF-e</option>
           </select></label>
           <label className="work-field">Participação da empresa<select value={direction} disabled={loading||busy}
             onChange={e=>{setDirection(e.target.value);reset();}}>
-            <option value="SAIDA">Emitente / prestadora</option><option value="ENTRADA">Destinatária / tomadora</option>
+            <option value="SAIDA">Emitente / prestadora</option><option value="ENTRADA">{model==='CTE'?'Destinatária':'Destinatária / tomadora'}</option>
           </select></label>
           <button type="button" disabled={loading||busy||skip===null} onClick={()=>void load([],true)}>
             {skip?'Buscar próxima página':'Importar do SIEG'}</button>

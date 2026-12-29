@@ -4,7 +4,7 @@ import type { AuthenticatedRequest } from '../common/interfaces/authenticated-re
 import { PlatformAdminService } from './platform-admin.service.js';
 
 @Controller('admin/platform')
-@SkipTenant()
+@SkipTenant('platform')
 export class PlatformAdminController {
   constructor(private readonly service: PlatformAdminService) {}
   @Header('Cache-Control','no-store')

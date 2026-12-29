@@ -1,22 +1,15 @@
+import { ExpansionOperations } from './expansion-operations.js';
+import { parseCents, isIsoDate } from './validation.js';
 import { requiredRow } from '../database/required-row.js';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { hashJson, calculateIrpf, toCents, validateIrpfRules, type IrpfItemInput, type IrpfRules } from './expansion.engines.js';
+import { hashJson, calculateIrpf, validateIrpfRules, type IrpfItemInput, type IrpfRules } from './expansion.engines.js';
 import { ExpansionCryptoService } from './expansion-crypto.service.js';
 import { ExpansionService } from './expansion.service.js';
 import { TenantDatabaseService } from '../database/tenant-database.service.js';
 
 @Injectable()
-export class IrpfService {
-  constructor(private readonly db: TenantDatabaseService, private readonly crypto: ExpansionCryptoService, private readonly engagements: ExpansionService) {}
-  private tenant(): string { return this.db.currentTenantId(); }
-
-  private async audit(userId: string, action: string, entityType: string, entityId: string, details: Record<string, unknown> = {}) {
-    await this.db.query(`INSERT INTO audit.events(tenant_id,actor_user_id,action_code,entity_type,entity_id,details) VALUES($1,$2,$3,$4,$5,$6::jsonb)`, [this.tenant(), userId, action, entityType, entityId, JSON.stringify(details)]);
-  }
-
-  private async emit(eventType: string, aggregateType: string, aggregateId: string, payload: Record<string, unknown>) {
-    await this.db.query(`INSERT INTO integration.outbox_events(tenant_id,event_type,aggregate_type,aggregate_id,payload) VALUES($1,$2,$3,$4,$5::jsonb)`, [this.tenant(), eventType, aggregateType, aggregateId, JSON.stringify(payload)]);
-  }
+export class IrpfService extends ExpansionOperations {
+  constructor(db: TenantDatabaseService, private readonly crypto: ExpansionCryptoService, private readonly engagements: ExpansionService) { super(db); }
 
   private async event(userId: string, caseId: string, eventType: string, description: string, metadata: Record<string, unknown> = {}) {
     await this.db.query(`INSERT INTO expansion.irpf_case_events(tenant_id,case_id,event_type,description,metadata,actor_user_id) VALUES($1,$2,$3,$4,$5::jsonb,$6)`, [this.tenant(), caseId, eventType, description, JSON.stringify(metadata), userId]);
@@ -60,9 +53,9 @@ export class IrpfService {
     return r.rows[0];
   }
 
-  async listCases(filters: { taxYear?: number; status?: string; limit?: number } = {}) {
+  async listCases(filters: { establishmentId?: string; taxYear?: number; status?: string; limit?: number } = {}) {
     const limit = Math.max(1, Math.min(Number.isInteger(filters.limit) ? Number(filters.limit) : 50, 200));
-    const r = await this.db.query(`SELECT c.id,c.engagement_id AS "engagementId",c.tax_year AS "taxYear",c.declarant_name AS "declarantName",c.cpf_last4 AS "cpfLast4",c.client_reference AS "clientReference",c.deduction_method AS "deductionMethod",c.status,c.filing_protocol AS "filingProtocol",c.filed_at AS "filedAt",c.approved_by AS "approvedBy",c.created_at AS "createdAt",e.engagement_code AS "engagementCode",e.title AS "engagementTitle" FROM expansion.irpf_cases c JOIN expansion.engagements e ON e.tenant_id=c.tenant_id AND e.id=c.engagement_id WHERE c.tenant_id=$1 AND ($2::int IS NULL OR c.tax_year=$2) AND ($3::text IS NULL OR c.status=$3) ORDER BY c.created_at DESC LIMIT $4`, [this.tenant(), filters.taxYear ?? null, filters.status ?? null, limit]);
+    const r = await this.db.query(`SELECT c.id,c.engagement_id AS "engagementId",c.tax_year AS "taxYear",c.declarant_name AS "declarantName",c.cpf_last4 AS "cpfLast4",c.client_reference AS "clientReference",c.deduction_method AS "deductionMethod",c.status,c.filing_protocol AS "filingProtocol",c.filed_at AS "filedAt",c.approved_by AS "approvedBy",c.created_at AS "createdAt",e.engagement_code AS "engagementCode",e.title AS "engagementTitle" FROM expansion.irpf_cases c JOIN expansion.engagements e ON e.tenant_id=c.tenant_id AND e.id=c.engagement_id WHERE c.tenant_id=$1 AND ($2::int IS NULL OR c.tax_year=$2) AND ($3::text IS NULL OR c.status=$3) AND ($5::uuid IS NULL OR e.establishment_id=$5) ORDER BY c.created_at DESC LIMIT $4`, [this.tenant(), filters.taxYear ?? null, filters.status ?? null, limit, filters.establishmentId ?? null]);
     return r.rows;
   }
 
@@ -87,8 +80,8 @@ export class IrpfService {
     return r.rows[0];
   }
 
-  async getCase(id: string) {
-    const r = await this.db.query(`SELECT c.id,c.engagement_id AS "engagementId",c.tax_year AS "taxYear",c.declarant_name AS "declarantName",c.cpf_last4 AS "cpfLast4",c.client_reference AS "clientReference",c.deduction_method AS "deductionMethod",c.status,c.filing_protocol AS "filingProtocol",c.filed_at AS "filedAt",c.filing_receipt_document_id AS "filingReceiptDocumentId",c.approved_by AS "approvedBy",c.approved_at AS "approvedAt",c.created_at AS "createdAt",e.engagement_code AS "engagementCode",e.title AS "engagementTitle" FROM expansion.irpf_cases c JOIN expansion.engagements e ON e.tenant_id=c.tenant_id AND e.id=c.engagement_id WHERE c.tenant_id=$1 AND c.id=$2`, [this.tenant(), id]);
+  async getCase(id: string, establishmentId?: string) {
+    const r = await this.db.query(`SELECT c.id,c.engagement_id AS "engagementId",c.tax_year AS "taxYear",c.declarant_name AS "declarantName",c.cpf_last4 AS "cpfLast4",c.client_reference AS "clientReference",c.deduction_method AS "deductionMethod",c.status,c.filing_protocol AS "filingProtocol",c.filed_at AS "filedAt",c.filing_receipt_document_id AS "filingReceiptDocumentId",c.approved_by AS "approvedBy",c.approved_at AS "approvedAt",c.created_at AS "createdAt",e.engagement_code AS "engagementCode",e.title AS "engagementTitle" FROM expansion.irpf_cases c JOIN expansion.engagements e ON e.tenant_id=c.tenant_id AND e.id=c.engagement_id WHERE c.tenant_id=$1 AND c.id=$2 AND ($3::uuid IS NULL OR e.establishment_id=$3)`, [this.tenant(), id, establishmentId ?? null]);
     if (!r.rowCount) throw new NotFoundException('Caso de IRPF não encontrado.');
     const [items, documents, calculations, events] = await Promise.all([
       this.db.query(`SELECT id,item_type AS "itemType",category_code AS "categoryCode",description,source_name AS "sourceName",amount_cents::text AS "amountCents",tax_withheld_cents::text AS "taxWithheldCents",taxable,deductible,supporting_document_id AS "supportingDocumentId",details_json AS details FROM expansion.irpf_items WHERE tenant_id=$1 AND case_id=$2 ORDER BY created_at`, [this.tenant(), id]),
@@ -176,23 +169,6 @@ export class IrpfService {
     await this.emit('expansion.irpf.filing.recorded', 'irpf_case', caseId, { filingProtocol: input.filingProtocol, filedAt: input.filedAt });
     return r.rows[0];
   }
-
-  private async assertDocument(id: string) {
-    const r = await this.db.query(`SELECT id FROM docs.documents WHERE tenant_id=$1 AND id=$2 AND status='active'`, [this.tenant(), id]);
-    if (!r.rowCount) throw new NotFoundException('Documento ativo não encontrado no GED deste escritório.');
-  }
-}
-
-function parseCents(value: string | number | bigint, field = 'amountCents'): bigint {
-  try { return toCents(value, field); }
-  catch (error) { throw new BadRequestException(error instanceof Error ? error.message : 'Valor monetário inválido.'); }
-}
-
-function isIsoDate(value: string): boolean {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const year = Number(value.slice(0, 4)), month = Number(value.slice(5, 7)), day = Number(value.slice(8));
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
 function containsSensitiveIdentifier(value: unknown): boolean {

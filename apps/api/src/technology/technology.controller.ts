@@ -1,10 +1,10 @@
 import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
-import { SkipTenant } from '../common/decorators/skip-tenant.decorator.js';
+import { SkipTenant, MemberAccess } from '../common/decorators/skip-tenant.decorator.js';
 import { RequireFeatures } from '../common/decorators/require-features.decorator.js';
 import type { AuthenticatedRequest } from '../common/interfaces/authenticated-request.interface.js';
 import { TechnologyService } from './technology.service.js';
 
-@SkipTenant()
+@SkipTenant('platform')
 @Controller('platform/technology')
 export class TechnologyController {
  constructor(private readonly s:TechnologyService){}
@@ -52,22 +52,23 @@ export class TechnologyController {
  @Post('knowledge/versions/:id/assign-reading') assignRead(@Req() r:AuthenticatedRequest,@Param('id') id:string,@Body() b:any){return this.s.assignRead(this.actor(r),id,b);}
  @Post('knowledge/versions/:id/acknowledge') acknowledge(@Req() r:AuthenticatedRequest,@Param('id') id:string){return this.s.acknowledgeArticle(this.actor(r),id);}
 
- // Notifications.
+ // Platform inbox, guarded by TechnologyService.platform. Subscription features
+ // apply to the tenant inbox in PartnerTechnologyController below.
  @Get('notifications/templates') templates(@Req() r:AuthenticatedRequest){return this.s.listTemplates(this.actor(r));}
  @Post('notifications/templates') createTemplate(@Req() r:AuthenticatedRequest,@Body() b:any){return this.s.createTemplate(this.actor(r),b);}
  @Post('notifications/enqueue') enqueue(@Req() r:AuthenticatedRequest,@Body() b:any){return this.s.enqueueNotification(this.actor(r),b);}
  @Get('notifications/deliveries') deliveries(@Req() r:AuthenticatedRequest){return this.s.notificationDeliveries(this.actor(r));}
- @RequireFeatures('notifications.inapp') @Get('notifications/inbox') inbox(@Req() r:AuthenticatedRequest){return this.s.notificationInbox(this.actor(r));}
- @RequireFeatures('notifications.inapp') @Post('notifications/:id/read') read(@Req() r:AuthenticatedRequest,@Param('id') id:string){return this.s.markNotificationRead(this.actor(r),id);}
- @RequireFeatures('notifications.inapp') @Post('notifications/preferences') preference(@Req() r:AuthenticatedRequest,@Body() b:any){return this.s.setPreference(this.actor(r),b);}
+ @Get('notifications/inbox') inbox(@Req() r:AuthenticatedRequest){return this.s.notificationInbox(this.actor(r));}
+ @Post('notifications/:id/read') read(@Req() r:AuthenticatedRequest,@Param('id') id:string){return this.s.markNotificationRead(this.actor(r),id);}
+ @Post('notifications/preferences') preference(@Req() r:AuthenticatedRequest,@Body() b:any){return this.s.setPreference(this.actor(r),b);}
 }
 
 @Controller('tenants/current')
 export class PartnerTechnologyController {
  constructor(private readonly s:TechnologyService){}
- @RequireFeatures('notifications.inapp') @Post('notifications/preferences') preference(@Req() r:AuthenticatedRequest,@Body() b:any){return this.s.setPartnerPreference(r.user!.id,b);}
- @RequireFeatures('notifications.inapp') @Get('notifications/inbox') inbox(@Req() r:AuthenticatedRequest){return this.s.partnerNotificationInbox(r.user!.id);}
- @RequireFeatures('notifications.inapp') @Post('notifications/:id/read') read(@Req() r:AuthenticatedRequest,@Param('id') id:string){return this.s.markPartnerNotificationRead(r.user!.id,id);}
- @RequireFeatures('knowledge.base') @Get('knowledge/articles') articles(){return this.s.partnerKnowledgeArticles();}
- @RequireFeatures('knowledge.base') @Get('knowledge/articles/:id') article(@Param('id') id:string){return this.s.partnerKnowledgeArticle(id);}
+ @MemberAccess() @RequireFeatures('notifications.inapp') @Post('notifications/preferences') preference(@Req() r:AuthenticatedRequest,@Body() b:any){return this.s.setPartnerPreference(r.user!.id,b);}
+ @MemberAccess() @RequireFeatures('notifications.inapp') @Get('notifications/inbox') inbox(@Req() r:AuthenticatedRequest){return this.s.partnerNotificationInbox(r.user!.id);}
+ @MemberAccess() @RequireFeatures('notifications.inapp') @Post('notifications/:id/read') read(@Req() r:AuthenticatedRequest,@Param('id') id:string){return this.s.markPartnerNotificationRead(r.user!.id,id);}
+ @MemberAccess() @RequireFeatures('knowledge.base') @Get('knowledge/articles') articles(){return this.s.partnerKnowledgeArticles();}
+ @MemberAccess() @RequireFeatures('knowledge.base') @Get('knowledge/articles/:id') article(@Param('id') id:string){return this.s.partnerKnowledgeArticle(id);}
 }

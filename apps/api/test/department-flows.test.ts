@@ -46,7 +46,12 @@ for (const [name, empty] of [['closeAccountingPeriod', accounting], ['closePayro
     ? [[],[],[{payroll:false,fiscal:false}],[],[]]
     : name==='closePayrollPeriod'
       ? [[{establishment_id:params.establishmentId}],[],[],[],[]]
-      : [[],[],[],[]];
+      : [[],[],[],[],[]];
+  if(name==='closeFiscalPeriod')test('Cancelamento do SIEG após validação bloqueia o fechamento fiscal',async()=>{
+    const {service,calls}=serviceWithRows([],[],[{cancelled:true}]);
+    await assert.rejects(service.closeFiscalPeriod('user',params),/Cancelamento recebido pelo SIEG/);
+    assert.match(calls[2]!.sql,/sieg_cancelled/);
+  });
   const offset=lockRows.length;
   test(name + ' checks every blocker separately and rejects incomplete query results', async () => {
     for (const field of Object.keys(empty)) {
