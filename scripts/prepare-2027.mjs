@@ -18,6 +18,7 @@ const {signRequestContext}=await load('database/request-context-signature');
 const {EnginesService}=await load('engines/engines.service');
 const {PayrollPiiCryptoService}=await load('engines/payroll/pii-crypto.service');
 const {calculateFiscal}=await load('engines/fiscal/fiscal.engine');
+const {batchItems}=await load('engines/fiscal/batch-items');
 const types=new pg.TypeOverrides();
 types.setTypeParser(pg.types.builtins.DATE,'text',v=>v);
 const db=new TenantDatabaseService(new pg.Pool({connectionString:local.href,types})),engine=new EnginesService(db,new PayrollPiiCryptoService());
@@ -61,6 +62,15 @@ async function prove(){
     return calculateFiscal({competence,regimeCode:regime,jurisdiction:{type:'FEDERAL',code:'BR'},items:[{lineId:'1',ruleCode:'',amountCents,...extra,
       metadata:{operation,taxClass:'000001',reformCst:'000',...extra.metadata}}]},{...pack,rules:pack.rules.filter(r=>r.taxCode===taxCode)});
   };
+  // ICMS and ISS come from the invoice, through the same reader used for the lots.
+  const invoice=async(regime,competence,taxCode,operation,values,metadata={})=>{
+    const {pack}=await engine.fiscalPack({rulePackCode:'TESTE26-'+regime,competence,regimeCode:regime,jurisdictionType:'FEDERAL',jurisdictionCode:'BR'});
+    const items=batchItems([{id:'nota',gross:'100000',status:'validated',payload:{xmlOrigin:true,items:[{grossCents:'100000',direction:['COMPRA','SERVICO_TOMADO'].includes(operation)?'ENTRADA':'SAIDA',
+      ...values,metadata:{operation,origin:'SP',destination:'SP',...metadata}}]}}],{taxCode},{pack,regime});
+    if(!items.length)return null;
+    const r=calculateFiscal({competence,regimeCode:regime,jurisdiction:{type:'FEDERAL',code:'BR'},items},{...pack,rules:pack.rules.filter(x=>x.taxCode===taxCode)});
+    return [r.totalTaxCents,r.totalCreditsCents];
+  };
   const tax=async(...args)=>(await run(...args)).totalTaxCents,credit=async(...args)=>(await run(...args)).totalCreditsCents;
   // R$ 1.000,00 in each case.
   for(const [regime,pis,cofins] of [['PRESUMIDO','650','3000'],['REAL','1650','7600']]){
@@ -79,6 +89,25 @@ async function prove(){
     // December 2026 keeps the test rates.
     assert.equal(await tax(regime,'2026-12','CBS','REVENDA','100000'),'900');
   }
+  for(const regime of ['PRESUMIDO','REAL'])for(const month of ['2027-02','2027-03']){
+    const goods=(bps,meta={},more={})=>invoice(regime,month,'ICMS','REVENDA',{icmsBaseCents:'100000',icmsCents:String(bps*10),...more},{cst:'00',...meta});
+    assert.deepEqual([await goods(1800),await goods(700,{destination:'BA'}),await goods(1200,{destination:'PR'})],[['18000','0'],['7000','0'],['12000','0']]);
+    await assert.rejects(()=>goods(1800,{destination:'BA'}),/alíquota de ICMS/);
+    await assert.rejects(()=>goods(1700,{origin:'PR'}),/São Paulo|de SP/);
+    assert.deepEqual(await invoice(regime,month,'ICMS','COMPRA',{icmsBaseCents:'100000',icmsCents:'12000'},{cst:'00',origin:'MG'}),['0','12000']);
+    assert.deepEqual(await invoice(regime,month,'ICMS','COMPRA',{},{cst:'60'}),['0','0']);
+    assert.deepEqual(await invoice(regime,month,'ICMS','COMPRA',{icmsSimplesCents:'1360'},{csosn:'101'}),['0','1360']);
+    // The customer withheld the ISS of a service: nothing is left to pay. The company pays what it withheld.
+    const service={issBaseCents:'100000',issCents:'2900'};
+    assert.deepEqual([await invoice(regime,month,'ISS','SERVICO_PRESTADO',service),await invoice(regime,month,'ISS','SERVICO_PRESTADO',{...service,issWithheldCents:'2900'}),
+      await invoice(regime,month,'ISS','SERVICO_TOMADO',{...service,issWithheldCents:'2900'})],[['2900','0'],['0','0'],['2900','0']]);
+    assert.equal(await invoice(regime,month,'ICMS','SERVICO_PRESTADO',service),null);
+    assert.equal(await invoice(regime,month,'ISS','REVENDA',{},{cst:'00',taxClass:'000001',reformCst:'000'}),null);
+  }
+  assert.deepEqual([await invoice('SIMPLES','2027-03','ISS','SERVICO_TOMADO',{issBaseCents:'100000',issCents:'5000',issWithheldCents:'5000'}),await invoice('SIMPLES','2027-03','ISS','COMPRA',{}),
+    await invoice('SIMPLES','2027-03','ISS','REVENDA',{})],[['5000','0'],['0','0'],null]);
+  // The rule of ISS must not hide the missing decision about PIS on services taken.
+  await assert.rejects(()=>invoice('REAL','2027-01','PIS','SERVICO_TOMADO',{pisBaseCents:'100000'}),/sem enquadramento/);
   assert.equal(await credit('REAL','2027-01','COFINS','COMPRA','100000'),'7600');
   // CSLL over R$ 100.000,00: 12% and 32% of revenue at 9%, or profit less 30% of the negative base.
   assert.deepEqual([await tax('PRESUMIDO','2027-06','CSLL','REVENDA','10000000'),await tax('PRESUMIDO','2027-06','CSLL','SERVICO_PRESTADO','10000000')],['108000','288000']);
@@ -104,7 +133,7 @@ async function prove(){
   await assert.rejects(()=>high('2027-02','REVENDA',{sublimitStatus:'WITHIN'}),/acima do limite/);
   await assert.rejects(()=>high('2027-03','REVENDA',{rbt12Cents:'480000001',sublimitStatus:'WITHIN'}),/acima do limite/);
   await assert.rejects(()=>run('SIMPLES','2027-02','DAS','INDUSTRIALIZACAO','1000000',{rbt12Cents:'35000000'}));
-  console.log('Cálculos de 2027 OK: janeiro e fevereiro com PIS/Cofins, março em diante com CBS e IBS, dezembro de 2026 preservado');
+  console.log('Cálculos de 2027 OK: janeiro e fevereiro com PIS/Cofins, março em diante com CBS e IBS, ICMS e ISS pela nota, dezembro de 2026 preservado');
 }
 try{
   await db.withTenantContext(user,tenant,async()=>{

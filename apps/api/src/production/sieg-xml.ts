@@ -18,6 +18,18 @@ function number(value:unknown,places=2){
   ensure(!/[1-9]/.test(f.slice(places)));
   return BigInt(n!+f.padEnd(places,'0').slice(0,places)).toString();
 }
+/** Undefined when nothing is owed, so that invoices without these taxes keep their shape. */
+function sum(...values:string[]){
+  const total=values.reduce((n,v)=>n+BigInt(number(v)??0),0n);
+  return total?String(total):undefined;
+}
+/** National layout: tpRetISSQN and tribISSQN. ABRASF: IssRetido and ExigibilidadeISS. */
+function iss(root:any){
+  const tax=number(field(root,'vISSQN')||field(root,'ValorIss'));
+  const kept=['2','3'].includes(field(root,'tpRetISSQN'))||field(root,'IssRetido')==='1';
+  const free=['2','3','4'].includes(field(root,'tribISSQN'))||['2','3','4','5'].includes(field(root,'ExigibilidadeISS'));
+  return {issCents:tax,issWithheldCents:number(field(root,'vISSQNRet')||field(root,'ValorIssRetido'))??(kept?tax:undefined),free};
+}
 function field(node:any,key:string,depth=0):string{
   if(!node||typeof node!=='object'||depth>32)return '';
   if(typeof node[key]==='string')return node[key];
@@ -51,6 +63,8 @@ function item(det:any,model:Model,operation:string,origin?:string,destination?:s
   return {grossCents:String(net),description:cte?'Transporte · '+operation:p?.xProd,sku:p?.cProd,gtin:/^\d+$/.test(p?.cEAN??'')?p.cEAN:undefined,
     quantityMilli:number(p?.qCom,3),unit:p?.uCom,
     icmsBaseCents:number(field(icms,'vBC')),icmsCents:number(field(icms,'vICMS')),
+    icmsSimplesCents:number(field(icms,'vCredICMSSN')),icmsStCents:sum(field(icms,'vICMSST'),field(icms,'vFCPST')),
+    icmsDifalCents:sum(field(tax?.ICMSUFDest,'vICMSUFDest'),field(tax?.ICMSUFDest,'vFCPUFDest')),icmsFcpCents:sum(field(icms,'vFCP')),
     pisBaseCents:number(field(tax?.PIS,'vBC')),pisCents:number(field(tax?.PIS,'vPIS')),
     cofinsBaseCents:number(field(tax?.COFINS,'vBC')),cofinsCents:number(field(tax?.COFINS,'vCOFINS')),
     ipiBaseCents:number(field(tax?.IPI,'vBC')),ipiCents:number(field(tax?.IPI,'vIPI')),
@@ -132,10 +146,10 @@ export function readSiegXml(bytes:Buffer,channel:Channel,cnpj:string):ReadXml{
     ensure(gross&&operation);
     const lines=cte?[root]:Array.isArray(root.det)?root.det:[root.det];
     ensure(lines.length>0&&lines.length<=990);
+    const {free,...city}=service?iss(root):{free:false};
     const items=service?[{grossCents:gross,description:field(root,'xDescServ')||field(root,'Discriminacao'),
-      issBaseCents:number(field(root,'vBC')||field(root,'BaseCalculo')),issCents:number(field(root,'vISSQN')||field(root,'ValorIss')),
-      issWithheldCents:number(field(root,'vISSQNRet')||field(root,'ValorIssRetido')),
-      metadata:{operation,serviceCode:field(root,'cTribNac')||field(root,'ItemListaServico')}}]:
+      issBaseCents:number(field(root,'vBC')||field(root,'BaseCalculo')),...city,
+      metadata:{operation,...(free?{issTreatment:'EXEMPT'}:{}),serviceCode:field(root,'cTribNac')||field(root,'ItemListaServico')}}]:
       lines.map((d:any)=>item(d,model,operation,...(cte?[]:[root.emit?.enderEmit?.UF,root.dest?.enderDest?.UF])));
     ensure(items.reduce((s:bigint,i:{grossCents:string})=>s+BigInt(i.grossCents),0n)===BigInt(gross));
     result.invoice={documentKey:key,documentType:model,documentNumber:ide.nNF??ide.nCT??ide.nCFe??root.nNFSe??root.Numero,

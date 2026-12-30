@@ -23,6 +23,7 @@ export function documentItems(raw:unknown,gross:string){
       ibs:amount(row.ibsCents),cbs:amount(row.cbsCents),is:amount(row.isCents),
       ...(field('supplierRegime')?{supplierRegime:field('supplierRegime')}:{}),
       ...(row.ibsSimplesCents!=null||row.cbsSimplesCents!=null?{ibsSimples:amount(row.ibsSimplesCents),cbsSimples:amount(row.cbsSimplesCents)}:{}),
+      ...(row.icmsSimplesCents!=null?{icmsSimples:amount(row.icmsSimplesCents)}:{}),...(field('issTreatment')?{issTreatment:field('issTreatment')}:{}),
       icmsBase:amount(row.icmsBaseCents),issBase:amount(row.issBaseCents),ipiBase:amount(row.ipiBaseCents),
       pisBase:amount(row.pisBaseCents),cofinsBase:amount(row.cofinsBaseCents),
       reformBase:amount(row.reformBaseCents),isBase:amount(row.isBaseCents),

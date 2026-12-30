@@ -5,7 +5,7 @@ export const formats={
   ncm:/^\d{8}$/,cfop:/^[123567]\d{3}$/,cest:/^\d{7}$/,cst:/^\d{2,3}$/,csosn:/^\d{3}$/,
   serviceCode:/^[\d.]{2,15}$/,taxClass:/^\d{6}$/,reformCst:/^\d{3}$/,isClass:/^\d{6}$/
 };
-const bases=['icmsBaseCents','ipiBaseCents','pisBaseCents','cofinsBaseCents','issBaseCents','reformBaseCents','isBaseCents','ibsSimplesCents','cbsSimplesCents'] as const;
+const bases=['icmsBaseCents','ipiBaseCents','pisBaseCents','cofinsBaseCents','issBaseCents','reformBaseCents','isBaseCents','ibsSimplesCents','cbsSimplesCents','icmsCents','icmsSimplesCents','issCents','issWithheldCents'] as const;
 type Base=typeof bases[number];
 const isBase=(field:string):field is Base=>bases.some(key=>key===field);
 const schema=z.array(z.object({

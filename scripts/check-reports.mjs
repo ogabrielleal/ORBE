@@ -192,7 +192,7 @@ assert.equal(selections.at(-1).rbt12Cents,'400000000');assert.equal(selections.a
 await checkWidth();
 await open('fiscal','docs');
 await button('Importar documentos').click();
-const nfe=xml.replace('Produto para revenda','Café torrado moído').replace('</prod>', '</prod><imposto><ICMS><ICMS00><CST>00</CST><vBC>90.00</vBC></ICMS00></ICMS>'+
+const nfe=xml.replace('Produto para revenda','Café torrado moído').replace('</prod>', '</prod><imposto><ICMS><ICMS00><CST>00</CST><vBC>90.00</vBC></ICMS00></ICMS><ICMSUFDest><vICMSUFDest>3.00</vICMSUFDest></ICMSUFDest>'+
  '<IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><vBC>113.20</vBC><vIBS>0.11</vIBS><gCBS><vCBS>1.02</vCBS></gCBS></gIBSCBS></IBSCBS></imposto>');
 await page.locator('input[type=file]').setInputFiles([nfe,service,nfe,'<nota/>'].map((x,i)=>({name:'nota'+i+'.xml',mimeType:'text/xml',buffer:Buffer.from(x)})));
 await page.getByText(/2 de 4 arquivo/).waitFor();
@@ -218,7 +218,7 @@ await page.locator('[data-action=execute]').click();
 await page.getByText('Resultado da operação',{exact:true}).waitFor();
 const loaded=uploads[1].documents[0].normalizedPayload.items[0];
 assert.equal(loaded.icmsBaseCents,'9000');assert.equal(loaded.reformBaseCents,'11320');
-assert.equal(loaded.cbsCents,'102');assert.equal(loaded.metadata.taxClass,'000001');
+assert.equal(loaded.icmsDifalCents,'300');assert.equal(loaded.icmsStCents,undefined);assert.equal(loaded.cbsCents,'102');assert.equal(loaded.metadata.taxClass,'000001');
 assert.equal(loaded.metadata.ncm,'01020304');
 docs.push({...doc,id:pendingId,key:'PENDENTE-001',xmlOrigin:true,status:'received',gross:item.gross,eligible:false,
   items:[{...item,description:'Café torrado moído',icmsBase:null,direction:'ENTRADA'}]});

@@ -437,11 +437,13 @@ export class DepartmentDashboardController {
           const items=batchItems(batch.docs,{...input,taxCode:code},{pack,regime:regimeCode});
           if(!items.length)continue;
           const result=calculateFiscal({competence:input.competence,regimeCode,jurisdiction:{type:jurisdictionType,code:jurisdictionCode},items},{...pack,rules},prior);
+          const separate=result.lines.reduce((n,l)=>n+BigInt(l.components.separateCents??0),0n);
+          if(separate)notices.add(code+' · Lote '+batch.id.slice(0,8)+' · A nota tem '+(Number(separate)/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})+' de ICMS-ST, DIFAL ou FCP. Esse valor fica fora desta apuração. Confira o recolhimento à parte.');
           fiscal.taxes.push({lines:result.lines,regime:regimeCode,sources:approved.sources,version,batch:batch.id,code,status:'preview',tax:result.totalTaxCents,credits:result.totalCreditsCents,
             base:result.lines.reduce((n,l)=>n+BigInt(l.baseCents),0n).toString()});
         }catch(e){
           const message=e instanceof Error?e.message:'';
-          const cause=/^Informe (a base específica|se a empresa|o regime do fornecedor|o valor)/.test(message)?message:
+          const cause=/^Informe (a base específica|se a empresa|o regime do fornecedor|o valor|a UF)|^Confira (a alíquota|a UF|o ISS|o código de ICMS)/.test(message)?message:
             /RBT12|FS12/i.test(message)?'Confira a receita e a folha dos últimos 12 meses.':
             /enquadramento|operação/i.test(message)?'Revise o enquadramento dos documentos.':'Revise os itens e as regras do lote.';
           notices.add(code+' · Lote '+batch.id.slice(0,8)+' · '+cause);

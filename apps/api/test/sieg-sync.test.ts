@@ -36,6 +36,22 @@ test('NF-e e NFS-e preservam o regime do fornecedor e a CBS do Simples',()=>{
     '<valores><vServ>100.00</vServ></valores></infDPS></DPS></infNFSe></NFSe>';
   assert.equal(read(service,'NFSE').simplesOption,'3');
 });
+test('NF-e e NFS-e preservam ICMS à parte, crédito do Simples e retenção de ISS',()=>{
+  const id='352703'+issuer+'55'+'1'.repeat(22);
+  const nfe=(icms:string,more='')=>'<NFe><infNFe Id="NFe'+id+'"><ide><tpAmb>1</tpAmb><mod>55</mod><nNF>1</nNF><dhEmi>2027-03-10</dhEmi><natOp>COMPRA</natOp></ide>'+
+    '<emit><CNPJ>'+issuer+'</CNPJ><CRT>1</CRT></emit><dest><CNPJ>'+buyer+'</CNPJ></dest><det><prod><xProd>Caneta</xProd><vProd>100.00</vProd></prod>'+
+    '<imposto><ICMS>'+icms+'</ICMS>'+more+'</imposto></det><total><ICMSTot><vNF>100.00</vNF></ICMSTot></total></infNFe></NFe>';
+  const read=(xml:string,model:'NFE'|'NFSE')=>(scan(xml,{model,role:'CnpjDest'},buyer).invoice!.normalizedPayload as any).items[0];
+  assert.equal(read(nfe('<ICMSSN101><CSOSN>101</CSOSN><vCredICMSSN>1.36</vCredICMSSN></ICMSSN101>'),'NFE').icmsSimplesCents,'136');
+  const mixed=read(nfe('<ICMS10><CST>10</CST><vBC>100.00</vBC><vICMS>18.00</vICMS><vFCP>2.00</vFCP><vICMSST>5.00</vICMSST><vFCPST>0.50</vFCPST></ICMS10>',
+    '<ICMSUFDest><vFCPUFDest>1.00</vFCPUFDest><vICMSUFDest>6.00</vICMSUFDest></ICMSUFDest>'),'NFE');
+  assert.deepEqual([mixed.icmsCents,mixed.icmsStCents,mixed.icmsDifalCents,mixed.icmsFcpCents],['1800','550','700','200']);
+  const nfse=(city:string)=>'<NFSe><infNFSe Id="NFS00000001"><nNFSe>1</nNFSe><dhProc>2027-03-10</dhProc><emit><CNPJ>'+issuer+'</CNPJ></emit><valores><vBC>100.00</vBC><vISSQN>5.00</vISSQN></valores>'+
+    '<DPS><infDPS><toma><CNPJ>'+buyer+'</CNPJ></toma><valores><vServ>100.00</vServ><trib><tribMun>'+city+'</tribMun></trib></valores></infDPS></DPS></infNFSe></NFSe>';
+  const plain=read(nfse('<tribISSQN>1</tribISSQN><tpRetISSQN>1</tpRetISSQN>'),'NFSE'),kept=read(nfse('<tribISSQN>1</tribISSQN><tpRetISSQN>2</tpRetISSQN>'),'NFSE');
+  assert.deepEqual([plain.issCents,plain.issWithheldCents,plain.metadata.issTreatment,kept.issWithheldCents],['500',undefined,undefined,'500']);
+  assert.equal(read(nfse('<tribISSQN>3</tribISSQN><tpRetISSQN>1</tpRetISSQN>'),'NFSE').metadata.issTreatment,'EXEMPT');
+});
 test('Rejeita XML ambíguo, ambiente de teste, protocolo ausente ou de outra chave',()=>{
   for(const xml of [freight.replace('tpAmb>1','tpAmb>2'),freight.replace('</CTe>','<infCFe/></CTe>'),
     '<cteProc>'+freight+'</cteProc>','<!DOCTYPE CTe>'+freight,

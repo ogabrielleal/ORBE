@@ -1,5 +1,6 @@
 import { type FiscalItemInput,type FiscalRulePack } from './fiscal.engine.js';
 import { dimensions,selectRule } from './select-rule.js';
+import { readStatedTax } from './local-taxes.js';
 import { supplierRegime } from './supplier-regime.js';
 import type { SublimitStatus } from './das-composition.js';
 import { asCents,assertNonNegative,toBigIntCents,type Cents } from '../money.js';
@@ -70,10 +71,19 @@ export function batchItems(documents:BatchDocument[],inputs:Inputs,scope?:{pack:
       // A wrong NCM, missing selector or unknown operation must still block assessment.
       if(scope&&byOperation&&!selectors!.some(r=>r.match!.operation===metadata.operation)){
         const other=scope.pack.rules.some(r=>r.taxCode&&r.taxCode!==code&&r.match?.operation===metadata.operation&&
-          !['ACTUAL_PROFIT','PRESUMPTIVE','NO_INCIDENCE'].includes(r.method)&&Object.entries(r.match!).every(([key,value])=>
+          !['ACTUAL_PROFIT','PRESUMPTIVE','NO_INCIDENCE'].includes(r.method)&&
+          // ICMS and ISS never explain why a federal tax has no rule for the operation.
+          !(r.taxSource&&code!=='ICMS'&&code!=='ISS')&&Object.entries(r.match!).every(([key,value])=>
             (key==='regimeCode'?scope.regime:key==='taxClass'?(r.taxCode==='IS'?metadata.isClass:part.metadata?.taxClass):metadata[key])===value));
         if(!other)throw new Error('Operação sem enquadramento no item '+(index+1)+' do documento '+doc.id+'.');
         return null;
+      }
+      if(scope&&selectors?.some(r=>r.taxSource)&&!exempt){
+        const rule=selectRule(selectors,{...metadata,regimeCode:scope.regime});
+        if(rule.taxSource){
+          const {base:owed,due,stated:values}=readStatedTax(rule,part,line,'no item '+(index+1)+' do documento '+doc.id);
+          return {lineId:doc.id+'-'+(index+1),ruleCode:'',amountCents:asCents(owed),metadata,documentTaxCents:asCents(due),stated:values};
+        }
       }
       let unitOnly=false;
       if(field&&payload.xmlOrigin===true&&dedicated==null){

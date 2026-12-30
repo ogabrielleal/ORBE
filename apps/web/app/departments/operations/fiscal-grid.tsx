@@ -9,10 +9,18 @@ import {brl} from './reports';
 import s from './workflow.module.css';
 
 const bases={icmsBaseCents:'ICMS',issBaseCents:'ISS',ipiBaseCents:'IPI',pisBaseCents:'PIS',
-  cofinsBaseCents:'COFINS',reformBaseCents:'IBS/CBS',isBaseCents:'IS',ibsSimplesCents:'IBS do Simples',cbsSimplesCents:'CBS do Simples'};
-/** Values stated by a supplier in the Simples. They are amounts, not bases. */
-const stated=['ibsSimplesCents','cbsSimplesCents'];
-const nameOf=(field:string)=>(stated.includes(field)?'Valor de ':'Base de ')+bases[field as Base];
+  cofinsBaseCents:'COFINS',reformBaseCents:'IBS/CBS',isBaseCents:'IS',ibsSimplesCents:'IBS do Simples',cbsSimplesCents:'CBS do Simples',
+  icmsCents:'ICMS',icmsSimplesCents:'ICMS do Simples',issCents:'ISS',issWithheldCents:'ISS retido'};
+/** Values stated in the invoice. They are amounts, not bases. */
+const amounts=['ibsSimplesCents','cbsSimplesCents','icmsCents','icmsSimplesCents','issCents','issWithheldCents'];
+/** Only a supplier in the Simples states these. */
+const stated=['ibsSimplesCents','cbsSimplesCents','icmsSimplesCents'];
+/** Invoices that rightly have no base of ICMS or ISS: exempt, substitution, Simples, or a service taken. */
+function free(tax:string,meta:FormData,item:FormData){
+  if(tax==='ICMS')return !!meta.csosn||['30','40','41','50','51','60','61'].includes(String(meta.cst??'').slice(-2));
+  return tax==='ISS'&&(meta.issTreatment==='EXEMPT'||meta.operation==='SERVICO_TOMADO'&&!Number(item.issWithheldCents));
+}
+const nameOf=(field:string)=>(amounts.includes(field)?'Valor de ':'Base de ')+bases[field as Base];
 const regimes={NORMAL:'Regime regular',SIMPLES:'Simples Nacional',MEI:'MEI'};
 type Base=keyof typeof bases;
 const fields=Object.keys(bases) as Base[];
@@ -31,12 +39,13 @@ export function SavedReview({doc,changes,update,guide,period,amount,reasons,expl
   if(!doc.explicit||!doc.items?.length)return <p>Documento sem itens individualizados. Confira a origem antes de validar.</p>;
   const lines:FormData[]=doc.items.map(row=>{
     const metadata:FormData={operation:row.operation,origin:row.origin??'',destination:row.destination??'',
-      cnae:row.cnae??'',customerType:row.customerType??'',supplierRegime:row.supplierRegime??''};
+      cnae:row.cnae??'',customerType:row.customerType??'',supplierRegime:row.supplierRegime??'',issTreatment:row.issTreatment??''};
     for(const key of codes)metadata[key]=key==='cst'?row.icmsCst??row.cst:row[key]??'';
     return {metadata,description:row.description,sku:row.sku,grossCents:row.gross??'',reformBaseCents:row.reformBase??'',
       icmsBaseCents:row.icmsBase??'',issBaseCents:row.issBase??'',ipiBaseCents:row.ipiBase??'',
       pisBaseCents:row.pisBase??'',cofinsBaseCents:row.cofinsBase??'',
-      isBaseCents:row.isBase??'',ibsCents:row.ibs??'',cbsCents:row.cbs??'',isCents:row.is??'',ibsSimplesCents:row.ibsSimples??'',cbsSimplesCents:row.cbsSimples??''};
+      isBaseCents:row.isBase??'',ibsCents:row.ibs??'',cbsCents:row.cbs??'',isCents:row.is??'',ibsSimplesCents:row.ibsSimples??'',cbsSimplesCents:row.cbsSimples??'',
+      icmsCents:row.icms??'',icmsSimplesCents:row.icmsSimples??'',issCents:row.iss??'',issWithheldCents:row.retained??''};
   });
   const edited=structuredClone(lines);
   for(const c of changes){
@@ -62,7 +71,8 @@ export function SavedReview({doc,changes,update,guide,period,amount,reasons,expl
   }
   function fill(i:number,item:FormData){
     const purchase=doc.items![i]!.direction!=='SAIDA';
-    const missing=fields.filter(k=>!lines[i]![k]&&(purchase||!stated.includes(k)));
+    const service=doc.type==='NFSE';
+    const missing=fields.filter(k=>!lines[i]![k]&&(purchase||!stated.includes(k))&&!(service?/^(icms|ipi)/:/^iss/).test(k));
     const supplier=String((item.metadata as FormData).supplierRegime??'');
     const info=analysis?.items[i],manual=needsReason(i,item);
     return <>
@@ -140,7 +150,7 @@ export function FiscalGrid({docs,change,period,guide,details,fill,analysis,pendi
     const perUnit=selective?.length&&selective.every(r=>r.unitOnly);
     if(!perUnit&&(meta.isClass||(xml&&taxes.has('IS')))&&!item.isBaseCents)issues.push('Base do IS ausente');
     if(xml)for(const tax of ['ICMS','ISS','IPI','PIS','COFINS']){
-      if(taxes.has(tax)&&!item[tax.toLowerCase()+'BaseCents'])issues.push('Base de '+tax+' ausente');
+      if(taxes.has(tax)&&!free(tax,meta,item)&&!item[tax.toLowerCase()+'BaseCents'])issues.push('Base de '+tax+' ausente');
     }
     if(!doc.documentKey)issues.push('Chave da nota ausente');
     if(String(doc.issuedAt).slice(0,7)!==period)issues.push('Emissão fora da competência');

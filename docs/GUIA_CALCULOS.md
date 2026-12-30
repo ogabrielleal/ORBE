@@ -86,6 +86,9 @@ Estas opções são explícitas. Um pacote já aprovado continua com o resultado
 | `issCapBps` | Regra `SIMPLES_PROGRESSIVE` | Teto do ISS no DAS (500 = 5%). O excesso vai para os outros tributos da faixa. |
 | `supplierRegime` | `match` de compras | `NORMAL`, `SIMPLES` ou `MEI`. O sistema lê da nota. Se ela não informar, a pessoa informa na revisão. |
 | `creditSource` | Regra `CREDIT` | `DOCUMENT` usa o valor destacado pelo fornecedor do Simples. Sem o valor, ou acima da alíquota regular, o cálculo para. |
+| `taxSource` | Regras de ICMS e ISS | `DOCUMENT` usa o imposto da nota e confere a alíquota. `rateBps` é o máximo aceito. Só funciona na apuração por lote. |
+| `stateRates` | Regra de ICMS com `taxSource` | UF da empresa e alíquotas internas e interestaduais aceitas. `reduced` lista os destinos com alíquota menor. |
+| `minimumRateBps` | Regra de ISS com `taxSource` | Alíquota mínima aceita. |
 | `NO_INCIDENCE` | Método de regra fiscal | Declara que a operação não gera débito nem crédito do tributo, como compras no DAS. Exige `taxCode`, `match.operation` e a justificativa em `description`, que fica na memória de cálculo. |
 
 No Lucro Presumido, o fechamento fiscal de março, junho, setembro e dezembro exige a apuração consolidada aprovada quando o trimestre teve operações do pacote. Nos demais meses, o tributo não bloqueia.

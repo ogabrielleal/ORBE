@@ -12,6 +12,11 @@ function decimal(raw:string,places=2){
 }
 const money=(root:Element|undefined,tag:string)=>decimal(field(root,tag));
 const digits=(s:string)=>s.replace(/[^a-z0-9]/gi,'').toUpperCase();
+/** ICMS paid apart from the company's own ICMS. Omitted when the invoice has none. */
+function extra(key:string,...values:string[]){
+  const total=values.reduce((n,v)=>n+BigInt(v||0),0n);
+  return total?{[key]:total.toString()}:{};
+}
 function reform(tax:Element|undefined){
   const group=first(tax,'IBSCBS'),is=first(tax,'IS');
   const values=first(group,'gIBSCBS'),simples=first(group,'gTribSN');
@@ -37,6 +42,10 @@ function product(det:Element,operation:string,origin:string,destination:string){
     quantityMilli:decimal(field(prod,'qCom'),3),grossCents:gross?net.toString():'',icmsBaseCents:money(icms,'vBC'),
     pisBaseCents:money(first(tax,'PIS'),'vBC'),cofinsBaseCents:money(first(tax,'COFINS'),'vBC'),
     ipiBaseCents:money(first(tax,'IPI'),'vBC'),
+    ...(field(icms,'vCredICMSSN')?{icmsSimplesCents:money(icms,'vCredICMSSN')}:{}),
+    ...extra('icmsStCents',money(icms,'vICMSST'),money(icms,'vFCPST')),
+    ...extra('icmsDifalCents',money(first(tax,'ICMSUFDest'),'vICMSUFDest'),money(first(tax,'ICMSUFDest'),'vFCPUFDest')),
+    ...extra('icmsFcpCents',money(icms,'vFCP')),
     icmsCents:money(icms,'vICMS'),ipiCents:money(first(tax,'IPI'),'vIPI'),pisCents:money(first(tax,'PIS'),'vPIS'),
     cofinsCents:money(first(tax,'COFINS'),'vCOFINS')};
 }
@@ -115,10 +124,12 @@ export function xmlDraft(xml:string,period:string,cnpj:string){
     Object.assign(line,amounts);
     meta.operation=digits(sender)===digits(cnpj)?'SERVICO_PRESTADO':'SERVICO_TOMADO';
     meta.serviceCode=field(root,national?'cTribNac':'ItemListaServico');
+    const kept=national?['2','3'].includes(field(root,'tpRetISSQN')):field(root,'IssRetido')==='1';
     Object.assign(line,{grossCents:amount,description:field(root,national?'xDescServ':'Discriminacao'),
       municipalityCode:field(root,national?'cLocIncid':'MunicipioIncidencia'),
       issBaseCents:money(national?first(root,'valores'):root,national?'vBC':'BaseCalculo'),issCents:money(root,national?'vISSQN':'ValorIss'),
-      issWithheldCents:money(root,national?'vISSQNRet':'ValorIssRetido')});
+      issWithheldCents:money(root,national?'vISSQNRet':'ValorIssRetido')||(kept?money(root,national?'vISSQN':'ValorIss'):'')});
+    if((national?['2','3','4']:['2','3','4','5']).includes(field(root,national?'tribISSQN':'ExigibilidadeISS')))meta.issTreatment='EXEMPT';
     draft.grossAmountCents=amount;
     draft.normalizedPayload={items:[line],xmlOrigin:true,...(field(root,'opSimpNac')?{simplesOption:field(root,'opSimpNac')}:{})};
   }

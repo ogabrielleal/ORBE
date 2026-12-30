@@ -7,6 +7,8 @@
     "Falta ato do CGSN sobre a partilha do DAS em janeiro e fevereiro. A divisão por tributo não é calculada.",
     "Venda de produção própria está sem regra: a CGSN 190/2026 manda usar o Anexo I desde janeiro, mas o IPI só zera em março. A equipe fiscal precisa definir o anexo.",
     "Receita acima de R$ 3,6 milhões fica bloqueada: a alíquota depende da partilha.",
+    "Só o ISS retido de prestadores é apurado à parte. DIFAL, antecipação e ICMS-ST do Simples continuam sem regra.",
+    "ISS retido pelo cliente ainda não é descontado do DAS.",
     "A receita e a folha de 12 meses terminam dois meses antes da competência (CGSN 190/2026). Em março de 2027, some de 02/2026 a 01/2027.",
     "O Plenário do STF ainda precisa confirmar o acordo que adiou a cobrança para 1º/03/2027."
   ],
@@ -24,6 +26,11 @@
     {
       "title": "LC 123/2006: anexos I a III",
       "url": "https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp123.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "LC 116/2003, arts. 6º a 8º-A: ISS de 2% a 5% e retenção",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp116.htm",
       "checkedAt": "2026-12-29"
     },
     {
@@ -137,6 +144,28 @@
             "annex": "Anexo III"
           }
         ]
+      },
+      {
+        "code": "ISS_SERVICO_TOMADO",
+        "taxCode": "ISS",
+        "method": "WITHHOLDING",
+        "balanceTreatment": "LIABILITY",
+        "taxSource": "DOCUMENT",
+        "rateBps": 500,
+        "minimumRateBps": 200,
+        "match": {
+          "operation": "SERVICO_TOMADO"
+        },
+        "description": "ISS retido do prestador, a recolher pela empresa"
+      },
+      {
+        "code": "ISS_COMPRA",
+        "taxCode": "ISS",
+        "method": "NO_INCIDENCE",
+        "match": {
+          "operation": "COMPRA"
+        },
+        "description": "Compra de mercadoria não tem ISS"
       }
     ]
   }

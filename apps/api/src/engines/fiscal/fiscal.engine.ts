@@ -1,6 +1,7 @@
 import { reformTax, type ReformParameters } from './reform.js';
 import { selectRule, validateSelector, type FiscalMatch } from './select-rule.js';
 import { composeDas, splitByWeight, type LocalTaxes, type SublimitStatus } from './das-composition.js';
+import { checkStatedRate,validateLocalRule,type StateRates,type StatedTax } from './local-taxes.js';
 import { assertNonNegative, asCents, mulBps, roundRatio, progressiveTax, toBigIntCents, type Cents, assertValidCompetence } from '../money.js';
 
 export type FiscalMethod = 'PERCENTAGE' | 'SIMPLES_PROGRESSIVE' | 'IBS' | 'CBS' | 'SELECTIVE' | 'ACTUAL_PROFIT' | 'PRESUMPTIVE' | 'MVA_ST' | 'DIFAL' | 'ANTICIPATION_PARTIAL' | 'ANTICIPATION_TOTAL' | 'WITHHOLDING' | 'CREDIT' | 'NO_INCIDENCE';
@@ -32,6 +33,10 @@ export interface FiscalRule extends FiscalMatch, ReformParameters {
   sublimitCents?:Cents;
   /** Credit only: use the tax stated in the supplier's invoice. rateBps is the most it can reach. */
   creditSource?:'DOCUMENT';
+  /** ICMS and ISS only: use the tax of the invoice, after checking its rate. rateBps is the most it can reach. */
+  taxSource?:'DOCUMENT';
+  minimumRateBps?:number;
+  stateRates?:StateRates;
   /** Simples only: accumulated revenue above which the calculation must stop for review. */
   revenueLimitCents?:Cents;
   lossOffsetCapBps?:number;
@@ -40,7 +45,7 @@ export interface FiscalRule extends FiscalMatch, ReformParameters {
   baseMode?: 'GROSS' | 'MVA_ADJUSTED';
   destinationShareBps?: number; balanceTreatment?: 'LIABILITY' | 'CREDIT';
 }
-export interface FiscalItemInput { lineId: string; ruleCode: string; amountCents: Cents; rbt12Cents?: Cents;fs12Cents?:Cents;sublimitStatus?:SublimitStatus;documentTaxCents?:Cents;quantityMilli?:Cents;unit?:string;accountingLossCents?:Cents;additionsCents?:Cents;exclusionsCents?:Cents;lossCarryforwardCents?:Cents; metadata?: Record<string, unknown> }
+export interface FiscalItemInput { lineId: string; ruleCode: string; amountCents: Cents; rbt12Cents?: Cents;fs12Cents?:Cents;sublimitStatus?:SublimitStatus;documentTaxCents?:Cents;stated?:StatedTax;quantityMilli?:Cents;unit?:string;accountingLossCents?:Cents;additionsCents?:Cents;exclusionsCents?:Cents;lossCarryforwardCents?:Cents; metadata?: Record<string, unknown> }
 export interface FiscalRulePack { schemaVersion: 1; currency: 'BRL'; rules: FiscalRule[] }
 export interface FiscalInput { competence: string; regimeCode: string; jurisdiction: { type: 'FEDERAL'|'STATE'|'MUNICIPAL'; code: string }; items: FiscalItemInput[] }
 export interface FiscalLineResult { lineId: string; ruleCode: string; method: FiscalMethod; balanceTreatment: 'LIABILITY' | 'CREDIT'; baseCents: string; taxCents: string; components: Record<string,string|number>; formula: string }
@@ -86,7 +91,16 @@ function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<s
     case 'CREDIT': {
       const rate = requiredRate(rule.rateBps, 'rateBps');
       if (rule.method === 'WITHHOLDING' && !['LIABILITY','CREDIT'].includes(String(rule.balanceTreatment))) throw new Error('WITHHOLDING rules must explicitly declare balanceTreatment as LIABILITY or CREDIT.');
-      if(rule.creditSource){
+      if(rule.taxSource){
+        validateLocalRule(rule);
+        if(!item.stated||item.documentTaxCents==null||item.documentTaxCents==='')throw new Error('Informe o valor de '+rule.taxCode+' da nota. Este tributo só é apurado pelo lote de documentos.');
+        tax=toBigIntCents(item.documentTaxCents,'documentTaxCents');
+        assertNonNegative(tax,'documentTaxCents');
+        checkStatedRate(rule,base,item.stated,item.metadata);
+        components.taxSource='DOCUMENT';components.statedTaxCents=asCents(toBigIntCents(item.stated.totalCents,'totalCents'));
+        if(item.stated.note)components.note=item.stated.note;
+        if(item.stated.separateCents)components.separateCents=asCents(toBigIntCents(item.stated.separateCents,'separateCents'));
+      }else if(rule.creditSource){
         validateDocumentCredit(rule);
         if(item.documentTaxCents==null||item.documentTaxCents==='')throw new Error('Informe o valor de '+rule.taxCode+' do Simples destacado na nota do fornecedor. Sem ele não há crédito a calcular.');
         tax=toBigIntCents(item.documentTaxCents,'documentTaxCents');

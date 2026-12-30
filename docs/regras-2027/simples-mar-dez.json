@@ -7,6 +7,9 @@
     "Produto industrializado na Zona Franca de Manaus com IPI mantido usa o Anexo II, sem regra no pacote.",
     "Anexo III acima de R$ 3,6 milhões: o excesso do ISS sobre 5% vai para os outros tributos da 6ª faixa. O total não muda, mas a equipe fiscal precisa confirmar essa divisão.",
     "Receita acima de R$ 4,8 milhões fica bloqueada para revisão da permanência no Simples.",
+    "ICMS e ISS que saem do DAS acima do sublimite continuam sem apuração no pacote.",
+    "Só o ISS retido de prestadores é apurado à parte. DIFAL, antecipação e ICMS-ST do Simples continuam sem regra.",
+    "ISS retido pelo cliente ainda não é descontado do DAS.",
     "A receita e a folha de 12 meses terminam dois meses antes da competência (CGSN 190/2026). Em março de 2027, some de 02/2026 a 01/2027.",
     "O Plenário do STF ainda precisa confirmar o acordo que adiou a cobrança para 1º/03/2027."
   ],
@@ -24,6 +27,11 @@
     {
       "title": "LC 214/2025, arts. 344 e 347",
       "url": "https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp214.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "LC 116/2003, arts. 6º a 8º-A: ISS de 2% a 5% e retenção",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp116.htm",
       "checkedAt": "2026-12-29"
     }
   ],
@@ -360,6 +368,28 @@
             }
           }
         ]
+      },
+      {
+        "code": "ISS_SERVICO_TOMADO",
+        "taxCode": "ISS",
+        "method": "WITHHOLDING",
+        "balanceTreatment": "LIABILITY",
+        "taxSource": "DOCUMENT",
+        "rateBps": 500,
+        "minimumRateBps": 200,
+        "match": {
+          "operation": "SERVICO_TOMADO"
+        },
+        "description": "ISS retido do prestador, a recolher pela empresa"
+      },
+      {
+        "code": "ISS_COMPRA",
+        "taxCode": "ISS",
+        "method": "NO_INCIDENCE",
+        "match": {
+          "operation": "COMPRA"
+        },
+        "description": "Compra de mercadoria não tem ISS"
       }
     ]
   }

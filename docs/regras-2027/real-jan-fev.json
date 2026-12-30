@@ -6,7 +6,11 @@
   "pending": [
     "Serviço tomado não tem regra de PIS e Cofins: a equipe fiscal precisa definir o que é insumo.",
     "CSLL de 9%: bancos, seguradoras e outras instituições financeiras têm alíquota maior, sem regra no pacote.",
-    "ICMS, IPI e ISS continuam sem regra.",
+    "ICMS: as alíquotas são de São Paulo. Empresa de outra UF fica bloqueada e precisa de pacote próprio.",
+    "ICMS: o pacote confere se a alíquota existe em SP, mas não se é a certa para o produto. ICMS-ST, DIFAL e FCP aparecem em aviso e ficam fora do total.",
+    "ICMS: o pacote trata toda compra como revenda ou insumo. Uso e consumo, ativo e saída isenta exigem revisão do crédito. Saldo credor anterior não é somado.",
+    "ISS: o pacote usa o valor da nota, entre 2% e 5%. A alíquota do município, a retenção obrigatória e o ISS fixo precisam de conferência.",
+    "IPI continua sem regra.",
     "O Plenário do STF ainda precisa confirmar o acordo que adiou a cobrança para 1º/03/2027."
   ],
   "sourceReferences": [
@@ -38,6 +42,31 @@
     {
       "title": "Lei 9.065/1995, art. 16: limite de 30% na base negativa",
       "url": "https://www.planalto.gov.br/ccivil_03/leis/l9065.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "LC 87/1996, arts. 13, 19, 20 e 33: base, compensação e crédito de ICMS",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp87.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "RICMS/SP, arts. 52 a 56-C: alíquotas internas e interestaduais",
+      "url": "https://legislacao.fazenda.sp.gov.br/Paginas/art052.aspx",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "RICMS/SP, art. 63, XI: crédito de fornecedor do Simples",
+      "url": "https://legislacao.fazenda.sp.gov.br/Paginas/art063.aspx",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "LC 116/2003, arts. 6º a 8º-A: ISS de 2% a 5% e retenção",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp116.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Lei 13.701/2003 de São Paulo, art. 16: alíquotas de ISS na capital",
+      "url": "https://legislacao.prefeitura.sp.gov.br/leis/lei-13701-de-24-de-dezembro-de-2003/consolidado",
       "checkedAt": "2026-12-29"
     }
   ],
@@ -134,6 +163,167 @@
           "operation": "COMPRA"
         },
         "description": "Bens para revenda ou insumos. Uso e consumo não gera crédito"
+      },
+      {
+        "code": "ICMS_REVENDA",
+        "taxCode": "ICMS",
+        "method": "PERCENTAGE",
+        "taxSource": "DOCUMENT",
+        "rateBps": 3000,
+        "match": {
+          "operation": "REVENDA"
+        },
+        "stateRates": {
+          "state": "SP",
+          "internalBps": [
+            700,
+            1200,
+            1800,
+            2000,
+            2500,
+            3000
+          ],
+          "interstateBps": [
+            400,
+            1200
+          ],
+          "reduced": {
+            "states": [
+              "AC",
+              "AL",
+              "AM",
+              "AP",
+              "BA",
+              "CE",
+              "DF",
+              "ES",
+              "GO",
+              "MA",
+              "MS",
+              "MT",
+              "PA",
+              "PB",
+              "PE",
+              "PI",
+              "RN",
+              "RO",
+              "RR",
+              "SE",
+              "TO"
+            ],
+            "ratesBps": [
+              400,
+              700
+            ]
+          }
+        },
+        "description": "ICMS próprio destacado na nota, com a alíquota conferida"
+      },
+      {
+        "code": "ICMS_INDUSTRIALIZACAO",
+        "taxCode": "ICMS",
+        "method": "PERCENTAGE",
+        "taxSource": "DOCUMENT",
+        "rateBps": 3000,
+        "match": {
+          "operation": "INDUSTRIALIZACAO"
+        },
+        "stateRates": {
+          "state": "SP",
+          "internalBps": [
+            700,
+            1200,
+            1800,
+            2000,
+            2500,
+            3000
+          ],
+          "interstateBps": [
+            400,
+            1200
+          ],
+          "reduced": {
+            "states": [
+              "AC",
+              "AL",
+              "AM",
+              "AP",
+              "BA",
+              "CE",
+              "DF",
+              "ES",
+              "GO",
+              "MA",
+              "MS",
+              "MT",
+              "PA",
+              "PB",
+              "PE",
+              "PI",
+              "RN",
+              "RO",
+              "RR",
+              "SE",
+              "TO"
+            ],
+            "ratesBps": [
+              400,
+              700
+            ]
+          }
+        },
+        "description": "ICMS próprio destacado na nota, com a alíquota conferida"
+      },
+      {
+        "code": "CREDITO_ICMS_COMPRA",
+        "taxCode": "ICMS",
+        "method": "CREDIT",
+        "taxSource": "DOCUMENT",
+        "rateBps": 3000,
+        "match": {
+          "operation": "COMPRA"
+        },
+        "stateRates": {
+          "state": "SP",
+          "internalBps": [
+            700,
+            1200,
+            1800,
+            2000,
+            2500,
+            3000
+          ],
+          "interstateBps": [
+            400,
+            1200
+          ]
+        },
+        "description": "Mercadoria para revenda ou insumo. Uso e consumo não gera crédito (LC 87/1996, art. 33)"
+      },
+      {
+        "code": "ISS_SERVICO_PRESTADO",
+        "taxCode": "ISS",
+        "method": "PERCENTAGE",
+        "taxSource": "DOCUMENT",
+        "rateBps": 500,
+        "minimumRateBps": 200,
+        "match": {
+          "operation": "SERVICO_PRESTADO"
+        },
+        "description": "ISS da nota, menos o valor retido pelo cliente"
+      },
+      {
+        "code": "ISS_SERVICO_TOMADO",
+        "taxCode": "ISS",
+        "method": "WITHHOLDING",
+        "balanceTreatment": "LIABILITY",
+        "taxSource": "DOCUMENT",
+        "rateBps": 500,
+        "minimumRateBps": 200,
+        "match": {
+          "operation": "SERVICO_TOMADO"
+        },
+        "description": "ISS retido do prestador, a recolher pela empresa"
       }
     ]
   }
