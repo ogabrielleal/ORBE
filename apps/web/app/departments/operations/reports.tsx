@@ -42,7 +42,7 @@ export type Records={
   reconciliations?:{id:string;account:string|null;outcome:string;status:string;previous:string|null;reason:string|null;difference:string|null;stale:boolean}[];
   statements?:{warnings?:string[];id?:string;status?:string;stale?:boolean;difference?:string;mapping?:import('../../../lib/department-actions').FormData[];type:'BALANCE_SHEET'|'INCOME_STATEMENT'|'CASH_FLOW';start:string|null;total:string;lines:{label:string;amountCents:string}[]}[];
 };
-const captions:Record<string,string>={preview:'Prévia',draft:'Rascunho',approved:'Aprovado',closed:'Fechado',active:'Ativo',inactive:'Inativo',pending:'Pendente',posted:'Postado',requires_review:'Em revisão',under_review:'Em revisão',in_review:'Em revisão',requested:'Solicitado',cancelled:'Cancelado',validated:'Validado',rejected:'Rejeitado',transmitted:'Transmitido',terminated:'Desligado',in_progress:'Em andamento',prepared:'Preparado',reviewed:'Revisado',received:'Recebido',MONTHLY:'Mensal',ADVANCE:'1ª parcela',FINAL:'Quitação',VACATION:'Férias',THIRTEENTH:'13º salário',PRO_LABORE:'Pró-labore',TERMINATION:'Rescisão',COMPLEMENTARY:'Complementar',DEBIT:'Devedora',CREDIT:'Credora',ASSET:'Ativo',LIABILITY:'Passivo',EQUITY:'Patrimônio líquido',REVENUE:'Receita',EXPENSE:'Despesa',FEDERAL:'Federal',STATE:'Estadual',MUNICIPAL:'Municipal',MANUAL:'Manual',PAYROLL_RUN:'Folha',FISCAL_ASSESSMENT:'Fiscal',DEPRECIATION_RUN:'Depreciação'};
+const captions:Record<string,string>={preview:'Prévia',draft:'Rascunho',approved:'Aprovado',closed:'Fechado',active:'Ativo',inactive:'Inativo',pending:'Pendente',posted:'Postado',requires_review:'Em revisão',under_review:'Em revisão',in_review:'Em revisão',requested:'Solicitado',cancelled:'Cancelado',validated:'Validado',rejected:'Rejeitado',transmitted:'Transmitido',terminated:'Desligado',in_progress:'Em andamento',prepared:'Preparado',reviewed:'Revisado',received:'Recebido',MONTHLY:'Mensal',ADVANCE:'1ª parcela',FINAL:'Quitação',VACATION:'Férias',THIRTEENTH:'13º salário',PRO_LABORE:'Pró-labore',TERMINATION:'Rescisão',COMPLEMENTARY:'Complementar',DEBIT:'Devedora',CREDIT:'Credora',ASSET:'Ativo',LIABILITY:'Passivo',EQUITY:'Patrimônio líquido',REVENUE:'Receita',EXPENSE:'Despesa',FEDERAL:'Federal',STATE:'Estadual',MUNICIPAL:'Municipal',MANUAL:'Manual',PAYROLL_RUN:'Folha',FISCAL_ASSESSMENT:'Fiscal',ADVANCE_CREDIT:'Crédito da antecipação',DEPRECIATION_RUN:'Depreciação'};
 export const title=(value?:string)=>value?captions[value]??value.replaceAll('_',' '):'—';
 export const date=(value?:string|null)=>value?value.slice(0,10).split('-').reverse().join('/'):'—';
 export function brl(cents:string|bigint|null|undefined){
@@ -61,7 +61,7 @@ export function runName(r:Run){
   return title(r.type)+(parts.length?' · '+parts.map(title).join(' / '):'');
 }
 type Cell=string|number;
-export type Row={cells:Cell[];issued?:string;open?:Intent;companyId?:string;filters?:Record<string,string>;
+export type Row={cells:Cell[];issued?:string;open?:Intent;more?:Intent[];companyId?:string;filters?:Record<string,string>;
   /** Texto extra para a busca e itens exibidos só no popup. */
   keywords?:string;detail?:{label:string;items:DetailItem[]};
   links?:Source[];receipt?:{heading:string;lines:[string,string][];id:string};};
@@ -304,7 +304,7 @@ export function ReportTable({tables,month,heading,open,select,unavailable=[]}:{t
     {live&&<DetailDialog title={nameOf(live)} subtitle={report.label+' · '+month.slice(5)+'/'+month.slice(0,4)} status={stateAt<0||live.cells[stateAt]==='—'?undefined:String(live.cells[stateAt])}
       close={()=>view(null)} step={{position:at,count:filtered.length,move:delta=>show(at+delta)}}
       actions={live.companyId?<button type="button" onClick={()=>select(live.companyId!)}>Abrir empresa</button>:
-        open&&live.open?<button type="button" onClick={()=>open(live.open!)}>{labelOf(live.open)}</button>:undefined}>
+        open&&live.open?<>{[live.open,...live.more??[]].map(intent=><button key={labelOf(intent)} type="button" onClick={()=>open(intent)}>{labelOf(intent)}</button>)}</>:undefined}>
       <Facts items={facts.filter(f=>f.value!=='—'&&f.value!=='').map(f=>({...f,copy:f.label==='Chave'?f.value:undefined}))}/>
       {facts.some(f=>f.value==='—')&&<p className={s.absent}>Sem informação: {facts.filter(f=>f.value==='—').map(f=>f.label).join(', ')}.</p>}
       {live.detail&&<ItemList key={at} {...live.detail}/>}

@@ -23,12 +23,14 @@ try{
     const initial=await response;
     assert.ok(initial.ok(),module+' HTTP '+initial.status());
     const overview=await initial.json();
-    assert.equal(overview.companies.length,companies.length);
+    // The companies of Bahia are optional and have their own check.
+    const listed=overview.companies.filter(c=>companies.some(x=>x.cnpj===c.cnpj));
+    assert.equal(listed.length,companies.length);
     await picker.waitFor();
     await page.locator('#moduleContent').getByRole('button',{name:'Relatórios',exact:true}).waitFor();
     const headers=await initial.request().allHeaders();
     const scope={authorization:headers.authorization,'x-tenant-id':headers['x-tenant-id']};
-    for(const {id,cnpj} of overview.companies){
+    for(const {id,cnpj} of listed){
       const company=companies.find(c=>c.cnpj===cnpj);
       assert.ok(company);
       for(const competence of module==='fiscal'?months:[months[0]]){

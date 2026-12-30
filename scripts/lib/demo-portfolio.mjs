@@ -40,7 +40,7 @@ export function fiscalRules(regime){
   ];
 }
 
-async function parser(root,browser){
+export async function parser(root,browser){
   const page=await browser.newPage();
   const ts=createRequire(resolve(root,'apps/web/package.json'))('typescript');
   for(const [name,file] of [['forms','department-actions'],['xml','xml-draft']]){

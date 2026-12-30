@@ -1,5 +1,5 @@
 export type TaxItem={
-  supplierRegime?:string;ibsSimples?:string|null;cbsSimples?:string|null;icmsSimples?:string|null;issTreatment?:string;internalRateBps?:string;stMarginBps?:string;icmsSt?:string|null;icmsStBase?:string|null;
+  supplierRegime?:string;ibsSimples?:string|null;cbsSimples?:string|null;icmsSimples?:string|null;issTreatment?:string;internalRateBps?:string;stMarginBps?:string;ipiCredit?:string;purchaseUse?:string;ipiCst?:string;icmsSt?:string|null;icmsStBase?:string|null;
   cest?:string;icmsCst?:string;csosn?:string;taxClass?:string;reformCst?:string;isClass?:string;
   origin?:string;destination?:string;cnae?:string;customerType?:string;
   icmsBase?:string|null;issBase?:string|null;ipiBase?:string|null;pisBase?:string|null;cofinsBase?:string|null;
@@ -26,7 +26,7 @@ export type FiscalDocument={
   synced?:boolean;recheck?:boolean;analysis?:SiegAnalysis;reviewed?:{analysis:SiegAnalysis;decisions:{index:number;accepted:boolean;reason:string}[]};
   id:string;eligible?:boolean;type:string;key:string;batch:string;date:string;gross:string;status:string;
   issuer?:string;recipient?:string;source?:string;number?:string;series?:string;items?:TaxItem[];message?:string;
-  xmlOrigin?:boolean;declared?:string;explicit?:boolean;balanced?:boolean;cancelled?:boolean;
+  invoiceTotal?:string;xmlOrigin?:boolean;declared?:string;explicit?:boolean;balanced?:boolean;cancelled?:boolean;
 };
 export type Source={title:string;url:string;checkedAt?:string};
 export type Memory={lineId:string;ruleCode:string;method:string;balanceTreatment:string;

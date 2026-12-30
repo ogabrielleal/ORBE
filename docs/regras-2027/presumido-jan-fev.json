@@ -6,14 +6,55 @@
   "pending": [
     "CSLL de 9%: bancos, seguradoras e outras instituições financeiras têm alíquota maior, sem regra no pacote.",
     "O limite de R$ 5 milhões do acréscimo na presunção é aplicado por trimestre (R$ 1,25 milhão). O ajuste entre trimestres não é calculado. Há discussão judicial sobre o acréscimo.",
-    "ICMS: as alíquotas são de São Paulo. Empresa de outra UF fica bloqueada e precisa de pacote próprio.",
+    "ICMS de outros estados: o pacote aceita a alíquota geral de cada UF e a interestadual. Produto com outra alíquota exige informar na revisão. A equipe fiscal precisa validar cada UF antes do uso.",
+    "ICMS: MA, PI, PR, RO, RR, RS e TO têm só fonte de terceiros. SE pode ir a 20,5% em 01/04/2027. Em MS, a alíquota muda em 11/03/2027 e o cálculo usa a data da nota. Os fundos de pobreza de AL, RJ e SE são cobrados à parte.",
     "ICMS: o pacote confere se a alíquota existe em SP, mas não se é a certa para o produto. ICMS-ST, DIFAL e FCP aparecem em aviso e ficam fora do total.",
-    "ICMS: o pacote trata toda compra como revenda ou insumo. Uso e consumo, ativo e saída isenta exigem revisão do crédito. Saldo credor anterior não é somado.",
+    "ICMS: o pacote trata toda compra como revenda ou insumo. Uso e consumo, ativo e saída isenta exigem revisão do crédito. O saldo credor passa de um mês para o outro.",
     "ISS: o pacote usa o valor da nota, entre 2% e 5%. A alíquota do município, a retenção obrigatória e o ISS fixo precisam de conferência.",
-    "IPI continua sem regra.",
+    "Bahia: a compra de outro estado sem destino informado é tratada como revenda, com aviso. Informe na revisão se é insumo, uso, consumo ou ativo.",
+    "Bahia: pneus, câmaras de ar e água mineral saem da substituição em 01/01/2027 e passam para a antecipação parcial. O crédito do estoque precisa de consulta à SEFAZ-BA.",
+    "Bahia: a lei não diz se IPI e frete entram na base da antecipação parcial. O pacote soma o IPI para empresa do regime normal e não soma o frete.",
+    "Bahia: o pacote conhece a carga menor de 8 grupos de produtos com NCM no RICMS (arts. 266 a 268) e avisa na antecipação parcial. A carga só é usada quando a revisão confirma. Benefícios sem NCM ou que dependem do vendedor ficam só na tabela.",
+    "Bahia: nos benefícios do art. 268, o crédito da compra fica limitado à carga da venda (§ 1º). O pacote não faz esse estorno.",
+    "Bahia: a carga menor não é aplicada ao DIFAL. O RICMS (art. 268, § 3º) só a estende à antecipação parcial. A equipe fiscal precisa confirmar.",
+    "ISS: a tabela dos municípios só avisa. Confira a lei municipal quando houver diferença ou município sem alíquota.",
+    "Bahia: a antecipação parcial paga vira crédito no mês do pagamento. Aprove a apuração e registre o pagamento para lançar o crédito.",
+    "Bahia: o DIFAL de uso, consumo e ativo usa base dupla e a diferença de alíquotas (Lei 7.014/1996, art. 17, § 6º). Outra leitura dá valor maior. A equipe fiscal precisa confirmar.",
+    "DIFAL de uso, consumo e ativo e antecipação de empresa do regime normal só têm regra para a Bahia. Em outros estados o pacote não calcula nem avisa.",
+    "IPI: usa o valor da nota e não confere a alíquota da TIPI. O crédito vale só para insumo da industrialização. Importação continua sem regra.",
     "O Plenário do STF ainda precisa confirmar o acordo que adiou a cobrança para 1º/03/2027."
   ],
   "sourceReferences": [
+    {
+      "title": "Lei 7.014/1996 da Bahia, arts. 8º, 12-A, 15 a 17 e 23: alíquotas, antecipação e DIFAL",
+      "url": "https://mbusca.sefaz.ba.gov.br/DITRI/leis/leis_estaduais/legest_1996_7014_icmscomnotas.pdf",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "RICMS da Bahia, Decreto 13.780/2012, arts. 266 a 268, 272 a 276, 289, 321 e 332",
+      "url": "https://mbusca.sefaz.ba.gov.br/DITRI/normas_complementares/decretos/decreto_2012_13780_ricms_texto_2021.pdf",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Decreto 24.942/2026 da Bahia: pneus e água mineral saem da substituição em 01/01/2027",
+      "url": "https://mbusca.sefaz.ba.gov.br/DITRI/normas_complementares/decretos/decreto_2026_24942.pdf",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Resolução do Senado 22/1989: alíquotas interestaduais de 12% e 7%",
+      "url": "https://www2.camara.leg.br/legin/fed/ressen/1989/resolucao-22-19-maio-1989-481183-publicacaooriginal-1-pl.html",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Resolução do Senado 13/2012: 4% para importados",
+      "url": "https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2012/congresso/rsf-13-2012.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "RIPI, Decreto 7.212/2010, arts. 225 a 228 e 256: crédito e saldo de IPI",
+      "url": "https://www.planalto.gov.br/ccivil_03/_ato2007-2010/2010/decreto/d7212.htm",
+      "checkedAt": "2026-12-29"
+    },
     {
       "title": "Comunicado RFB e CGIBS de 23/12/2026",
       "url": "https://www.gov.br/fazenda/pt-br/canais_atendimento/imprensa/notas-conjuntas/comite-gestor-do-IBS-e-receita-federal-emitem-comunicado-conjunto-sobre-adiamento-da-reforma-tributaria",
@@ -265,11 +306,191 @@
         "description": "Regime cumulativo: entradas não geram débito nem crédito"
       },
       {
+        "code": "DIFAL_COMPRA_BA",
+        "taxCode": "DIFAL",
+        "method": "DIFAL",
+        "match": {
+          "operation": "COMPRA",
+          "destination": "BA"
+        },
+        "internalRateBps": 2050,
+        "interstateRateBps": 1200,
+        "baseMode": "GROSS",
+        "purchaseDifal": {
+          "state": "BA",
+          "internalBps": [
+            700,
+            1200,
+            2050,
+            2250,
+            2700,
+            3000,
+            4000
+          ],
+          "importedRateBps": 400,
+          "reduced": {
+            "from": [
+              "MG",
+              "PR",
+              "RJ",
+              "RS",
+              "SC",
+              "SP"
+            ],
+            "rateBps": 700
+          },
+          "useOnly": true,
+          "doubleBase": true
+        },
+        "description": "Diferença de alíquotas na compra de outro estado para uso, consumo ou ativo (Lei 7.014/1996 da Bahia)"
+      },
+      {
+        "code": "ANTECIPACAO_COMPRA_BA",
+        "taxCode": "ANTECIPACAO",
+        "method": "ANTICIPATION_TOTAL",
+        "match": {
+          "operation": "COMPRA",
+          "destination": "BA"
+        },
+        "internalRateBps": 2050,
+        "interstateRateBps": 1200,
+        "baseMode": "MVA_ADJUSTED",
+        "purchaseAdvance": {
+          "state": "BA",
+          "internalBps": [
+            700,
+            1200,
+            2050,
+            2250,
+            2700,
+            3000,
+            4000
+          ],
+          "importedRateBps": 400,
+          "reduced": {
+            "from": [
+              "MG",
+              "PR",
+              "RJ",
+              "RS",
+              "SC",
+              "SP"
+            ],
+            "rateBps": 700
+          },
+          "partial": {
+            "creditable": true,
+            "loads": [
+              {
+                "bps": 1200,
+                "ncm": [
+                  "7217",
+                  "7313",
+                  "731431",
+                  "73144",
+                  "73262",
+                  "7317"
+                ],
+                "basis": "RICMS/BA, art. 266, II"
+              },
+              {
+                "bps": 400,
+                "ncm": [
+                  "28362010"
+                ],
+                "basis": "RICMS/BA, art. 266, XLIX"
+              },
+              {
+                "bps": 1200,
+                "ncm": [
+                  "842710",
+                  "842720",
+                  "842890",
+                  "84294000",
+                  "84295",
+                  "84303",
+                  "84306100",
+                  "8431",
+                  "842911",
+                  "842920"
+                ],
+                "basis": "RICMS/BA, art. 268, XVI, \"a\""
+              },
+              {
+                "bps": 700,
+                "ncm": [
+                  "84791",
+                  "84305",
+                  "84301"
+                ],
+                "basis": "RICMS/BA, art. 268, XLI"
+              },
+              {
+                "bps": 1200,
+                "ncm": [
+                  "5402",
+                  "5902"
+                ],
+                "basis": "RICMS/BA, art. 268, XLIV"
+              },
+              {
+                "bps": 900,
+                "ncm": [
+                  "90013",
+                  "900140",
+                  "90015",
+                  "9003",
+                  "9004"
+                ],
+                "basis": "RICMS/BA, art. 268, XLVI",
+                "to": "2028-12-31"
+              },
+              {
+                "bps": 1000,
+                "ncm": [
+                  "400122"
+                ],
+                "basis": "RICMS/BA, art. 268, LVIII"
+              },
+              {
+                "bps": 1200,
+                "ncm": [
+                  "0302",
+                  "0303",
+                  "0304"
+                ],
+                "except": [
+                  "03021",
+                  "03023",
+                  "030251",
+                  "030252",
+                  "030253",
+                  "03029",
+                  "03031",
+                  "03034",
+                  "030363",
+                  "030364",
+                  "030365",
+                  "03039",
+                  "03044",
+                  "03045",
+                  "03047",
+                  "03048",
+                  "03049"
+                ],
+                "basis": "RICMS/BA, art. 268, LXIX"
+              }
+            ]
+          }
+        },
+        "description": "Antecipação parcial na compra para revenda e total no produto em substituição tributária (Lei 7.014/1996 da Bahia, arts. 8º e 12-A)"
+      },
+      {
         "code": "ICMS_REVENDA",
         "taxCode": "ICMS",
         "method": "PERCENTAGE",
         "taxSource": "DOCUMENT",
-        "rateBps": 3000,
+        "rateBps": 3800,
         "match": {
           "operation": "REVENDA"
         },
@@ -315,6 +536,130 @@
               400,
               700
             ]
+          },
+          "others": {
+            "internalBps": {
+              "AC": [
+                1900
+              ],
+              "AL": [
+                2050
+              ],
+              "AM": [
+                2000
+              ],
+              "AP": [
+                1800
+              ],
+              "BA": [
+                2050,
+                700,
+                700,
+                1200,
+                2050,
+                2500,
+                2800,
+                3800
+              ],
+              "CE": [
+                2000
+              ],
+              "DF": [
+                2000
+              ],
+              "ES": [
+                1700
+              ],
+              "GO": [
+                1900
+              ],
+              "MA": [
+                2300
+              ],
+              "MG": [
+                1800
+              ],
+              "MS": [
+                1700
+              ],
+              "MT": [
+                1700
+              ],
+              "PA": [
+                1900
+              ],
+              "PB": [
+                2000
+              ],
+              "PE": [
+                2050
+              ],
+              "PI": [
+                2250
+              ],
+              "PR": [
+                1950
+              ],
+              "RJ": [
+                2000
+              ],
+              "RN": [
+                2000
+              ],
+              "RO": [
+                1950
+              ],
+              "RR": [
+                2000
+              ],
+              "RS": [
+                1700
+              ],
+              "SC": [
+                1700,
+                1200
+              ],
+              "SE": [
+                1900
+              ],
+              "TO": [
+                2000
+              ]
+            },
+            "interstateBps": 1200,
+            "reducedBps": 700,
+            "importedBps": 400,
+            "reducedFrom": [
+              "MG",
+              "PR",
+              "RJ",
+              "RS",
+              "SC",
+              "SP"
+            ],
+            "reducedTo": [
+              "AC",
+              "AL",
+              "AM",
+              "AP",
+              "BA",
+              "CE",
+              "DF",
+              "ES",
+              "GO",
+              "MA",
+              "MS",
+              "MT",
+              "PA",
+              "PB",
+              "PE",
+              "PI",
+              "RN",
+              "RO",
+              "RR",
+              "SE",
+              "TO"
+            ]
           }
         },
         "description": "ICMS próprio destacado na nota, com a alíquota conferida"
@@ -324,7 +669,7 @@
         "taxCode": "ICMS",
         "method": "PERCENTAGE",
         "taxSource": "DOCUMENT",
-        "rateBps": 3000,
+        "rateBps": 3800,
         "match": {
           "operation": "INDUSTRIALIZACAO"
         },
@@ -370,6 +715,130 @@
               400,
               700
             ]
+          },
+          "others": {
+            "internalBps": {
+              "AC": [
+                1900
+              ],
+              "AL": [
+                2050
+              ],
+              "AM": [
+                2000
+              ],
+              "AP": [
+                1800
+              ],
+              "BA": [
+                2050,
+                700,
+                700,
+                1200,
+                2050,
+                2500,
+                2800,
+                3800
+              ],
+              "CE": [
+                2000
+              ],
+              "DF": [
+                2000
+              ],
+              "ES": [
+                1700
+              ],
+              "GO": [
+                1900
+              ],
+              "MA": [
+                2300
+              ],
+              "MG": [
+                1800
+              ],
+              "MS": [
+                1700
+              ],
+              "MT": [
+                1700
+              ],
+              "PA": [
+                1900
+              ],
+              "PB": [
+                2000
+              ],
+              "PE": [
+                2050
+              ],
+              "PI": [
+                2250
+              ],
+              "PR": [
+                1950
+              ],
+              "RJ": [
+                2000
+              ],
+              "RN": [
+                2000
+              ],
+              "RO": [
+                1950
+              ],
+              "RR": [
+                2000
+              ],
+              "RS": [
+                1700
+              ],
+              "SC": [
+                1700,
+                1200
+              ],
+              "SE": [
+                1900
+              ],
+              "TO": [
+                2000
+              ]
+            },
+            "interstateBps": 1200,
+            "reducedBps": 700,
+            "importedBps": 400,
+            "reducedFrom": [
+              "MG",
+              "PR",
+              "RJ",
+              "RS",
+              "SC",
+              "SP"
+            ],
+            "reducedTo": [
+              "AC",
+              "AL",
+              "AM",
+              "AP",
+              "BA",
+              "CE",
+              "DF",
+              "ES",
+              "GO",
+              "MA",
+              "MS",
+              "MT",
+              "PA",
+              "PB",
+              "PE",
+              "PI",
+              "RN",
+              "RO",
+              "RR",
+              "SE",
+              "TO"
+            ]
           }
         },
         "description": "ICMS próprio destacado na nota, com a alíquota conferida"
@@ -379,7 +848,7 @@
         "taxCode": "ICMS",
         "method": "CREDIT",
         "taxSource": "DOCUMENT",
-        "rateBps": 3000,
+        "rateBps": 3800,
         "match": {
           "operation": "COMPRA"
         },
@@ -396,9 +865,167 @@
           "interstateBps": [
             400,
             1200
-          ]
+          ],
+          "others": {
+            "internalBps": {
+              "AC": [
+                1900
+              ],
+              "AL": [
+                2050
+              ],
+              "AM": [
+                2000
+              ],
+              "AP": [
+                1800
+              ],
+              "BA": [
+                2050,
+                700,
+                700,
+                1200,
+                2050,
+                2500,
+                2800,
+                3800
+              ],
+              "CE": [
+                2000
+              ],
+              "DF": [
+                2000
+              ],
+              "ES": [
+                1700
+              ],
+              "GO": [
+                1900
+              ],
+              "MA": [
+                2300
+              ],
+              "MG": [
+                1800
+              ],
+              "MS": [
+                1700
+              ],
+              "MT": [
+                1700
+              ],
+              "PA": [
+                1900
+              ],
+              "PB": [
+                2000
+              ],
+              "PE": [
+                2050
+              ],
+              "PI": [
+                2250
+              ],
+              "PR": [
+                1950
+              ],
+              "RJ": [
+                2000
+              ],
+              "RN": [
+                2000
+              ],
+              "RO": [
+                1950
+              ],
+              "RR": [
+                2000
+              ],
+              "RS": [
+                1700
+              ],
+              "SC": [
+                1700,
+                1200
+              ],
+              "SE": [
+                1900
+              ],
+              "TO": [
+                2000
+              ]
+            },
+            "interstateBps": 1200,
+            "reducedBps": 700,
+            "importedBps": 400,
+            "reducedFrom": [
+              "MG",
+              "PR",
+              "RJ",
+              "RS",
+              "SC",
+              "SP"
+            ],
+            "reducedTo": [
+              "AC",
+              "AL",
+              "AM",
+              "AP",
+              "BA",
+              "CE",
+              "DF",
+              "ES",
+              "GO",
+              "MA",
+              "MS",
+              "MT",
+              "PA",
+              "PB",
+              "PE",
+              "PI",
+              "RN",
+              "RO",
+              "RR",
+              "SE",
+              "TO"
+            ]
+          }
         },
         "description": "Mercadoria para revenda ou insumo. Uso e consumo não gera crédito (LC 87/1996, art. 33)"
+      },
+      {
+        "code": "IPI_INDUSTRIALIZACAO",
+        "taxCode": "IPI",
+        "method": "PERCENTAGE",
+        "taxSource": "DOCUMENT",
+        "rateBps": 10000,
+        "match": {
+          "operation": "INDUSTRIALIZACAO"
+        },
+        "taxRequired": true,
+        "description": "IPI destacado na nota"
+      },
+      {
+        "code": "IPI_REVENDA",
+        "taxCode": "IPI",
+        "method": "PERCENTAGE",
+        "taxSource": "DOCUMENT",
+        "rateBps": 10000,
+        "match": {
+          "operation": "REVENDA"
+        },
+        "description": "IPI destacado na nota"
+      },
+      {
+        "code": "CREDITO_IPI_COMPRA",
+        "taxCode": "IPI",
+        "method": "CREDIT",
+        "taxSource": "DOCUMENT",
+        "rateBps": 10000,
+        "match": {
+          "operation": "COMPRA"
+        },
+        "description": "IPI de insumo usado na industrialização (RIPI, art. 226)"
       },
       {
         "code": "ISS_SERVICO_PRESTADO",

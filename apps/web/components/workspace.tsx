@@ -1,12 +1,13 @@
 'use client';
 
-import { Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useAuth } from './auth-provider';
 import { Icon } from './icon';
 import { activeModule, clientGroup, groups, hasViews, modules, selectedView, views,
   type ModuleId, type WithViews, type View } from '../lib/navigation';
+import { enterScreen, leaveScreen } from '../lib/web-times';
 import { ModuleSearch } from './module-search';
 import s from './workspace.module.css';
 
@@ -59,6 +60,14 @@ function Navigation({children}:{children:ReactNode}){
   const customer=current==='portal'||current==='billing';
   const department=current==='fiscal'||current==='accounting'||current==='payroll';
   const close=()=>{drawer.current?.close();search.current?.close();};
+  // Before the effects of the page, which start the first requests.
+  useLayoutEffect(()=>{
+    enterScreen(current);
+    if(document.hidden)leaveScreen();
+    const hide=()=>{if(document.hidden)leaveScreen();};
+    document.addEventListener('visibilitychange',hide);
+    return ()=>document.removeEventListener('visibilitychange',hide);
+  },[current]);
   useEffect(()=>{
     close();
     const title=current?modules[current].title:'';

@@ -11,7 +11,12 @@ const payroll=z.object({
   employerId:id.optional(),partnerId:id.optional(),proLaboreCents:z.string().regex(/^\d{1,14}$/).optional(),
   advancePercent:z.string().regex(/^(?:100(?:[,.]00?)?|\d{1,2}(?:[,.]\d{1,2})?)$/).optional(),payrollPack:field,categoryCode:field,terminationCode:field
 });
+const credit=z.string().regex(/^\d{1,14}$/).optional();
+const openingCredits=['ICMS','IPI','PIS','COFINS','IBS','CBS'].map(code=>'openingCredit'+code+'Cents');
 const fiscal=z.object({
+  // Credit that the company already had when it started here. See fiscal/tax-balance.ts.
+  openingCreditMonth:z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/).optional(),openingCreditICMSCents:credit,openingCreditIPICents:credit,
+  openingCreditPISCents:credit,openingCreditCOFINSCents:credit,openingCreditIBSCents:credit,openingCreditCBSCents:credit,
   fiscalPack:field,regimeCode:field,ruleCode:field,taxCode:field,electronicBookCode:field,
   electronicBookState:z.string().regex(/^[A-Z]{2}$/).optional(),issCity:z.string().regex(/^\d{7}$/).optional(),
   jurisdictionType:z.enum(['FEDERAL','STATE','MUNICIPAL']).optional(),jurisdictionCode:field
@@ -158,6 +163,8 @@ export class CalculationDefaultsController {
       }else if(sent[key]!==undefined&&sent[key]!==stored[key])throw new ForbiddenException('O perfil não permite alterar os campos deste departamento.');
     }
     this.check(p,stored,lists,model?.regime);
+    if(!p.openingCreditMonth&&openingCredits.some(key=>p[key]))throw new BadRequestException('Informe o mês em que o saldo credor inicial começa a valer.');
+    if(model&&['openingCreditMonth',...openingCredits].some(key=>p[key]!==stored[key]))throw new BadRequestException('O saldo credor inicial é de cada empresa e não pode vir do modelo.');
     const staff=allowed.includes('payroll');
     if(staff&&((p.proLaboreCents && !p.partnerId)||(p.partnerId && !p.employerId))) throw new BadRequestException('Vincule o sócio ao empregador antes de salvar o valor.');
     const valid=await this.db.query(`SELECT 1 FROM core.establishments e WHERE e.tenant_id=$1 AND e.id=$2 AND e.status='active'

@@ -23,7 +23,7 @@ export function documentItems(raw:unknown,gross:string){
       ibs:amount(row.ibsCents),cbs:amount(row.cbsCents),is:amount(row.isCents),
       ...(field('supplierRegime')?{supplierRegime:field('supplierRegime')}:{}),
       ...(row.ibsSimplesCents!=null||row.cbsSimplesCents!=null?{ibsSimples:amount(row.ibsSimplesCents),cbsSimples:amount(row.cbsSimplesCents)}:{}),
-      ...(row.icmsSimplesCents!=null?{icmsSimples:amount(row.icmsSimplesCents)}:{}),...(row.icmsStCents!=null?{icmsSt:amount(row.icmsStCents)}:{}),...(row.icmsStBaseCents!=null?{icmsStBase:amount(row.icmsStBaseCents)}:{}),...(field('stMarginBps')?{stMarginBps:field('stMarginBps')}:{}),...(field('internalRateBps')?{internalRateBps:field('internalRateBps')}:{}),...(field('issTreatment')?{issTreatment:field('issTreatment')}:{}),
+      ...(row.icmsSimplesCents!=null?{icmsSimples:amount(row.icmsSimplesCents)}:{}),...(row.icmsStCents!=null?{icmsSt:amount(row.icmsStCents)}:{}),...(row.icmsStBaseCents!=null?{icmsStBase:amount(row.icmsStBaseCents)}:{}),...(field('stMarginBps')?{stMarginBps:field('stMarginBps')}:{}),...(field('internalRateBps')?{internalRateBps:field('internalRateBps')}:{}),...(field('ipiCredit')?{ipiCredit:field('ipiCredit')}:{}),...(field('purchaseUse')?{purchaseUse:field('purchaseUse')}:{}),...(field('ipiCst')?{ipiCst:field('ipiCst')}:{}),...(field('issTreatment')?{issTreatment:field('issTreatment')}:{}),
       icmsBase:amount(row.icmsBaseCents),issBase:amount(row.issBaseCents),ipiBase:amount(row.ipiBaseCents),
       pisBase:amount(row.pisBaseCents),cofinsBase:amount(row.cofinsBaseCents),
       reformBase:amount(row.reformBaseCents),isBase:amount(row.isBaseCents),
@@ -34,7 +34,7 @@ export function documentItems(raw:unknown,gross:string){
       opening:amount(row.openingStockMilli),direction:field('direction')
     };
   });
-  return {items,explicit,xmlOrigin:doc.xmlOrigin===true,cancelled:doc.cancelled===true||['CANCELLED','CANCELED','CANCELADA','CANCELADO'].includes(text(doc.status).toUpperCase()),
+  return {items,explicit,...(amount(doc.invoiceTotalCents)?{invoiceTotal:amount(doc.invoiceTotalCents)}:{}),xmlOrigin:doc.xmlOrigin===true,cancelled:doc.cancelled===true||['CANCELLED','CANCELED','CANCELADA','CANCELADO'].includes(text(doc.status).toUpperCase()),
     balanced:items.length>0&&items.every(i=>i.gross!=null)&&items.reduce((s,i)=>s+BigInt(i.gross!),0n)===BigInt(gross)};
 }
 

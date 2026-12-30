@@ -28,3 +28,28 @@
 .pick{cursor:pointer}
 .pick:hover{background:#f2f9f9}
 .pick strong{display:block}
+
+.rates{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end;padding:12px;border-radius:10px;background:#f2f9f9}
+.rates label{display:grid;gap:4px;font-size:.84rem;font-weight:600}
+.rates select{border:1px solid #bdd4de;background:#fff;border-radius:8px;padding:8px;color:#16384a}
+.rates .check{display:flex;align-items:center;padding:8px 0}
+.rates p{margin:0;flex:1 1 260px;padding:8px 0}
+.list{list-style:none;margin:12px 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:8px}
+.list button{width:100%;height:100%;text-align:left;border:1px solid #cddfe5;border-radius:10px;background:#fff;color:#16384a;padding:10px 12px;cursor:pointer;font:inherit}
+.list button:hover,.list button:focus-visible{background:#f2f9f9;border-color:#095e65}
+.list strong{float:right}
+.list small{display:block;margin-top:4px;color:#486074;font-size:.8rem}
+
+.filters{margin:12px 0}
+.filters input{border:1px solid #bdd4de;background:#fff;border-radius:8px;padding:8px;color:#16384a;font:inherit}
+.filters button{border:1px solid #095e65;background:#095e65;color:#fff;border-radius:8px;font:inherit;font-weight:600;padding:9px 20px;cursor:pointer}
+.filters button:disabled{opacity:.5;cursor:default}
+.passage{border-top:1px solid #dfe9ec;padding:12px 0}
+.passage summary{cursor:pointer;font-weight:600}
+.passage summary b{display:inline-block;margin:0 9px 0 4px;padding:2px 8px;border-radius:5px;background:#e9f5f6;color:#0a5760}
+.passage summary span{display:inline-block;margin-left:9px;padding:2px 8px;border-radius:5px;background:#fff5df;color:#76410b;font-size:.8rem}
+.passage p{white-space:pre-line;margin:10px 0}
+.passage small{color:#486074}
+.answer{border:1px solid #9fcfcd;border-radius:10px;background:#f2f9f9;padding:14px 16px;margin:12px 0}
+.answer blockquote{margin:10px 0;padding-left:12px;border-left:3px solid #095e65}
+.answer small{display:block;margin-top:4px;color:#486074}

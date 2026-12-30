@@ -17,4 +17,10 @@ Migration 017 adds:
 - Additional official submission system codes and version-aware uniqueness by tenant/source/package/environment.
 - RLS/FORCE RLS and permissions for official integration resources.
 
+Migrations 029 to 032 add:
+- 029: API, query and screen times, service status and alerts, without personal data.
+- 030: official laws, their versions, review and full-text search.
+- 031: cost and result of each AI call, and the cache of answers per tenant.
+- 032: reading policy of the public law passages, so that the search can use its index.
+
 Do not edit an already applied migration. Create a new numbered migration for subsequent changes.

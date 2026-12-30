@@ -32,7 +32,7 @@ export const views = {
   tasks: {queue:'Fila de tarefas', documents:'Documentos'},
   admin: {Parceiros:'Parceiros', CRM:'Comercial', Contratos:'Contratos', Onboarding:'Implantação', Carteira:'Carteira de clientes', Usuários:'Usuários', Configurações:'Configurações'},
   management: {support:'Atendimento', quality:'Qualidade', finance:'Financeiro interno', hr:'Equipe', itsm:'Suporte de TI'},
-  technology: {overview:'Visão geral', itsm:'Manutenção', integrations:'Integrações', bi:'Indicadores e relatórios', knowledge:'Manuais', notifications:'Notificações'},
+  technology: {overview:'Visão geral', monitoring:'Monitoramento', laws:'Legislação', itsm:'Manutenção', integrations:'Integrações', bi:'Indicadores e relatórios', knowledge:'Manuais', notifications:'Notificações'},
   expansion: {overview:'Visão geral', bpo:'Financeiro de clientes', irpf:'IRPF', projects:'Consultoria e projetos', rules:'Regras do IRPF'},
   official: {xml:'XML fiscal', sped:'SPED fiscal', ecd:'ECD contábil', esocial:'eSocial', others:'Outros sistemas'},
   plans: {overview:'Visão geral', plans:'Planos e preços', subscriptions:'Assinaturas', addons:'Adicionais', invoices:'Faturas', usage:'Consumo', coupons:'Cupons'},
@@ -73,7 +73,7 @@ const viewAliases:Partial<{[M in WithViews]:Partial<Record<View<M>,string>>}> = 
   admin:{CRM:'CRM leads propostas oportunidades',Usuários:'permissões acessos',Carteira:'CNPJ empresas estabelecimentos',Onboarding:'onboarding migração',Contratos:'preços SLA'},
   management:{support:'chamados parceiro Partner Success',hr:'RH interno pessoas',itsm:'ITSM ativos licenças chamados',finance:'financeiro ORBE',quality:'compliance'},
   expansion:{bpo:'BPO financeiro pagamentos recebimentos caixa',projects:'auditoria perícia serviços especializados'},
-  technology:{itsm:'ITSM janelas',bi:'BI dashboards',knowledge:'base de conhecimento POP',integrations:'conectores APIs',notifications:'alertas'},
+  technology:{monitoring:'desempenho performance lentidão erros filas alertas custo IA',laws:'leis normas base legal RAG',itsm:'ITSM janelas',bi:'BI dashboards',knowledge:'base de conhecimento POP',integrations:'conectores APIs',notifications:'alertas'},
   billing:{payment:'cartão'},official:{others:'Redesim juntas'}
 };
 export const defaultsLink = modules.processes.href+'?defaults=open';

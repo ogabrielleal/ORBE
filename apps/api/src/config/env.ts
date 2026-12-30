@@ -50,6 +50,20 @@ const envSchema = z.object({
   ORBE_DOCUMENT_STORAGE_PATH: z.string().default('../../var/documents'),
   // Consulta de CNPJ em serviço de terceiros. Ative só após validação de Segurança e Compliance.
   ORBE_CNPJ_LOOKUP: z.enum(['off','brasilapi']).default('off'),
+  // IA desligada por padrão. Só liga com a referência da aprovação de Segurança, Jurídico e Compliance.
+  ORBE_AI_MODE: z.enum(['off','on']).default('off'),
+  ORBE_AI_APPROVAL: z.string().default(''),
+  ORBE_AI_BASE_URL: z.union([z.string().url(), z.literal('')]).default(''),
+  ORBE_AI_API_KEY: z.string().optional(),
+  ORBE_AI_MODEL: z.string().default(''),
+  ORBE_AI_FALLBACK_MODEL: z.string().default(''),
+  // Preço em dólares por milhão de tokens e teto mensal por escritório.
+  ORBE_AI_PRICE_INPUT: z.coerce.number().min(0).max(1000).default(0),
+  ORBE_AI_PRICE_OUTPUT: z.coerce.number().min(0).max(1000).default(0),
+  ORBE_AI_MONTHLY_USD: z.coerce.number().min(0).max(100000).default(10),
+  // Destino opcional do rastreio (OTLP/HTTP), como o Langfuse. Recebe tempos, tokens e custo, nunca o conteúdo.
+  ORBE_OTEL_ENDPOINT: z.union([z.string().url(), z.literal('')]).default(''),
+  ORBE_OTEL_AUTHORIZATION: z.string().optional(),
   ORBE_BACKUP_DIR: z.string().default('../../backups'),
   ORBE_BACKUP_ENCRYPTION_KEY: z.string().optional(),
   ORBE_BACKUP_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
@@ -88,6 +102,18 @@ const snapshot = process.env.ORBE_INTER_SETTINGS_FILE;
 const selected = snapshot && (mode==='sandbox'||mode==='production')
   ? savedEnvironment(mode, snapshot) : {};
 export const env = envSchema.parse({...process.env,...selected});
+
+function secureAddress(value: string) {
+  const { protocol, hostname } = new URL(value);
+  return protocol === 'https:' || (env.NODE_ENV !== 'production' && protocol === 'http:' && ['localhost', '127.0.0.1'].includes(hostname));
+}
+if (env.ORBE_AI_MODE === 'on') {
+  if (env.ORBE_AI_APPROVAL.trim().length < 5) throw new Error('ORBE_AI_APPROVAL must reference the Security, Legal and Compliance approval before AI is enabled.');
+  if (!env.ORBE_AI_BASE_URL || !env.ORBE_AI_API_KEY || !env.ORBE_AI_MODEL) throw new Error('AI requires ORBE_AI_BASE_URL, ORBE_AI_API_KEY and ORBE_AI_MODEL.');
+  if (!env.ORBE_AI_PRICE_INPUT || !env.ORBE_AI_PRICE_OUTPUT) throw new Error('AI requires ORBE_AI_PRICE_INPUT and ORBE_AI_PRICE_OUTPUT to control cost.');
+  if (!secureAddress(env.ORBE_AI_BASE_URL)) throw new Error('ORBE_AI_BASE_URL must use HTTPS.');
+}
+if (env.ORBE_OTEL_ENDPOINT && !secureAddress(env.ORBE_OTEL_ENDPOINT)) throw new Error('ORBE_OTEL_ENDPOINT must use HTTPS.');
 
 if (env.NODE_ENV === 'production' && env.ORBE_ANTIVIRUS_MODE !== 'clamav') {
   throw new Error('ORBE_ANTIVIRUS_MODE=clamav is required in production; document uploads must be scanned.');

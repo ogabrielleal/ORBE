@@ -12,13 +12,14 @@ import { ManagementModule } from './management/management.module.js';
 import { TechnologyModule } from './technology/technology.module.js';
 import { ExpansionModule } from './expansion/expansion.module.js';
 import { SaasBillingModule } from './saas/saas-billing.module.js';
+import { MonitoringModule } from './monitoring/monitoring.module.js';
 import { HealthController } from './health/health.controller.js';
 import { OfficialIntegrationsModule } from './official/official-integrations.module.js';
 import { OidcAuthGuard } from './common/guards/oidc-auth.guard.js';
 import { TenantContextInterceptor } from './common/interceptors/tenant-context.interceptor.js';
 
 @Module({
-  imports: [DatabaseModule, IdentityModule, TenantsModule, PortfolioModule, ModulesModule, AdminModule, ProductionModule, EnginesModule, ManagementModule, TechnologyModule, ExpansionModule, SaasBillingModule, OfficialIntegrationsModule],
+  imports: [DatabaseModule, IdentityModule, TenantsModule, PortfolioModule, ModulesModule, AdminModule, ProductionModule, EnginesModule, ManagementModule, TechnologyModule, ExpansionModule, SaasBillingModule, OfficialIntegrationsModule, MonitoringModule],
   controllers: [HealthController],
   providers: [
     { provide: APP_GUARD, useClass: OidcAuthGuard },

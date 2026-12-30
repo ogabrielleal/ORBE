@@ -1,20 +1,34 @@
-import { asCents,mulBps,toBigIntCents,type Cents } from '../money.js';
-import { askMargin,isImported,substitutionAnswer } from './substitution.js';
+import { asCents,mulBps,roundRatio,toBigIntCents,type Cents } from '../money.js';
+import { askMargin,interstateOf,substitutionAnswer,validReduced,type Reduced } from './substitution.js';
+import { purchaseUse } from './local-taxes.js';
 import type { SublimitStatus } from './das-composition.js';
 
 // Taxes that a company in the Simples owes outside the DAS.
 type Bag=Record<string,unknown>;
+export interface PurchaseDifalConfig {
+  state:string;internalBps:number[];importedRateBps:number;
+  /** Lower interstate rate for goods from some states, such as 7% from the South and Southeast. */
+  reduced?:Reduced;
+  /** The state charges DIFAL only on goods for use, consumption or fixed assets. Goods for resale follow the anticipation. */
+  useOnly?:boolean;
+  /** The tax of the destination is part of its own base. */
+  doubleBase?:boolean;
+  /** Fixed assets owe no DIFAL. */
+  assetExempt?:boolean;
+}
 export interface OutsideRule {
   code:string;method:string;taxCode?:string;match?:{operation?:string};roundingScope?:string;
   /** The rule only applies while ICMS and ISS are collected in the DAS (WITHIN) or after the company is barred from it (EXCEEDED). */
   sublimitStatus?:SublimitStatus;
   /** DIFAL on interstate purchases. internalRateBps is the general rate, used when the review does not inform another one. */
-  purchaseDifal?:{state:string;internalBps:number[];importedRateBps:number};
+  purchaseDifal?:PurchaseDifalConfig;
   internalRateBps?:number;interstateRateBps?:number;
 }
 export interface PurchaseDifal { internalRateBps?:number;interstateRateBps?:number;note?:string;
   /** The product rate was not informed, so the general one was used. */
-  assumed?:boolean }
+  assumed?:boolean;
+  /** Base of the destination, with its own tax included. */
+  destinationBaseCents?:string }
 
 const text=(value:unknown)=>typeof value==='string'||typeof value==='number'?String(value).trim():'';
 const rate=(value:unknown)=>Number.isSafeInteger(value)&&Number(value)>0&&Number(value)<=10000;
@@ -28,7 +42,7 @@ export function validateOutside(rule:OutsideRule){
   if(difal===undefined)return;
   if(rule.method!=='DIFAL'||!rule.taxCode?.trim()||!rule.match?.operation||rule.roundingScope==='PERIOD'||!/^[A-Z]{2}$/.test(difal?.state??'')
     ||!Array.isArray(difal.internalBps)||!difal.internalBps.length||!difal.internalBps.every(rate)||!rate(difal.importedRateBps)
-    ||!rate(rule.interstateRateBps)||!difal.internalBps.includes(rule.internalRateBps??0))
+    ||!rate(rule.interstateRateBps)||!validReduced(difal.reduced)||[difal.useOnly,difal.doubleBase,difal.assetExempt].some(v=>v!==undefined&&typeof v!=='boolean')||difal.internalBps.some(b=>b>=10000)||!difal.internalBps.includes(rule.internalRateBps??0))
     throw new Error('Informe a UF e as alíquotas do DIFAL de compras na regra '+rule.code+'. A alíquota geral precisa constar na lista.');
 }
 
@@ -56,20 +70,28 @@ export function readPurchaseDifal(rule:OutsideRule,part:Bag,gross:bigint,where:s
   if(!origin)throw new Error('Informe a UF de origem '+where+' para conferir o DIFAL.');
   if(destination!==config.state)throw new Error('Confira a UF da nota. O pacote só tem o DIFAL de '+config.state+'.');
   if(origin===config.state)return nothing('Compra dentro do estado');
+  const use=config.useOnly?purchaseUse(meta):undefined;
+  if(config.useOnly){
+    if(use!=='USE'&&use!=='ASSET')return nothing('Compra para revenda ou insumo: sem DIFAL. Confira a antecipação do ICMS');
+    if(use==='ASSET'&&config.assetExempt)return nothing('Ativo imobilizado de empresa do Simples: DIFAL dispensado');
+  }
   const code=text(meta.csosn)||text(meta.cst).slice(-2);
   // With the anticipation in the pack, the reviewer says whether the goods are under substitution here.
-  const answer=advance&&!(Number(part.icmsStCents??0)>0)?substitutionAnswer(part):undefined;
+  const answer=use?'NO':advance&&!(Number(part.icmsStCents??0)>0)?substitutionAnswer(part):undefined;
   if(answer==='ASK')throw askMargin(where,config.state);
   if(answer==='YES')return nothing('A antecipação do ICMS já inclui a diferença de alíquotas');
   if(answer!=='NO'&&substitution.has(code)||Number(part.icmsStCents??0)>0)return nothing('Mercadoria com substituição tributária: confira a antecipação do ICMS');
   if(untaxed[code])return nothing('Operação '+untaxed[code]+' na origem: confira se também é em '+config.state);
   const base=part.icmsBaseCents==null||part.icmsBaseCents===''?0n:toBigIntCents(part.icmsBaseCents as Cents,'icmsBaseCents');
-  const four=isImported(part,config.importedRateBps,rule.interstateRateBps!);
+  const interstate=interstateOf(part,origin,config,rule.interstateRateBps!);
   const informed=text(meta.internalRateBps),internal=informed?Number(informed):rule.internalRateBps!;
-  if(!config.internalBps.includes(internal))
+  if(!informed&&!config.internalBps.includes(internal)||informed&&config.state==='SP'&&!config.internalBps.includes(internal))
     throw new Error('Confira a alíquota interna do produto '+where+'. O pacote aceita '+config.internalBps.map(b=>b/100+'%').join(', ')+'.');
   // A reduced base in the invoice belongs to the other state.
-  return {base:code==='00'&&base?base:gross,difal:{internalRateBps:internal,interstateRateBps:four?config.importedRateBps:rule.interstateRateBps!,
+  const value=code==='00'&&base?base:gross;
+  // Lei 7.014/1996 da Bahia, art. 17, XI and § 6º: take out the tax of the origin and add the one of the destination.
+  const inside=config.doubleBase?{destinationBaseCents:asCents(roundRatio(value*BigInt(10000-interstate),BigInt(10000-internal)))}:{};
+  return {base:value,difal:{internalRateBps:internal,interstateRateBps:interstate,...inside,
     ...(informed?{}:{assumed:true})}};
 }
 
@@ -79,5 +101,7 @@ export function purchaseDifal(base:bigint,difal:PurchaseDifal,components:Record<
   const gap=Math.max(0,difal.internalRateBps-difal.interstateRateBps);
   Object.assign(components,{baseCents:asCents(base),internalRateBps:difal.internalRateBps,interstateRateBps:difal.interstateRateBps,differenceBps:gap});
   if(difal.assumed){components.generalRate=1;components.note='Alíquota geral do estado: confira se é a do produto';}
-  return mulBps(base,gap);
+  if(difal.destinationBaseCents===undefined)return mulBps(base,gap);
+  components.destinationBaseCents=difal.destinationBaseCents;
+  return mulBps(toBigIntCents(difal.destinationBaseCents,'destinationBaseCents'),gap);
 }

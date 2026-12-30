@@ -2,7 +2,7 @@ import { actions, type ActionKey } from '../../../lib/department-actions';
 
 export type Department='payroll'|'fiscal'|'accounting';
 export type Mode='MONTHLY'|'COMPLEMENTARY'|'VACATION'|'THIRTEENTH'|'ADVANCE'|'TERMINATION'|'PRO_LABORE';
-export type Intent={key:ActionKey;label?:string;mode?:Mode;target?:string;employee?:string;advance?:string;employer?:string;statement?:string;revisionId?:string};
+export type Intent={key:ActionKey;label?:string;mode?:Mode;target?:string;employee?:string;advance?:string;employer?:string;statement?:string;revisionId?:string;edit?:boolean};
 export type Section={id:string;name:string;options:Intent[]};
 export const labelOf=(intent:Intent)=>intent.label??actions[intent.key].label.split(' · ').slice(1).join(' · ');
 function group(id:string,name:string,...options:(ActionKey|Intent)[]):Section {

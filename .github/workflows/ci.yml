@@ -59,3 +59,12 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Full P0-P3 environment homologation
         run: pnpm homologate:p0-p3
+      - name: Legal search quality and AI protection
+        run: pnpm test:rag
+      - name: Keep the search samples
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rag-samples
+          path: var/rag-eval/samples.jsonl
+          if-no-files-found: ignore

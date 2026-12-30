@@ -1,6 +1,7 @@
 import {productIndex} from './fiscal/product-reference.js';
 import {siegClassifier,currentReview} from './fiscal/sieg-analysis.js';
 import {documentItems,publicSources} from './fiscal/document-review.js';
+import { creditJournal, creditSources, journalOf } from './fiscal/advance-credit.js';
 import { pendingSources, statementReviews, reconciliationReviews } from './accounting/period-review.js';
 import { journalExample, taxExample } from './finance-demo.js';
 import { simulatePayroll } from './payroll-demo.js';
@@ -13,7 +14,9 @@ import { EnginesService } from './engines.service.js';
 import { calculateFiscal, batchRounding, type FiscalInput } from './fiscal/fiscal.engine.js';
 import { verifyAssessments,transitionIssue,isSimple,type FiscalSnapshot } from './fiscal/verification.js';
 import { classificationRules } from './fiscal/classification.js';
+import {checkCityRate,cityRates} from './fiscal/local-rates.js';
 import { batchItems, type BatchDocument } from './fiscal/batch-items.js';
+import type { Movement } from './fiscal/tax-balance.js';
 
 const money=z.string().regex(/^\d{1,16}$/).optional();
 const selection=z.object({
@@ -111,6 +114,9 @@ export class DepartmentDashboardController {
       JOIN engine.executions x ON x.tenant_id=r.tenant_id AND x.id=r.execution_id
       WHERE r.tenant_id=$1 AND e.establishment_id=$2 AND r.competence=$3 AND r.status='closed'
         AND (r.total_gross_cents+r.total_deductions_cents+coalesce((x.result_payload->>'totalEmployerChargesCents')::bigint,0))>0
+      UNION ALL
+      SELECT p.id,'${creditJournal}','Crédito da antecipação paga em '||to_char((p.input_payload->>'paidOn')::date,'DD/MM/YYYY'),p.result_payload->>'creditCents'
+      ${creditSources} AND NOT EXISTS(SELECT 1 ${journalOf('p.tenant_id','p.id')})
     ) SELECT * FROM sources s WHERE (s.kind='PAYROLL_RUN' OR s.amount::bigint<>0) AND NOT EXISTS(
       SELECT 1 FROM accounting.source_postings p WHERE p.tenant_id=$1 AND p.source_type=s.kind AND p.source_id=s.id
     ) ORDER BY kind,label,id`,args);
@@ -307,7 +313,7 @@ export class DepartmentDashboardController {
       WHERE a.tenant_id=$1 AND a.establishment_id=$2 AND a.competence=$3 AND a.status<>'cancelled'
       ORDER BY a.id`,args);
     const batches=await this.db.query<Batch>(`SELECT b.id,b.status,b.received_count-b.rejected_count AS count,
-        coalesce(jsonb_agg(jsonb_build_object('id',d.id,'status',d.status,'gross',d.gross_amount_cents::text,
+        coalesce(jsonb_agg(jsonb_build_object('id',d.id,'status',d.status,'gross',d.gross_amount_cents::text,'issued',d.issued_at::date::text,
           'payload',CASE WHEN b.status IN ('validated','partially_rejected') AND NOT $4::boolean THEN d.normalized_payload END)
           ORDER BY d.document_key,d.id) FILTER(WHERE g.id IS NOT NULL AND d.status='validated' AND NOT integration.sieg_cancelled(d.tenant_id,d.establishment_id,d.document_key)),'[]'::jsonb) AS docs
       FROM tax.fiscal_document_batches b LEFT JOIN tax.fiscal_documents d
@@ -365,7 +371,23 @@ export class DepartmentDashboardController {
     const awaiting=documents.rows.filter(d=>d.synced&&d.status==='received').length;
     if(awaiting)notices.add('SIEG · '+awaiting+' documento(s) aguardam conferência antes da apuração.');
     let guidance:unknown;
-    const finish=()=>({...header,guidance,
+    const previews:Movement[]=[],company=header.company.id;
+    const balances=async()=>{
+      const rows=await this.engine.fiscalBalances(company,input.competence,previews);
+      const text=(list:string[])=>[...new Set(list)].sort().map(m=>m.slice(5)+'/'+m.slice(0,4)).join(', ');
+      const open=closed?[]:rows.filter(r=>r.waiting.length);
+      if(open.length)notices.add('Saldo credor provisório de '+open.map(r=>r.code).join(', ')+'. Feche antes: '+text(open.flatMap(r=>r.waiting))+'.');
+      const extinct=rows.filter(r=>['PIS','COFINS'].includes(r.code)&&r.closing!=='0');
+      if(input.competence>='2027-03'&&extinct.length)
+        notices.add('Sobrou saldo credor de '+extinct.map(r=>r.code).join(' e ')+'. Ele pode ser compensado com a CBS (LC 214/2025, art. 378), mas o sistema não faz essa compensação. Registre com a equipe fiscal.');
+      return rows;
+    };
+    const advances=async()=>{
+      const rows=await this.engine.advances(company,input.competence),open=rows.filter(r=>!r.payment);
+      if(open.length&&!closed)notices.add('Antecipação parcial sem pagamento registrado em '+open.length+' apuração(ões). Sem o registro, o crédito de ICMS não é lançado.');
+      return rows;
+    };
+    const finish=async()=>({...header,guidance,balances:await balances(),advances:await advances(),
       bookSettings:{state:settings?.electronicBookState,code:settings?.electronicBookCode,city:settings?.issCity},
       months:months.rows.map(r=>r.competence),portfolio:portfolio.rows,documents:documents.rows.map(({payload,...d})=>{
         const detail=documentItems(payload,d.gross);
@@ -443,15 +465,36 @@ export class DepartmentDashboardController {
           if(general)notices.add(code+' · Lote '+batch.id.slice(0,8)+' · '+general+' item(ns) com a alíquota geral do estado. Confira a alíquota de cada produto na revisão da nota.');
           const unsure=result.lines.filter(l=>l.components.checkMargin).length;
           if(unsure)notices.add(code+' · Lote '+batch.id.slice(0,8)+' · '+unsure+' item(ns) de outro estado com CEST e sem IVA-ST. Confira se o produto está em substituição tributária.');
+          const tag=code+' · Lote '+batch.id.slice(0,8)+' · ',money=(list:string[])=>(Number(list.reduce((n,v)=>n+BigInt(v),0n))/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+          const partial=result.lines.filter(l=>l.components.partial&&l.taxCents!=='0');
+          if(partial.length){
+            notices.add(tag+'Antecipação parcial de '+money(partial.map(l=>l.taxCents))+' (código 2175 na Bahia).'+
+              (partial.some(l=>l.components.onTimeCents)?' Com o desconto por pagar no prazo, '+money(partial.map(l=>String(l.components.onTimeCents??l.taxCents)))+'.':'')+
+              (partial.some(l=>l.components.creditable)?' O valor pago vira crédito de ICMS no mês do pagamento. Depois de aprovar a apuração, registre o pagamento para lançar o crédito.':''));
+            const total=result.lines.filter(l=>!l.components.partial&&l.taxCents!=='0');
+            if(total.length)notices.add(tag+'Antecipação total de '+money(total.map(l=>l.taxCents))+' (código 1145 na Bahia).');
+          }
+          const guessed=result.lines.filter(l=>l.components.assumedUse).length;
+          if(guessed)notices.add(tag+guessed+' item(ns) tratados como compra para revenda. Informe na revisão da nota se é insumo, uso, consumo ou ativo.');
+          const lower=result.lines.filter(l=>l.components.possibleLoad);
+          if(lower.length)notices.add(tag+lower.length+' item(ns) podem ter carga menor na Bahia: '+[...new Set(lower.map(l=>String(l.components.possibleLoad)))].join('; ')+'. Confira as condições e informe a alíquota na revisão da nota.');
+          const odd=result.lines.filter(l=>l.components.unlistedRate).length;
+          if(odd)notices.add(tag+odd+' item(ns) com alíquota informada fora da tabela do pacote. Confira a base legal na justificativa da nota.');
+          if(code==='ISS'){
+            const table=await cityRates(),found=items.map(i=>checkCityRate(table,i)),count=(kind:string)=>found.filter(f=>f===kind).length;
+            if(count('different'))notices.add(tag+count('different')+' serviço(s) com ISS diferente da tabela do município. Confira a lei municipal.');
+            if(count('unknown'))notices.add(tag+count('unknown')+' serviço(s) sem município na nota ou sem alíquota na tabela. Só o intervalo de 2% a 5% foi conferido.');
+          }
           const divergent=result.lines.filter(l=>l.components.divergent).length;
           if(divergent)notices.add(code+' · Lote '+batch.id.slice(0,8)+' · '+divergent+' item(ns) com ICMS-ST diferente do calculado pela base da nota.');
           const kept=result.lines.filter(l=>String(l.components.note??'').includes('não descontado')).length;
           if(kept)notices.add(code+' · Lote '+batch.id.slice(0,8)+' · '+kept+' item(ns) com ISS retido ou ICMS por substituição sem desconto no DAS. O pacote não tem a partilha.');
+          previews.push({competence:input.competence,code,debits:result.totalTaxCents,credits:result.totalCreditsCents});
           fiscal.taxes.push({lines:result.lines,regime:regimeCode,sources:approved.sources,version,batch:batch.id,code,status:'preview',tax:result.totalTaxCents,credits:result.totalCreditsCents,
             base:result.lines.reduce((n,l)=>n+BigInt(l.baseCents),0n).toString()});
         }catch(e){
           const message=e instanceof Error?e.message:'';
-          const cause=/^Informe (a base específica|se a empresa|o regime do fornecedor|o valor|a UF|o IVA-ST|o CST)|^Confira (a alíquota|a situação|a UF|o ISS|o item|o código de ICMS)/.test(message)?message:
+          const cause=/^Informe (a base específica|se a empresa|o regime do fornecedor|o valor|a UF|o IVA-ST|se o produto|o CST|se a compra)|^Confira (a alíquota|a situação|a UF|o ISS|o item|o código de ICMS)/.test(message)?message:
             /RBT12|FS12/i.test(message)?'Confira a receita e a folha dos últimos 12 meses.':
             /enquadramento|operação/i.test(message)?'Revise o enquadramento dos documentos.':'Revise os itens e as regras do lote.';
           notices.add(code+' · Lote '+batch.id.slice(0,8)+' · '+cause);

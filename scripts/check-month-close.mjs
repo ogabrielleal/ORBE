@@ -38,7 +38,7 @@ async function refused(pattern,run){
 async function exercise(){
   const [{id:reviewer}]=await rows("SELECT id FROM core.users WHERE email='revisor@orbe.local'");
   const review=async run=>{await as(reviewer);try{return await run();}finally{await as(user);}};
-  const companies=await rows(`SELECT id,legal_name AS name,tax_regime_code AS regime FROM core.establishments WHERE tenant_id=$1 AND status='active' ORDER BY id`,[tenant]);
+  const companies=await rows(`SELECT id,legal_name AS name,tax_regime_code AS regime FROM core.establishments WHERE tenant_id=$1 AND status='active' AND state='SP' ORDER BY id`,[tenant]);
   const jurisdiction={type:'FEDERAL',code:'BR'},code=c=>'TESTE26-'+c.regime,taxesOf=c=>c.regime==='SIMPLES'?['DAS']:['IBS','CBS'];
   const batches=(c,competence)=>rows('SELECT id FROM tax.fiscal_document_batches WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3 ORDER BY id',[tenant,c.id,competence]);
   const assess=(c,competence,id,taxCode)=>engine.calculateFiscal(user,{establishmentId:c.id,competence,rulePackCode:code(c),regimeCode:c.regime,jurisdiction,taxCode,
@@ -60,7 +60,24 @@ async function exercise(){
   }
 
   const month='2026-11';
+  // The copy brings what the team already assessed. Start the month again, only here, inside the rolled back transaction.
+  await db.query("UPDATE tax.assessments SET status='cancelled' WHERE tenant_id=$1 AND competence=$2 AND status='requires_review'",[tenant,month]);
   let credits=0n,exempt=0;
+  // A validated note can be reopened to fix its data, with a reason, until the month has an assessment.
+  const [note]=await rows(`SELECT id,normalized_payload AS payload,gross_amount_cents::text AS gross FROM tax.fiscal_documents
+    WHERE tenant_id=$1 AND establishment_id=$2 AND competence=$3 AND status='validated' ORDER BY id LIMIT 1`,[tenant,companies[0].id,month]);
+  const old=note.payload.items[0].description??note.payload.items[0].metadata.description,fix=[{index:1,field:'description',before:old,after:'Descrição conferida'}];
+  const decide=(decision,message,corrections)=>review(()=>engine.reviewFiscalDocument(reviewer,note.id,decision,message,corrections));
+  await refused(/Informe a justificativa/,()=>decide('validated','',fix));
+  await refused(/Altere algum dado/,()=>decide('validated','Conferência'));
+  await refused(/total dos itens/,()=>decide('validated','Conferência',[{index:1,field:'grossCents',before:note.payload.items[0].grossCents,after:'1'}]));
+  await decide('validated','Conferido no DANFE',fix);
+  await decide('rejected','Nota de outra empresa');
+  await decide('validated','Rejeição desfeita');
+  const [saved]=await rows('SELECT normalized_payload AS payload,gross_amount_cents::text AS gross,status FROM tax.fiscal_documents WHERE tenant_id=$1 AND id=$2',[tenant,note.id]);
+  assert.deepEqual([saved.payload.items[0].description??saved.payload.items[0].metadata.description,saved.gross,saved.status],['Descrição conferida',note.gross,'validated']);
+  assert.equal(Number((await rows("SELECT count(*) AS n FROM audit.events WHERE tenant_id=$1 AND action_code='fiscal.document.reopened' AND entity_id::text=$2",[tenant,note.id]))[0].n),3);
+  console.log('Nota validada reaberta e editada com justificativa');
   for(const c of companies){
     const period={establishmentId:c.id,competence:month};
     await refused(/sem apuração aprovada/,()=>engine.closeFiscalPeriod(user,period));
@@ -69,6 +86,7 @@ async function exercise(){
       credits+=BigInt(result.totalCreditsCents);
       exempt+=result.lines.filter(l=>l.method==='NO_INCIDENCE').length;
     }
+    if(c===companies[0])await refused(/Devolva as apurações/,()=>decide('validated','Outra correção',[{...fix[0],before:'Descrição conferida',after:'X'}]));
     await approveAll(c,month);
     assert.equal((await engine.closeFiscalPeriod(user,period)).status,'closed',c.name);
     // November has active employees and no payroll at all.

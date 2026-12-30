@@ -8,6 +8,10 @@
   },
   "scripts": {
     "test:access": "pnpm --filter @orbe/api build && node scripts/check-sieg-disposable.mjs --access",
+    "test:rag": "pnpm --filter @orbe/api build && node scripts/check-sieg-disposable.mjs --rag",
+    "test:monitoring:ui": "node scripts/check-monitoring-ui.mjs",
+    "laws:load": "pnpm --filter @orbe/api build && node scripts/load-legal-base.mjs",
+    "laws:evaluate": "pnpm --filter @orbe/api build && node scripts/evaluate-legal-search.mjs",
     "quality": "node scripts/quality-inventory.mjs --check all",
     "benchmark:engines": "pnpm --filter @orbe/api build && node scripts/benchmark-engines.mjs",
     "test:headers": "node scripts/check-http-headers.mjs",

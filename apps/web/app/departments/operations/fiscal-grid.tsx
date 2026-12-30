@@ -1,18 +1,25 @@
 'use client';
-import {useState,type ReactNode} from 'react';
+import {useEffect,useState,type ReactNode} from 'react';
 import {newFiscalDocument,newTaxItem,type FormData} from '@/lib/department-actions';
 import {codeLabels,codes,guideItem,inspectCodes,type Code,type Guidance} from '@/lib/fiscal-guidance';
 import {suggestOperation,type FiscalDocument,type SiegAnalysis} from '@/lib/item-analysis';
 import {DetailDialog,rowClick} from '@/components/detail-dialog';
+import {benefitsFor,loadLocalRates,percent as asPercent,type LocalRates} from '@/lib/local-rates';
 import {CatalogSearch} from './catalog';
 import {brl} from './reports';
 import s from './workflow.module.css';
 
 const bases={icmsBaseCents:'ICMS',issBaseCents:'ISS',ipiBaseCents:'IPI',pisBaseCents:'PIS',
   cofinsBaseCents:'COFINS',reformBaseCents:'IBS/CBS',isBaseCents:'IS',ibsSimplesCents:'IBS do Simples',cbsSimplesCents:'CBS do Simples',
-  icmsCents:'ICMS',icmsSimplesCents:'ICMS do Simples',icmsStBaseCents:'ICMS-ST',icmsStCents:'ICMS-ST',issCents:'ISS',issWithheldCents:'ISS retido'};
+  icmsCents:'ICMS',icmsSimplesCents:'ICMS do Simples',icmsStBaseCents:'ICMS-ST',icmsStCents:'ICMS-ST',issCents:'ISS',issWithheldCents:'ISS retido',
+  ipiCents:'IPI',pisCents:'PIS',cofinsCents:'COFINS',ibsCents:'IBS',cbsCents:'CBS',isCents:'IS'};
 /** Values stated in the invoice. They are amounts, not bases. */
-const amounts=['ibsSimplesCents','cbsSimplesCents','icmsCents','icmsSimplesCents','icmsStCents','issCents','issWithheldCents'];
+const amounts=['ibsSimplesCents','cbsSimplesCents','icmsCents','icmsSimplesCents','icmsStCents','issCents','issWithheldCents','ipiCents','pisCents','cofinsCents','ibsCents','cbsCents','isCents'];
+/** Texts and values of the item that the reviewer can rewrite. */
+const texts={description:'Descrição',sku:'Código do produto',unit:'Unidade'};
+const plain:Record<string,string>={...texts,operation:'Natureza da operação',grossCents:'Valor do item',quantityMilli:'Quantidade',supplierRegime:'Regime do fornecedor',ipiCredit:'Insumo da industrialização',purchaseUse:'Destino da compra'};
+const uses:Record<string,string>={RESALE:'Revenda',INPUT:'Insumo da industrialização',USE:'Uso e consumo',ASSET:'Ativo imobilizado'};
+const inMeta=(field:string)=>!Object.hasOwn(bases,field)&&!Object.hasOwn(texts,field)&&!['grossCents','quantityMilli'].includes(field);
 /** Only a supplier in the Simples states these. */
 const stated=['ibsSimplesCents','cbsSimplesCents','icmsSimplesCents'];
 /** Invoices that rightly have no base of ICMS or ISS: exempt, substitution, Simples, or a service taken. */
@@ -21,21 +28,43 @@ function free(tax:string,meta:FormData,item:FormData){
   return tax==='ISS'&&(meta.issTreatment==='EXEMPT'||meta.operation==='SERVICO_TOMADO'&&!Number(item.issWithheldCents));
 }
 const nameOf=(field:string)=>field==='icmsStBaseCents'?'Preço final ou base da substituição (ICMS-ST)':(amounts.includes(field)?'Valor de ':'Base de ')+bases[field as Base];
+const percent=(v:unknown)=>(Number(v)/100).toLocaleString('pt-BR')+'%';
+function shownValue(field:string,v:unknown){
+  if(v==null||v==='')return field==='internalRateBps'?'geral':'ausente';
+  if(Object.hasOwn(bases,field)||field==='grossCents')return brl(String(v));
+  if(field==='quantityMilli')return (Number(v)/1000).toLocaleString('pt-BR');
+  if(field==='internalRateBps'||field==='stMarginBps')return percent(v);
+  if(field==='purchaseUse')return uses[String(v)]??String(v);
+  return field==='ipiCredit'?(v==='YES'?'sim':'não'):String(v);
+}
+const labelFor=(field:string)=>Object.hasOwn(bases,field)?nameOf(field):field==='internalRateBps'?'Alíquota do produto no estado':field==='stMarginBps'?'IVA-ST do produto':plain[field]??codeLabels[field as Code];
 /** Rates that exist in São Paulo. The API checks them against the pack. */
 const productRates=['700','1200','1800','2000','2500','3000'];
 const regimes={NORMAL:'Regime regular',SIMPLES:'Simples Nacional',MEI:'MEI'};
 type Base=keyof typeof bases;
 const fields=Object.keys(bases) as Base[];
 /** IVA-ST as a percentage. Keeps what is being typed, such as "28,", and stores hundredths of a percent. */
-function Margin({value,save}:{value:string;save:(value:string)=>void}){
+function Decimal({label,value,save,scale=100,hint}:{label:string;value:string;save:(value:string)=>void;scale?:number;hint?:string}){
   const [typed,type]=useState('');
-  const parse=(text:string)=>/\d/.test(text)?String(Math.round(Number(text.replace(',','.'))*100)):'';
-  return <label>IVA-ST do produto no estado (%)<input inputMode="decimal" placeholder="Não informado"
-    value={parse(typed)===value?typed:value&&String(Number(value)/100).replace('.',',')}
-    onChange={e=>{const text=e.target.value;if(/^\d{0,3}(,\d{0,2})?$/.test(text)){type(text);save(parse(text));}}}/>
-    <small>Preencha se o produto está em substituição tributária em SP e o fornecedor não reteve o ICMS. Zero confirma que não está. Use o índice da portaria, sem ajuste.</small></label>;
+  const parse=(text:string)=>/\d/.test(text)?String(Math.round(Number(text.replace(',','.'))*scale)):'';
+  return <label>{label}<input inputMode="decimal" placeholder="Não informado"
+    value={parse(typed)===value?typed:value&&String(Number(value)/scale).replace('.',',')}
+    onChange={e=>{const text=e.target.value;if((scale===100?/^\d{0,3}(,\d{0,2})?$/:/^\d{0,10}(,\d{0,3})?$/).test(text)){type(text);save(parse(text));}}}/>
+    {hint&&<small>{hint}</small>}</label>;
 }
-type Props={analysis?:SiegAnalysis;docs:FormData[];change:(docs:FormData[])=>void;period:string;guide?:Guidance;
+/** Lower load that the state gives to the product. Nothing changes until the reviewer confirms it. */
+function LoadHint({state,ncm,day,value,apply}:{state:string;ncm:string;day:string;value:string;apply:(bps:string,basis:string)=>void}){
+  const [table,set]=useState<LocalRates>();
+  useEffect(()=>{let alive=true;loadLocalRates().then(v=>{if(alive)set(v);}).catch(()=>{});return ()=>{alive=false;};},[]);
+  const place=table?.icms.find(x=>x.state===state),found=benefitsFor(place,ncm,day);
+  if(!found.length)return null;
+  return <div className={s.suggestion}><strong>Este produto pode ter carga menor em {state}</strong>
+    {found.map(b=><div key={b.basis}><p>{asPercent(b.bps)} · {b.text}</p><p><a href={place!.benefits!.url} target="_blank" rel="noreferrer">RICMS, {b.basis} ↗</a></p>
+      {(b.condition||b.capped)&&<p>{[b.condition,b.capped&&'O crédito da compra fica limitado a essa carga'].filter(Boolean).join('. ')}.</p>}
+      {value===String(b.bps)?<p role="status">Carga informada neste item.</p>:<button type="button" onClick={()=>apply(String(b.bps),'RICMS da '+(state==='BA'?'Bahia':state)+', '+b.basis+': carga de '+asPercent(b.bps))}>Confirmar carga de {asPercent(b.bps)}</button>}
+    </div>)}</div>;
+}
+type Props={start?:string;analysis?:SiegAnalysis;docs:FormData[];change:(docs:FormData[])=>void;period:string;guide?:Guidance;
   fill?:(index:number,item:FormData)=>ReactNode;pending?:(index:number,item:FormData)=>boolean;
   details?:(value:FormData,path:string,change:(v:FormData)=>void)=>ReactNode};
 function items(doc:FormData){return (doc.normalizedPayload as FormData).items as FormData[];}
@@ -43,16 +72,16 @@ function replace(doc:FormData,lines:FormData[]){
   return {...doc,normalizedPayload:{...doc.normalizedPayload as FormData,items:lines}};
 }
 
-export function SavedReview({doc,changes,update,guide,period,amount,reasons,explain,remember,keep}:{doc:FiscalDocument;
+export function SavedReview({edit,doc,changes,update,guide,period,amount,reasons,explain,remember,keep}:{doc:FiscalDocument;edit?:boolean;
   reasons:Record<string,string>;explain:(index:number,value:string)=>void;remember:number[];keep:(index:number,on:boolean)=>void;
   amount:(label:string,value:string,save:(value:string)=>void)=>ReactNode;changes:FormData[];
   update:(rows:FormData[])=>void;guide?:Guidance;period:string}){
   if(!doc.explicit||!doc.items?.length)return <p>Documento sem itens individualizados. Confira a origem antes de validar.</p>;
   const lines:FormData[]=doc.items.map(row=>{
     const metadata:FormData={operation:row.operation,origin:row.origin??'',destination:row.destination??'',
-      cnae:row.cnae??'',customerType:row.customerType??'',supplierRegime:row.supplierRegime??'',issTreatment:row.issTreatment??'',internalRateBps:row.internalRateBps??'',stMarginBps:row.stMarginBps??''};
+      cnae:row.cnae??'',customerType:row.customerType??'',supplierRegime:row.supplierRegime??'',issTreatment:row.issTreatment??'',internalRateBps:row.internalRateBps??'',stMarginBps:row.stMarginBps??'',ipiCredit:row.ipiCredit??'',purchaseUse:row.purchaseUse??''};
     for(const key of codes)metadata[key]=key==='cst'?row.icmsCst??row.cst:row[key]??'';
-    return {metadata,description:row.description,sku:row.sku,grossCents:row.gross??'',reformBaseCents:row.reformBase??'',
+    return {metadata,description:row.description,sku:row.sku,unit:row.unit,quantityMilli:row.quantity??'',ipiCents:row.ipi??'',pisCents:row.pis??'',cofinsCents:row.cofins??'',grossCents:row.gross??'',reformBaseCents:row.reformBase??'',
       icmsBaseCents:row.icmsBase??'',issBaseCents:row.issBase??'',ipiBaseCents:row.ipiBase??'',
       pisBaseCents:row.pisBase??'',cofinsBaseCents:row.cofinsBase??'',
       isBaseCents:row.isBase??'',ibsCents:row.ibs??'',cbsCents:row.cbs??'',isCents:row.is??'',ibsSimplesCents:row.ibsSimples??'',cbsSimplesCents:row.cbsSimples??'',
@@ -61,14 +90,14 @@ export function SavedReview({doc,changes,update,guide,period,amount,reasons,expl
   const edited=structuredClone(lines);
   for(const c of changes){
     const item=edited[Number(c.index)-1]!,field=String(c.field);
-    if(Object.hasOwn(bases,field))item[field]=c.after!;
+    if(!inMeta(field))item[field]=c.after!;
     else (item.metadata as FormData)[field]=c.after!;
   }
   const entry:FormData={documentKey:doc.key,documentType:doc.type,documentNumber:doc.number??'',issuedAt:doc.date,
     grossAmountCents:doc.gross,normalizedPayload:{items:edited,xmlOrigin:!!doc.xmlOrigin}};
   function save(docs:FormData[]){
-    update(items(docs[0]!).flatMap((item,i)=>[...codes,'supplierRegime','internalRateBps','stMarginBps',...fields].flatMap(field=>{
-      const read=(row:FormData)=>(Object.hasOwn(bases,field)?row:row.metadata as FormData)[field]??'';
+    update(items(docs[0]!).flatMap((item,i)=>[...codes,'supplierRegime','internalRateBps','stMarginBps','ipiCredit','purchaseUse','operation',...Object.keys(texts),'grossCents','quantityMilli',...fields].flatMap(field=>{
+      const read=(row:FormData)=>(inMeta(field)?row.metadata as FormData:row)[field]??'';
       const before=read(lines[i]!),after=read(item);
       return before===after?[]:[{index:i+1,field,before,after}];
     })));
@@ -88,8 +117,15 @@ export function SavedReview({doc,changes,update,guide,period,amount,reasons,expl
     const place=item.metadata as FormData;
     const interstate=purchase&&!service&&!!place.origin&&!!place.destination&&place.origin!==place.destination;
     const difal=interstate&&guide?.rules.some(r=>r.tax==='DIFAL'),advance=interstate&&guide?.rules.some(r=>r.tax==='ANTECIPACAO');
+    const home=String((purchase?place.destination:place.origin)??''),others=!service&&!!home&&home!=='SP';
+    const put=(next:FormData)=>save([replace(entry,edited.map((row,j)=>i===j?next:row))]);
+    const answer=(field:string,value:string)=>put({...item,metadata:{...place,[field]:value}});
+    const present=fields.filter(k=>lines[i]![k]);
     const info=analysis?.items[i],manual=needsReason(i,item);
+    const inside=!purchase&&!!place.origin&&place.origin===place.destination,resale=interstate&&['','RESALE'].includes(String(place.purchaseUse??''));
     return <>
+      {!service&&(inside||resale)&&guide?.rules.some(r=>['ICMS','ANTECIPACAO'].includes(r.tax))&&<LoadHint state={home} ncm={String(place.ncm??'')} day={doc.date.slice(0,10)} value={String(place.internalRateBps??'')}
+        apply={(bps,basis)=>{answer('internalRateBps',bps);if(!reasons[i+1]?.trim())explain(i+1,basis);}}/>}
       {info&&<div className={s.suggestion}>
         <strong>Análise fiscal · {info.evidence.some(e=>e.memory)&&!info.ambiguous?'Decisão aprovada para este produto':info.ambiguous?'Revisar alternativas':!info.evidence.length?'Revisão manual':manual?'Conferir divergência':'Códigos de acordo com o catálogo'}</strong>
         {info.evidence.map((hit,j)=><div key={j}>
@@ -108,11 +144,29 @@ export function SavedReview({doc,changes,update,guide,period,amount,reasons,expl
         {!doc.recheck&&!info.evidence.some(e=>e.memory)&&<label className={s.keep}><input type="checkbox" checked={remember.includes(i+1)} onChange={e=>keep(i+1,e.target.checked)}/>
           Lembrar nos próximos documentos, após aprovação de outra pessoa</label>}
       </div>}
-      {difal&&<label>Alíquota de ICMS do produto no estado<select value={String(place.internalRateBps??'')} onChange={e=>save([replace(entry,edited.map((row,j)=>i===j?
+      <details open={edit}><summary>Editar dados do item</summary>
+        <p>Muda só os dados usados no ORBE. O XML original continua guardado. Chave, data, participantes e total da nota não mudam aqui.</p>
+        <div className={s.codes}>
+          {Object.entries(texts).map(([k,label])=><label key={k}>{label}<input maxLength={220} value={String(item[k]??'')} onChange={e=>put({...item,[k]:e.target.value})}/></label>)}
+          <label>Natureza da operação<input list="fiscal-operations" maxLength={60} value={String(place.operation??'')} onChange={e=>answer('operation',e.target.value)}/>
+            <datalist id="fiscal-operations">{[...new Set(guide?.rules.map(r=>r.match.operation).filter(Boolean))].map(v=><option key={v} value={v}/>)}</datalist></label>
+          <Decimal label="Quantidade" scale={1000} value={String(item.quantityMilli??'')} save={v=>put({...item,quantityMilli:v})}/>
+          <div>{amount('Valor do item',String(item.grossCents??''),v=>{if(v)put({...item,grossCents:v});})}</div>
+          {present.map(k=><div key={k}>{amount(nameOf(k),String(item[k]??''),v=>put({...item,[k]:v}))}</div>)}
+        </div>
+      </details>
+      {others&&guide?.rules.some(r=>['ICMS','DIFAL'].includes(r.tax))&&<Decimal label={'Alíquota de ICMS do produto em '+home+' (%)'} value={String(place.internalRateBps??'')}
+        save={v=>answer('internalRateBps',v)} hint={'Deixe vazio para usar a alíquota geral do estado.'+(purchase&&home==='BA'?' Some os 2% do fundo de pobreza quando o produto tiver.':'')+' Justifique a base legal na validação.'}/>}
+      {purchase&&!service&&guide?.rules.some(r=>['ICMS','DIFAL','ANTECIPACAO'].includes(r.tax))&&<label>Destino da compra<select value={String(place.purchaseUse??'')} onChange={e=>answer('purchaseUse',e.target.value)}>
+        <option value="">Conferir pelo CFOP de entrada</option>{Object.entries(uses).map(([id,text])=><option key={id} value={id}>{text}</option>)}</select>
+        <small>{home==='BA'&&interstate?'Na Bahia, a revenda paga antecipação e o uso, consumo ou ativo paga DIFAL.':'Uso, consumo e ativo não dão crédito de ICMS nesta apuração.'}</small></label>}
+      {purchase&&!service&&guide?.rules.some(r=>r.tax==='IPI')&&<label>A compra é insumo da industrialização?<select value={String(place.ipiCredit??'')} onChange={e=>answer('ipiCredit',e.target.value)}>
+        <option value="">Conferir pelo CFOP</option><option value="YES">Sim, dá crédito de IPI</option><option value="NO">Não</option></select></label>}
+      {difal&&!others&&<label>Alíquota de ICMS do produto no estado<select value={String(place.internalRateBps??'')} onChange={e=>save([replace(entry,edited.map((row,j)=>i===j?
         {...row,metadata:{...row.metadata as FormData,internalRateBps:e.target.value}}:row))])}>
         <option value="">Geral, de 18%</option>{productRates.map(b=><option key={b} value={b}>{Number(b)/100}%</option>)}</select>
         <small>Usada no DIFAL e na antecipação da compra interestadual. Justifique a base legal na validação.</small></label>}
-      {advance&&<Margin value={String(place.stMarginBps??'')} save={value=>save([replace(entry,edited.map((row,j)=>i===j?
+      {advance&&<Decimal label="IVA-ST do produto no estado (%)" hint={'Preencha se o produto está em substituição tributária em '+home+' e o fornecedor não reteve o ICMS. Zero confirma que não está. Use o índice publicado pelo estado, sem ajuste.'} value={String(place.stMarginBps??'')} save={value=>save([replace(entry,edited.map((row,j)=>i===j?
         {...row,metadata:{...row.metadata as FormData,stMarginBps:value}}:row))])}/>}
       {!!missing.length&&<details><summary>Completar bases e valores ausentes</summary>
       <p>Informe apenas valores confirmados. O zero é um valor informado. Justifique a origem na validação.</p>
@@ -132,24 +186,20 @@ export function SavedReview({doc,changes,update,guide,period,amount,reasons,expl
       <span>{analysis.items.length} itens · {analysis.items.filter(x=>x.changes.length||x.issues.length).length} para revisar</span>
       {!!applicable.length&&<button type="button" onClick={()=>update([...changes,...applicable])}>Aplicar sugestões da nota ({applicable.length})</button>}
     </div>}
-    <FiscalGrid analysis={analysis} docs={[entry]} change={save} period={period} guide={guide} fill={fill}
+    <FiscalGrid start={edit?'0-0':''} analysis={analysis} docs={[entry]} change={save} period={period} guide={guide} fill={fill}
       pending={(i,item)=>needsReason(i,item)&&!reasons[i+1]?.trim()}/>
     {!!changes.length&&<div className={s.warn}>
       <strong>Justifique as correções no campo de mensagem e informe a base legal antes de validar.</strong>
-      {changes.map(c=><p key={String(c.index)+c.field}>Item {String(c.index)} · {Object.hasOwn(bases,String(c.field))
-        ?nameOf(String(c.field))+' · ausente → '+brl(String(c.after))
-        :c.field==='internalRateBps'?'Alíquota do produto no estado · '+[c.before,c.after].map(v=>v?Number(v)/100+'%':'geral').join(' → ')
-        :c.field==='stMarginBps'?'IVA-ST do produto · '+[c.before,c.after].map(v=>v?(Number(v)/100).toLocaleString('pt-BR')+'%':'não informado').join(' → ')
-        :(c.field==='supplierRegime'?'Regime do fornecedor':codeLabels[c.field as Code])+' · '+(String(c.before)||'—')+' → '+(String(c.after)||'—')}</p>)}
+      {changes.map(c=><p key={String(c.index)+c.field}>Item {String(c.index)} · {labelFor(String(c.field))} · {shownValue(String(c.field),c.before)} → {shownValue(String(c.field),c.after)}</p>)}
       {doc.analysis?.items.some(x=>x.evidence.some(e=>e.memory)&&x.changes.length)&&<p>As correções de decisões aprovadas foram preenchidas automaticamente. Confira antes de validar.</p>}
       <button type="button" className="secondary" onClick={()=>update([])}>Desfazer correções</button>
     </div>}
   </>;
 }
 
-export function FiscalGrid({docs,change,period,guide,details,fill,analysis,pending}:Props){
+export function FiscalGrid({start='',docs,change,period,guide,details,fill,analysis,pending}:Props){
   const [browse,openCatalog]=useState('');
-  const [search,filter]=useState(''),[alerts,only]=useState(false),[pos,select]=useState(''),[page,turn]=useState(0);
+  const [search,filter]=useState(''),[alerts,only]=useState(false),[pos,select]=useState(start),[page,turn]=useState(0);
   const rows=docs.flatMap((doc,d)=>items(doc).map((item,i)=>{
     const meta=item.metadata as FormData,service=doc.documentType==='NFSE';
     const taxes=new Set(guide?.rules.filter(r=>!r.match.operation||r.match.operation===meta.operation).map(r=>r.tax));

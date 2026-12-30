@@ -61,6 +61,9 @@ GET	/platform/technology/itsm/sla-policies	platform			technology/technology.cont
 GET	/platform/technology/itsm/tickets/:id/history	platform			technology/technology.controller.ts	TechnologyController	ticketHistory
 GET	/platform/technology/knowledge/articles	platform			technology/technology.controller.ts	TechnologyController	articles
 GET	/platform/technology/knowledge/articles/:id	platform			technology/technology.controller.ts	TechnologyController	getArticle
+GET	/platform/technology/legal	platform			legal/legal.controller.ts	LegalPlatformController	list
+GET	/platform/technology/legal/versions/:id	platform			legal/legal.controller.ts	LegalPlatformController	version
+GET	/platform/technology/monitoring	platform			monitoring/monitoring.controller.ts	MonitoringController	overview
 GET	/platform/technology/notifications/deliveries	platform			technology/technology.controller.ts	TechnologyController	deliveries
 GET	/platform/technology/notifications/inbox	platform			technology/technology.controller.ts	TechnologyController	inbox
 GET	/platform/technology/notifications/templates	platform			technology/technology.controller.ts	TechnologyController	templates
@@ -151,6 +154,7 @@ GET	/tenants/current/expansion/irpf/cases/:id	tenant	expansion.read	services.irp
 GET	/tenants/current/expansion/irpf/rule-versions	tenant	expansion.read	services.irpf	expansion/irpf.controller.ts	IrpfController	rules
 GET	/tenants/current/knowledge/articles	member		knowledge.base	technology/technology.controller.ts	PartnerTechnologyController	articles
 GET	/tenants/current/knowledge/articles/:id	member		knowledge.base	technology/technology.controller.ts	PartnerTechnologyController	article
+GET	/tenants/current/legal/search	member			legal/legal.controller.ts	LegalSearchController	search
 GET	/tenants/current/memberships	tenant	identity.read		admin/foundation.controller.ts	FoundationController	members
 GET	/tenants/current/memberships/invitations	tenant	identity.read		admin/foundation.controller.ts	FoundationController	invitations
 GET	/tenants/current/notifications/inbox	member		notifications.inapp	technology/technology.controller.ts	PartnerTechnologyController	inbox
@@ -220,7 +224,9 @@ POST	/admin/platform/tenants	platform			admin/platform-admin.controller.ts	Platf
 POST	/checkout/pix	identity			saas/pix-checkout.controller.ts	PixCheckoutController	start
 POST	/checkout/pix/:txid/check	identity			saas/pix-checkout.controller.ts	PixCheckoutController	check
 POST	/identity/invitations/accept	identity			admin/invitation-acceptance.controller.ts	InvitationAcceptanceController	accept
+POST	/legal/ask	identity			legal/legal.controller.ts	LegalAskController	ask
 POST	/modules/:module/:resource	tenant	modules.write		modules/modules.controller.ts	ModulesController	create
+POST	/monitoring/web	identity			monitoring/monitoring.controller.ts	WebTimesController	add
 POST	/platform/company-finance/bank-transactions/:id/reconcile	platform			management/management.controller.ts	CompanyFinanceController	reconcileBank
 POST	/platform/company-finance/bank-transactions/import	platform			management/management.controller.ts	CompanyFinanceController	importBankTransactions
 POST	/platform/company-finance/budgets	platform			management/management.controller.ts	CompanyFinanceController	createBudget
@@ -299,6 +305,9 @@ POST	/platform/technology/knowledge/versions/:id/acknowledge	platform			technolo
 POST	/platform/technology/knowledge/versions/:id/assign-reading	platform			technology/technology.controller.ts	TechnologyController	assignRead
 POST	/platform/technology/knowledge/versions/:id/decision	platform			technology/technology.controller.ts	TechnologyController	decideVersion
 POST	/platform/technology/knowledge/versions/:id/publish	platform			technology/technology.controller.ts	TechnologyController	publish
+POST	/platform/technology/legal/sources/:id/collect	platform			legal/legal.controller.ts	LegalPlatformController	collect
+POST	/platform/technology/legal/versions/:id/review	platform			legal/legal.controller.ts	LegalPlatformController	review
+POST	/platform/technology/monitoring/alerts/:id/acknowledge	platform			monitoring/monitoring.controller.ts	MonitoringController	acknowledge
 POST	/platform/technology/notifications/:id/read	platform			technology/technology.controller.ts	TechnologyController	read
 POST	/platform/technology/notifications/enqueue	platform			technology/technology.controller.ts	TechnologyController	enqueue
 POST	/platform/technology/notifications/preferences	platform			technology/technology.controller.ts	TechnologyController	preference
@@ -347,6 +356,7 @@ POST	/tenants/current/engines/accounting/journals/validate	tenant	accounting.jou
 POST	/tenants/current/engines/accounting/periods/close	tenant	accounting.period.close	department.accounting	engines/engines.controller.ts	EnginesController	closeAccountingPeriod
 POST	/tenants/current/engines/accounting/periods/compare	tenant	accounting.engine.calculate,fiscal.assessment.read,payroll.run.read	department.accounting,department.fiscal,department.payroll	engines/engines.controller.ts	EnginesController	comparePeriod
 POST	/tenants/current/engines/accounting/reconciliations/calculate	tenant	accounting.reconciliation.manage	department.accounting	engines/engines.controller.ts	EnginesController	reconciliation
+POST	/tenants/current/engines/accounting/source-postings/advance/:id	tenant	accounting.source.post	department.accounting	engines/engines.controller.ts	EnginesController	postAdvanceSource
 POST	/tenants/current/engines/accounting/source-postings/depreciation/:id	tenant	accounting.source.post	department.accounting	engines/engines.controller.ts	EnginesController	postDepreciationSource
 POST	/tenants/current/engines/accounting/source-postings/fiscal/:id	tenant	accounting.source.post	department.accounting	engines/engines.controller.ts	EnginesController	postFiscalSource
 POST	/tenants/current/engines/accounting/source-postings/payroll/:id	tenant	accounting.source.post	department.accounting	engines/engines.controller.ts	EnginesController	postPayrollSource
@@ -357,6 +367,7 @@ POST	/tenants/current/engines/corporate/cases/:caseId/documents/:documentId/revi
 POST	/tenants/current/engines/corporate/cases/:caseId/transition	tenant	corporate.case.transition	department.corporate	engines/engines.controller.ts	EnginesController	transitionCorporateCase
 POST	/tenants/current/engines/corporate/cases/validate	tenant	corporate.case.manage	department.corporate	engines/engines.controller.ts	EnginesController	corporate
 POST	/tenants/current/engines/fiscal/assessments/:id/approve	tenant	tax.assessment.approve	department.fiscal	engines/engines.controller.ts	EnginesController	approveAssessment
+POST	/tenants/current/engines/fiscal/assessments/:id/payment	tenant	tax.assessment.approve	department.fiscal	engines/engines.controller.ts	EnginesController	payAdvance
 POST	/tenants/current/engines/fiscal/assessments/:id/reject	tenant	tax.assessment.approve	department.fiscal	engines/engines.controller.ts	EnginesController	rejectFiscal
 POST	/tenants/current/engines/fiscal/calculate	tenant	fiscal.engine.calculate	department.fiscal	engines/engines.controller.ts	EnginesController	fiscal
 POST	/tenants/current/engines/fiscal/decisions/:id/end	tenant	fiscal.documents.manage	department.fiscal	engines/engines.controller.ts	EnginesController	endProductDecision
@@ -365,6 +376,7 @@ POST	/tenants/current/engines/fiscal/documents/:id/review	tenant	fiscal.document
 POST	/tenants/current/engines/fiscal/documents/batches	tenant	fiscal.documents.manage	department.fiscal	engines/engines.controller.ts	EnginesController	createFiscalBatch
 POST	/tenants/current/engines/fiscal/obligations	tenant	fiscal.obligations.manage	department.fiscal	engines/engines.controller.ts	EnginesController	createTaxObligation
 POST	/tenants/current/engines/fiscal/obligations/:id/transition	tenant	fiscal.obligations.manage	department.fiscal	engines/engines.controller.ts	EnginesController	transitionTaxObligation
+POST	/tenants/current/engines/fiscal/payments/:id/undo	tenant	tax.assessment.approve	department.fiscal	engines/engines.controller.ts	EnginesController	undoAdvance
 POST	/tenants/current/engines/fiscal/periods/close	tenant	fiscal.period.close	department.fiscal	engines/engines.controller.ts	EnginesController	closeFiscalPeriod
 POST	/tenants/current/engines/payroll/calculate	tenant	payroll.engine.calculate	department.payroll	engines/engines.controller.ts	EnginesController	payroll
 POST	/tenants/current/engines/payroll/collective-agreements	tenant	payroll.collective_agreement.manage	department.payroll	engines/engines.controller.ts	EnginesController	createCollectiveAgreement

@@ -125,3 +125,16 @@ test('Cenário de referência de 2026 em regime regular confere os valores antes
     assert.ok(transitionIssue(context.competence,'SIMPLES',rule.taxCode));
   }
 });
+
+test('Edição manual troca valores e textos só com o valor anterior correto',()=>{
+  const base={items:[{description:'PROD A',grossCents:'1000',icmsCents:'180',metadata:{operation:'VENDA'}}]};
+  const fix=(field:string,before:string,after:string)=>applyCorrections(base,[{index:1,field,before,after}],'Conferido no DANFE').payload.items![0] as Record<string,unknown>;
+  assert.equal(fix('icmsCents','180','120').icmsCents,'120');
+  assert.equal('icmsCents' in fix('icmsCents','180',''),false);
+  assert.equal(fix('grossCents','1000','900').grossCents,'900');
+  assert.equal(fix('description','PROD A','Produto A').description,'Produto A');
+  assert.equal((fix('operation','VENDA','REVENDA').metadata as Record<string,string>).operation,'REVENDA');
+  assert.equal(base.items[0]!.icmsCents,'180');
+  for(const [field,before,after] of [['icmsCents','','120'],['icmsCents','180','-1'],['grossCents','1000',''],['description','PROD A',''],['description','PROD A','<b>'],['description','OUTRO','X']] as const)
+    assert.throws(()=>fix(field,before,after));
+});

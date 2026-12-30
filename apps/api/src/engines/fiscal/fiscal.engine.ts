@@ -2,7 +2,7 @@ import { reformTax, type ReformParameters } from './reform.js';
 import { selectRule, validateSelector, type FiscalMatch } from './select-rule.js';
 import { composeDas, splitByWeight, type LocalTaxes, type SublimitStatus } from './das-composition.js';
 import { checkStatedRate,validateLocalRule,type StateRates,type StatedTax } from './local-taxes.js';
-import { appliesTo,purchaseDifal,validateOutside,type PurchaseDifal } from './simples-outside.js';
+import { appliesTo,purchaseDifal,validateOutside,type PurchaseDifal,type PurchaseDifalConfig } from './simples-outside.js';
 import { advanceTax,validateSubstitution,type Advance,type SubstitutionRule,type Withheld } from './substitution.js';
 import { assertNonNegative, asCents, mulBps, roundRatio, progressiveTax, toBigIntCents, type Cents, assertValidCompetence } from '../money.js';
 
@@ -37,12 +37,13 @@ export interface FiscalRule extends FiscalMatch, ReformParameters {
   sublimitCents?:Cents;
   /** Credit only: use the tax stated in the supplier's invoice. rateBps is the most it can reach. */
   creditSource?:'DOCUMENT';
-  /** ICMS and ISS only: use the tax of the invoice, after checking its rate. rateBps is the most it can reach. */
+  /** ICMS, ISS and IPI only: use the tax of the invoice, after checking its rate. rateBps is the most it can reach. */
   taxSource?:'DOCUMENT';
   minimumRateBps?:number;
   stateRates?:StateRates;
+  taxRequired?:boolean;
   sublimitStatus?:SublimitStatus;
-  purchaseDifal?:{state:string;internalBps:number[];importedRateBps:number};
+  purchaseDifal?:PurchaseDifalConfig;
   purchaseAdvance?:SubstitutionRule['purchaseAdvance'];
   saleSubstitution?:SubstitutionRule['saleSubstitution'];
   /** Simples only: accumulated revenue above which the calculation must stop for review. */
@@ -365,7 +366,9 @@ export function calculateFiscal(input: FiscalInput, pack: FiscalRulePack, prior:
   let revenue:bigint|undefined, payroll:bigint|undefined, sublimit:string|undefined;
   const additive = new Map<string,string>();
   const taxes = new Set<string>();
-  const resolved=[...prior,...input.items].map(item=>({item,rule:selectRule(pack.rules,{...item.metadata,regimeCode:input.regimeCode},item.ruleCode)}));
+  // Inside and outside the DAS, the same operation can have two rules. The answer about the company chooses one.
+  const rulesFor=(item:FiscalItemInput)=>{const fit=pack.rules.filter(r=>r.code===item.ruleCode||appliesTo(r,item.sublimitStatus));return fit.length?fit:pack.rules;};
+  const resolved=[...prior,...input.items].map(item=>({item,rule:selectRule(rulesFor(item),{...item.metadata,regimeCode:input.regimeCode},item.ruleCode)}));
   const presumed=resolved.filter(({rule})=>rule.method==='PRESUMPTIVE');
   if(resolved.some(({rule})=>rule.method==='ACTUAL_PROFIT') && resolved.filter(({rule})=>!['CREDIT','WITHHOLDING'].includes(rule.method)).length!==1)
     throw new Error('Informe um único resultado contábil agregado por apuração de lucro real.');

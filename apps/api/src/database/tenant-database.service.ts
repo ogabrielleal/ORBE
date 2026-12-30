@@ -10,6 +10,7 @@ import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from 'pg
 import { env } from '../config/env.js';
 import { signRequestContext } from './request-context-signature.js';
 import { DATABASE_POOL } from './database.constants.js';
+import { collector, SLOW_SQL_MS, statementName } from '../monitoring/metrics.js';
 
 interface TenantDatabaseContext {
   client: PoolClient;
@@ -107,7 +108,14 @@ export class TenantDatabaseService implements OnModuleDestroy {
       throw new InternalServerErrorException('Tenant database query attempted outside a scoped transaction.');
     }
     // A pg client has one protocol stream. Serialize only calls sharing this transaction.
-    const request = context.pending.then(() => context.client.query<T>(text, values));
+    const request = context.pending.then(async () => {
+      const start = performance.now();
+      try { return await context.client.query<T>(text, values); }
+      finally {
+        const time = performance.now() - start;
+        if (time >= SLOW_SQL_MS) collector.add('sql', statementName(text), time);
+      }
+    });
     context.pending = request.then(() => undefined, () => undefined);
     return request;
   }

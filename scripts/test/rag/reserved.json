@@ -1,0 +1,20 @@
+[
+  {"question":"prazo para aproveitar o crédito de ICMS","expect":["LC-87-1996 Art. 23"]},
+  {"question":"quem é contribuinte do ICMS","expect":["LC-87-1996 Art. 4"]},
+  {"question":"base de cálculo do ISS","expect":["LC-116-2003 Art. 7"]},
+  {"question":"fato gerador do IPI","expect":["RIPI-7212-2010 Art. 35"]},
+  {"question":"estabelecimentos equiparados a industrial no IPI","expect":["RIPI-7212-2010 Art. 9"]},
+  {"question":"dedução de juros sobre capital próprio","expect":["LEI-9249-1995 Art. 9"]},
+  {"question":"isenção dos lucros e dividendos distribuídos aos sócios","expect":["LEI-9249-1995 Art. 10"]},
+  {"question":"quem não pode optar pelo Simples Nacional","expect":["LC-123-2006 Art. 17","LC-123-2006 Art. 3"]},
+  {"question":"créditos da Cofins sobre bens e serviços usados como insumo","expect":["LEI-10833-2003 Art. 3"]},
+  {"question":"recolhimento na liquidação financeira split payment","expect":["LC-214-2025 Art. 31","LC-214-2025 Art. 32","LC-214-2025 Art. 33"]},
+  {"question":"devolução personalizada de IBS e CBS para famílias de baixa renda","expect":["LC-214-2025 Art. 112","LC-214-2025 Art. 113"]},
+  {"question":"sobre quais produtos incide o Imposto Seletivo","expect":["LC-214-2025 Art. 409"]},
+  {"question":"serviços de educação com redução de 60% do IBS e da CBS","expect":["LC-214-2025 Art. 129","LC-214-2025 Art. 128"]},
+  {"question":"tabela progressiva mensal do imposto de renda na fonte","expect":["LEI-11482-2007 Art. 1"]},
+  {"question":"alíquota de 4% do ICMS para mercadoria importada em operação interestadual","expect":["RSF-13-2012 Art. 1"]},
+  {"question":"previsão do tempo para o fim de semana","expect":[]},
+  {"question":"como trocar a tela do celular","expect":[]},
+  {"question":"quem ganhou o campeonato baiano de futebol","state":"BA","expect":[]}
+]

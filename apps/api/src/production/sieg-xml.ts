@@ -71,7 +71,7 @@ function item(det:any,model:Model,operation:string,origin?:string,destination?:s
     reformBaseCents:number(group?.vBC),ibsCents:number(group?.vIBS),cbsCents:number(group?.gCBS?.vCBS),
     ibsSimplesCents:number(field(reform?.gTribSN,'vIBSSN')),cbsSimplesCents:number(field(reform?.gTribSN,'vCBSSN')),
     isBaseCents:number(tax?.IS?.vBCIS),isCents:number(tax?.IS?.vIS),
-    metadata:{operation,origin,destination,cfop:cte?det.ide?.CFOP:p?.CFOP,ncm:p?.NCM,cest:p?.CEST,cst:field(icms,'CST'),goodsOrigin:field(icms,'orig')||undefined,
+    metadata:{operation,origin,destination,cfop:cte?det.ide?.CFOP:p?.CFOP,ncm:p?.NCM,cest:p?.CEST,cst:field(icms,'CST'),goodsOrigin:field(icms,'orig')||undefined,ipiCst:field(tax?.IPI,'CST')||undefined,
       csosn:field(icms,'CSOSN'),reformCst:reform?.CST,taxClass:reform?.cClassTrib,isClass:tax?.IS?.cClassTribIS}};
 }
 function cancellation(tree:any,model:Model):ReadXml{
@@ -149,14 +149,19 @@ export function readSiegXml(bytes:Buffer,channel:Channel,cnpj:string):ReadXml{
     const {free,...city}=service?iss(root):{free:false};
     const items=service?[{grossCents:gross,description:field(root,'xDescServ')||field(root,'Discriminacao'),
       issBaseCents:number(field(root,'vBC')||field(root,'BaseCalculo')),...city,
-      metadata:{operation,...(free?{issTreatment:'EXEMPT'}:{}),serviceCode:field(root,'cTribNac')||field(root,'ItemListaServico')}}]:
+      metadata:{operation,...(free?{issTreatment:'EXEMPT'}:{}),serviceCode:field(root,'cTribNac')||field(root,'ItemListaServico'),
+        // City where the ISS is due, which can differ from the one of the provider.
+        ...(/^\d{7}$/.test(field(root,'cLocIncid')||field(root,'MunicipioIncidencia'))?{municipalityCode:field(root,'cLocIncid')||field(root,'MunicipioIncidencia')}:{})}}]:
       lines.map((d:any)=>item(d,model,operation,...(cte?[]:[root.emit?.enderEmit?.UF,root.dest?.enderDest?.UF])));
-    ensure(items.reduce((s:bigint,i:{grossCents:string})=>s+BigInt(i.grossCents),0n)===BigInt(gross));
+    const value=items.reduce((s:bigint,i:{grossCents:string})=>s+BigInt(i.grossCents),0n);
+    // The total of the invoice includes IPI and ICMS-ST, which are charged on top and are not part of the operation value.
+    const onTop=items.reduce((s:bigint,i:{ipiCents?:string;icmsStCents?:string})=>s+BigInt(i.ipiCents??0)+BigInt(i.icmsStCents??0),0n);
+    ensure(value===BigInt(gross)||(onTop>0n&&value+onTop===BigInt(gross)));
     result.invoice={documentKey:key,documentType:model,documentNumber:ide.nNF??ide.nCT??ide.nCFe??root.nNFSe??root.Numero,
       series:ide.serie??ide.nserieSAT,issuerCnpj:issuer||undefined,
       recipientCnpj:(role==='CnpjEmit'?partiesByRole.CnpjDest:cnpj)||undefined,issuedAt:date,competence:date.slice(0,7),
-      grossAmountCents:gross,taxAmountCents:number(field(root.total,'vTotTrib'))??'0',
-      normalizedPayload:{xmlOrigin:true,provider:'SIEG',role,environment:ide.tpAmb,crt:root.emit?.CRT,reformRegime:root.emit?.tpRegimeIBSCBS??ide.tpRegimeIBSCBS,simplesOption:service?field(root,'opSimpNac')||undefined:undefined,idDest:ide.idDest,items:items.map((row:object)=>({...row,direction:issuer===cnpj?'SAIDA':'ENTRADA'}))}};
+      grossAmountCents:String(value),taxAmountCents:number(field(root.total,'vTotTrib'))??'0',
+      normalizedPayload:{xmlOrigin:true,...(value===BigInt(gross)?{}:{invoiceTotalCents:gross}),provider:'SIEG',role,environment:ide.tpAmb,crt:root.emit?.CRT,reformRegime:root.emit?.tpRegimeIBSCBS??ide.tpRegimeIBSCBS,simplesOption:service?field(root,'opSimpNac')||undefined:undefined,idDest:ide.idDest,items:items.map((row:object)=>({...row,direction:issuer===cnpj?'SAIDA':'ENTRADA'}))}};
   }catch{/* Keep the source for manual correction when values cannot be normalized safely. */}
   return result;
 }

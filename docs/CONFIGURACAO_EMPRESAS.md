@@ -19,6 +19,8 @@ Empregador e sócio são escolhidos pelo sistema quando há apenas um. Se uma li
 
 O município do ISS é o padrão da empresa. O município informado em cada nota prevalece.
 
+**Saldo credor inicial (Fiscal):** informe o mês e o saldo de cada imposto se a empresa já tinha crédito antes do primeiro mês apurado no ORBE. O modelo em lote não copia esse saldo.
+
 ## Configurar automaticamente
 
 No Fiscal, o botão **Configurar automaticamente** lê até cinco NF-e/NFC-e e cinco NFS-e recentes emitidas pela empresa, além do cadastro. O popup mostra o valor, a nota de origem e o valor atual.

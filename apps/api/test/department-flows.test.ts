@@ -38,7 +38,7 @@ test('requiredRow fails immediately if a scalar query or RETURNING did not retur
 
 const fiscal = { documents: 0, assessments: 0, obligations: 0 };
 const payroll = { runs: 0, time_entries: 0, leaves: 0, employmentEvents: 0, salaryAdjustments: 0, employeesWithoutClosedRun: 0 };
-const accounting = { journals: 0, reconciliations: 0, pendingDepreciations: 0, unpostedDepreciations: 0, unpostedFiscalAssessments: 0, unpostedPayrollRuns: 0, pendingExecutions: 0, debits: '0', credits: '0' };
+const accounting = { journals: 0, reconciliations: 0, pendingDepreciations: 0, unpostedDepreciations: 0, unpostedFiscalAssessments: 0, unpostedPayrollRuns: 0, unpostedAdvanceCredits: 0, pendingExecutions: 0, debits: '0', credits: '0' };
 for (const [name, empty] of [['closeAccountingPeriod', accounting], ['closePayrollPeriod', payroll], ['closeFiscalPeriod', fiscal]] as const) {
   const params = { employerId: 'employer', establishmentId: randomUUID(), competence: '2026-12' };
   // All three paths lock the same establishment before checking their own pending items.
@@ -54,6 +54,8 @@ for (const [name, empty] of [['closeAccountingPeriod', accounting], ['closePayro
     assert.match(calls[2]!.sql,/sieg_cancelled/);
   });
   const offset=lockRows.length;
+  // The fiscal close also reads assessments, paid anticipations, closed months and settings to carry the credit balance.
+  const balance:Record<string,unknown>[][]=name==='closeFiscalPeriod'?[[],[],[],[]]:[];
   test(name + ' checks every blocker separately and rejects incomplete query results', async () => {
     for (const field of Object.keys(empty)) {
       const {service, calls} = serviceWithRows(...lockRows,[{...empty, [field]: 1}]);
@@ -69,12 +71,13 @@ for (const [name, empty] of [['closeAccountingPeriod', accounting], ['closePayro
     await assert.rejects(service[name]('user', params), /close blocked/);
   });
   test(name + ' allows a clear period and records evidence', async () => {
-    const {service, calls} = serviceWithRows(...lockRows,[empty], [{id: 'closure', status: 'closed'}], []);
+    const {service, calls} = serviceWithRows(...lockRows,[empty],...balance,[{id: 'closure', status: 'closed'}], []);
     const result = await service[name]('user', params);
     assert.equal(result.status, 'closed');
-    assert.match(calls[offset+1]!.sql, /period_closures/);
-    assert.equal(calls[offset+1]!.args[3], JSON.stringify(empty));
-    assert.match(calls[offset+2]!.sql, /audit.events/);
+    const at=offset+1+balance.length;
+    assert.match(calls[at]!.sql, /INSERT INTO \S+period_closures/);
+    assert.equal(calls[at]!.args[3], JSON.stringify(name==='closeFiscalPeriod'?{...empty,balances:[]}:empty));
+    assert.match(calls[at+1]!.sql, /audit.events/);
   });
 }
 

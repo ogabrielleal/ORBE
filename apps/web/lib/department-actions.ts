@@ -10,6 +10,7 @@ export const ruleReviewAction=operation('Regras · Conferir versão','GET','rule
 export const catalogAction=operation('Fiscal · Preparar catálogo','POST','rules/catalog');
 export const decisionActions={list:operation('Fiscal · Decisões por produto','GET','fiscal/decisions'),
   review:operation('Fiscal · Analisar decisão','POST','fiscal/decisions/:id/review'),end:operation('Fiscal · Encerrar decisão','POST','fiscal/decisions/:id/end')};
+export const advanceActions={pay:operation('Fiscal · Registrar pagamento da antecipação','POST','fiscal/assessments/:id/payment'),undo:operation('Fiscal · Desfazer pagamento da antecipação','POST','fiscal/payments/:id/undo')};
 export const statementLine = {lineCode:'', label:'', lineType:'DETAIL', accountCodes:[''], childLineCodes:[], sign:1};
 export const movement = {id:'', amountCents:'0', date:'', reference:''};
 export const specialEmployee = {
@@ -42,6 +43,7 @@ export const actions = {
   accountingJournal: operation('Contábil · Validar lançamento', 'POST', 'accounting/journals/validate', {establishmentId:'UUID-ESTABELECIMENTO',competence:'2026-12',entryDate:'2026-12-31',description:'Lançamento contábil',lines:[{accountCode:'1.1.01',debitCents:'100000',creditCents:'0'},{accountCode:'3.1.01',debitCents:'0',creditCents:'100000'}]}),
   accountingReverse: operation('Contábil · Criar estorno', 'POST', 'accounting/journals/:id/reverse', {entryDate:'2027-01-05',reason:'Correção documentada'}),
   accountingFiscalPost: operation('Contábil · Integrar apuração fiscal aprovada', 'POST', 'accounting/source-postings/fiscal/:id', {entryDate:'2026-12-31',debitAccountCode:'',creditAccountCode:'',creditDebitAccountCode:'',creditCreditAccountCode:''}),
+  accountingAdvancePost: operation('Contábil · Lançar crédito da antecipação paga', 'POST', 'accounting/source-postings/advance/:id', {icmsCreditAccount:'',anticipationAccount:''}),
   accountingPayrollPost: operation('Contábil · Integrar folha fechada', 'POST', 'accounting/source-postings/payroll/:id', {entryDate:'2026-12-31',advanceAccount:'',salaryExpenseAccount:'',employerChargeExpenseAccount:'',netPayableAccount:'',deductionsPayableAccount:'',employerChargesPayableAccount:''}),
   accountingDepreciationApprove: operation('Contábil · Aprovar depreciação', 'POST', 'accounting/depreciations/:id/approve', {}),
   accountingDepreciationPost: operation('Contábil · Integrar depreciação aprovada', 'POST', 'accounting/source-postings/depreciation/:id', {entryDate:'2026-12-31',expenseAccountCode:'5.1.3',accumulatedDepreciationAccountCode:'1.2.9'}),

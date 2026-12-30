@@ -50,14 +50,20 @@ export function fiscalBooks(data:Records,taxes:Tax[]):Report[]{
     return {i,a,d,rules,refs,notes,filters,status,party:party||'—',kind,ref:(d.number||d.key)+(d.series?' / '+d.series:''),item:i.description||i.sku||i.operation||'Sem descrição'};
   }));
   type Line=typeof lines[number];
+  // Uma nota conferida também pode ser corrigida enquanto o mês está aberto. A API exige justificativa e confere as apurações.
+  function review(d:NonNullable<Records['documents']>[number]):Pick<Row,'open'|'more'>{
+    if(data.fiscal?.closed||!['received','validated','rejected'].includes(d.status)||(d.cancelled&&d.status==='rejected'))return {};
+    return {open:{key:'fiscalReview',target:d.id,label:d.cancelled?'Conferir cancelamento':'Corrigir e validar'},
+      more:d.cancelled||!d.explicit?[]:[{key:'fiscalReview',target:d.id,label:'Editar dados da nota',edit:true}]};
+  }
   function row(x:Line,cells:Row['cells']):Row{
-    return {cells,issued:x.d.date.slice(0,10),filters:x.filters,open:(x.d.status==='received'||(x.d.status==='validated'&&x.d.cancelled))&&!data.fiscal?.closed?{key:'fiscalReview',target:x.d.id,label:'Revisar documento'}:undefined};
+    return {cells,issued:x.d.date.slice(0,10),filters:x.filters,...review(x.d)};
   }
   // Uma linha por nota. O popup traz os itens, os pontos de revisão, os tributos e as fontes.
   const shown=(rows:[string,string][])=>rows.filter(([,v])=>v&&v!=='—');
   const noteItem=(x:Line)=>({title:(x.d.explicit?'Item '+x.i.index:'Total do documento')+' · '+x.item,amount:brl(x.i.gross),
     tags:[x.kind,x.i.cfop&&'CFOP '+x.i.cfop,x.i.ncm&&'NCM '+x.i.ncm,x.i.serviceCode&&'Serviço '+x.i.serviceCode,x.i.cst&&'CST / CSOSN '+x.i.cst].filter((v):v is string=>!!v),
-    notes:x.notes,links:x.refs,facts:shown([['Natureza',x.i.operation],['Código do produto',x.i.sku],['Quantidade',x.i.quantity==null?'—':qty(x.i.quantity)+' '+x.i.unit],
+    notes:x.notes,links:x.refs,facts:shown([...(x.d.invoiceTotal&&x.i.index===1?[['Total da nota com IPI e ICMS-ST',brl(x.d.invoiceTotal)] as [string,string]]:[]),['Natureza',x.i.operation],['Código do produto',x.i.sku],['Quantidade',x.i.quantity==null?'—':qty(x.i.quantity)+' '+x.i.unit],
       ['Base informada',brl(x.i.base)],['ICMS',brl(x.i.icms)],['IPI',brl(x.i.ipi)],['PIS',brl(x.i.pis)],['COFINS',brl(x.i.cofins)],['ISS',brl(x.i.iss)],['ISS retido',brl(x.i.retained)],
       ['IBS',brl(x.i.ibs)],['CBS',brl(x.i.cbs)],['Imposto Seletivo',brl(x.i.is)],['Regra e valor',x.rules],
       ['Sugestão da IA local',x.a.prediction.label+(x.a.prediction.terms.length?' · '+x.a.prediction.terms.join(', '):'')]])});
@@ -69,8 +75,7 @@ export function fiscalBooks(data:Records,taxes:Tax[]):Report[]{
       const state=d.cancelled?'Cancelado':title(d.status),check=!g.length?'—':points?points+(points===1?' ponto a conferir':' pontos a conferir'):'Sem alertas';
       const cells=[date(d.date),docRef(d),first?.party??(d.recipient||d.issuer||'—'),d.issuer||'—',d.recipient||'—',
         [...new Set(g.map(x=>x.kind))].join(' / ')||'—',g.length||'—',brl(d.gross),state,check,d.batch,d.eligible==null?'—':d.eligible?'Sim':'Não',d.key];
-      return {...(first?row(first,cells):{cells,issued:d.date.slice(0,10),
-          open:(d.status==='received'||(d.status==='validated'&&d.cancelled))&&!data.fiscal?.closed?{key:'fiscalReview' as const,target:d.id,label:'Revisar documento'}:undefined}),
+      return {...(first?row(first,cells):{cells,issued:d.date.slice(0,10),...review(d)}),
         filters:{Origem:d.synced?'SIEG':'Outras fontes',Tipo:d.type,'Cliente / contraparte':first?.party??'—',Situação:state,Operação:first?.kind??'—',Lote:d.batch,Conferência:points?'Revisar':'Sem alertas'},
         keywords:g.map(x=>[x.item,x.i.sku,x.i.cfop,x.i.ncm,...x.notes].join(' ')).join(' '),
         detail:{label:'Itens da nota',items:g.map(noteItem)}};

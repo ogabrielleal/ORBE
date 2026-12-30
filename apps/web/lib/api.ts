@@ -1,3 +1,5 @@
+import { startRequest, takeTimes } from './web-times.ts';
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001/api/v1';
 
 type RequestOptions = { tenantId?: string; method?: string; body?: unknown; idempotencyKey?: string };
@@ -11,13 +13,18 @@ async function request(path: string, token: string, options: RequestOptions, bin
   if (options.tenantId) headers['X-Tenant-Id'] = options.tenantId;
   if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
 
+  const finish = startRequest();
   const response = await fetch(`${API_URL}${path}`, {
     method: options.method ?? 'GET',
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     cache: 'no-store',
     signal
-  });
+  }).finally(() => finish());
+  const entries = takeTimes();
+  // A lost measurement never affects the user.
+  if (entries.length) void fetch(API_URL + '/monitoring/web', {method: 'POST', body: JSON.stringify({entries}),
+    headers: {Authorization: headers.Authorization!, 'Content-Type': 'application/json'}}).catch(() => undefined);
 
   if (!response.ok) {
     const payload = await response.json().catch(() => null) as { message?: string | string[] } | null;

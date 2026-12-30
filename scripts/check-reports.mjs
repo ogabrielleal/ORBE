@@ -253,6 +253,30 @@ assert.deepEqual(reviews[0].corrections,[
  {index:1,field:'cbsSimplesCents',before:'',after:'175'}
 ]);
 docs.pop();
+// Uma nota já validada aparece na lista e abre a edição pelo popup.
+docs.push({...doc,id:pendingId,key:'VALIDADA-01',number:'77'});
+await open('fiscal','docs');
+await button('Corrigir e validar').click();
+await page.getByText(/1 nota aguarda conferência/).waitFor();
+assert.equal(await page.locator('.engine-fields').getByRole('combobox',{name:'Registro'}).locator('option').count(),docs.length+1);
+await open('fiscal','docs');
+await table.locator('tbody tr').filter({hasText:'77'}).locator('td').first().click();
+await popup.getByRole('button',{name:'Corrigir e validar'}).waitFor();
+await popup.getByRole('button',{name:'Editar dados da nota'}).click();
+await popup.getByRole('heading',{level:2,name:/Nota 77 · Item 1/}).waitFor();
+await popup.getByLabel('Descrição',{exact:true}).fill('Produto conferido');
+await popup.getByLabel(/^Valor de ICMS\s*R\$/).first().fill('7,50');
+await popup.getByLabel(/^Valor de ICMS\s*R\$/).first().blur();
+await checkWidth();
+await closePopup();
+await page.locator('[data-action=execute]').click();
+await page.getByText('Informe a justificativa e a fonte das correções.').waitFor();
+await page.getByLabel('Justificativa / observação').fill('Conferido no DANFE');
+await page.locator('[data-action=execute]').click();
+await button('Conferir apurações →').waitFor();
+assert.deepEqual(reviews.at(-1).corrections,[{index:1,field:'description',before:'Mercadoria para revenda',after:'Produto conferido'},{index:1,field:'icmsCents',before:'800',after:'750'}]);
+console.log('Nota validada listada e editada pelo popup OK');
+docs.pop();
 const automated={...doc,id:pendingId,key:'SIEG-CLASS',number:'31',status:'received',synced:true,eligible:false,analysis:{
   key:'current-classification',pack:'TESTE',version:1,regime:'SIMPLES',items:[
     {index:1,ambiguous:false,issues:[],evidence:[{code:'A',tax:'DAS',description:'Mercadoria para revenda',similarity:100,

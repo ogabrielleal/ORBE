@@ -93,7 +93,15 @@ async function prove(){
     const goods=(bps,meta={},more={})=>invoice(regime,month,'ICMS','REVENDA',{icmsBaseCents:'100000',icmsCents:String(bps*10),...more},{cst:'00',...meta});
     assert.deepEqual([await goods(1800),await goods(700,{destination:'BA'}),await goods(1200,{destination:'PR'})],[['18000','0'],['7000','0'],['12000','0']]);
     await assert.rejects(()=>goods(1800,{destination:'BA'}),/alíquota de ICMS/);
-    await assert.rejects(()=>goods(1700,{origin:'PR'}),/São Paulo|de SP/);
+    await assert.rejects(()=>goods(1700,{origin:'PR'}),/De PR para SP, o pacote aceita 4%, 12%/);
+    // Companies of other states: general rate, interstate rate and the rate of the product informed in the review.
+    assert.deepEqual([await goods(1950,{origin:'PR',destination:'PR'}),await goods(700,{origin:'PR',destination:'BA'}),await goods(1200,{origin:'BA'}),
+      await goods(1200,{origin:'PR',destination:'PR',internalRateBps:'1200'})],[['19500','0'],['7000','0'],['12000','0'],['12000','0']]);
+    if(month==='2027-02')await assert.rejects(()=>goods(1900,{origin:'MS',destination:'MS'}));else assert.deepEqual(await goods(1900,{origin:'MS',destination:'MS'}),['19000','0']);
+    const ipi=(operation,values,meta)=>invoice(regime,month,'IPI',operation,values,meta),taxed={ipiCents:'5000',ipiBaseCents:'100000'};
+    assert.deepEqual([await ipi('INDUSTRIALIZACAO',taxed),await ipi('COMPRA',taxed,{cfop:'5101',ipiCredit:'YES'}),await ipi('COMPRA',taxed,{cfop:'1102'}),await ipi('REVENDA',{})],
+      [['5000','0'],['0','5000'],['0','0'],['0','0']]);
+    if(month==='2027-02')await assert.rejects(()=>ipi('INDUSTRIALIZACAO',{}),/valor de IPI/);else assert.deepEqual(await ipi('INDUSTRIALIZACAO',{}),['0','0']);
     assert.deepEqual(await invoice(regime,month,'ICMS','COMPRA',{icmsBaseCents:'100000',icmsCents:'12000'},{cst:'00',origin:'MG'}),['0','12000']);
     assert.deepEqual(await invoice(regime,month,'ICMS','COMPRA',{},{cst:'60'}),['0','0']);
     assert.deepEqual(await invoice(regime,month,'ICMS','COMPRA',{icmsSimplesCents:'1360'},{csosn:'101'}),['0','1360']);
@@ -129,6 +137,17 @@ async function prove(){
       await sn('ISS','SERVICO_PRESTADO',{issBaseCents:'100000',issCents:'5000'},{},'EXCEEDED'),await sn('DIFAL','COMPRA',goods,{cst:'00',origin:'MG'},'EXCEEDED')],
       [['18000','0'],['0','18000'],[month==='2027-02'?'3698':'3688','0'],['5000','0'],null]);
   }
+  // Bahia: goods for resale pay the partial anticipation, and goods for use pay DIFAL. Only the Simples and Bahia have these taxes.
+  for(const month of ['2027-02','2027-03']){
+    const buy=(regime,tax,meta={},values={icmsBaseCents:'100000',icmsCents:'12000'})=>invoice(regime,month,tax,'COMPRA',values,{origin:'GO',destination:'BA',cst:'00',...meta},{rbt12Cents:'35000000'});
+    for(const regime of ['PRESUMIDO','REAL'])assert.deepEqual([await buy(regime,'ANTECIPACAO'),await buy(regime,'ANTECIPACAO',{origin:'SP',stMarginBps:'4000'},{icmsBaseCents:'100000',icmsCents:'7000'}),
+      await buy(regime,'DIFAL',{purchaseUse:'USE'}),await buy(regime,'DIFAL'),await buy(regime,'DIFAL',{destination:'SP'}),await invoice(regime,month,'ANTECIPACAO','SERVICO_TOMADO',{})],
+      [['8500','0'],['26574','0'],['9409','0'],['0','0'],null,null]);
+    const own={cst:'',csosn:'102'};
+    assert.deepEqual([await buy('SIMPLES','ANTECIPACAO',own,{}),await buy('SIMPLES','ANTECIPACAO',{...own,origin:'SP'},{}),await buy('SIMPLES','DIFAL',{...own,purchaseUse:'USE'},{}),await buy('SIMPLES','DIFAL',{...own,purchaseUse:'ASSET'},{})],
+      [['8500','0'],['13500','0'],['8500','0'],['0','0']]);
+    assert.deepEqual(await invoice('REAL',month,'ICMS','REVENDA',{icmsBaseCents:'100000',icmsCents:'20500'},{origin:'BA',destination:'BA',cst:'00'}),['20500','0']);
+  }
   // IBS of the barred company: 0.1% on sales and credit on purchases, from March on. CBS stays in the DAS.
   const ibs=(operation,values,meta,status='EXCEEDED')=>invoice('SIMPLES','2027-03','IBS',operation,{reformBaseCents:'100000',...values},{taxClass:'000001',reformCst:'000',...meta},
     {rbt12Cents:'35000000',sublimitStatus:status});
@@ -162,7 +181,7 @@ async function prove(){
   await assert.rejects(()=>high('2027-02','REVENDA',{sublimitStatus:'WITHIN'}),/acima do limite/);
   await assert.rejects(()=>high('2027-03','REVENDA',{rbt12Cents:'480000001',sublimitStatus:'WITHIN'}),/acima do limite/);
   await assert.rejects(()=>run('SIMPLES','2027-02','DAS','INDUSTRIALIZACAO','1000000',{rbt12Cents:'35000000'}));
-  console.log('Cálculos de 2027 OK: janeiro e fevereiro com PIS/Cofins, março em diante com CBS e IBS, ICMS e ISS pela nota, DIFAL, antecipação, ICMS-ST, retenção e IBS fora do DAS no Simples, dezembro de 2026 preservado');
+  console.log('Cálculos de 2027 OK: janeiro e fevereiro com PIS/Cofins, março em diante com CBS e IBS, ICMS de todos os estados, IPI e ISS pela nota, DIFAL, antecipação de SP e da Bahia, ICMS-ST, retenção e IBS fora do DAS no Simples, dezembro de 2026 preservado');
 }
 try{
   await db.withTenantContext(user,tenant,async()=>{

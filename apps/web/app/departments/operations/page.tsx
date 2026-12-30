@@ -21,7 +21,7 @@ import { Picker } from '@/components/picker';
 import { displayValue } from '@/lib/display-labels';
 import type { Choice as ListChoice } from '@/lib/choices';
 import { useCorporateLists } from './corporate-lists';
-import { rememberedChanges,suggestOperation } from '@/lib/item-analysis';
+import { rememberedChanges,suggestOperation,type FiscalDocument } from '@/lib/item-analysis';
 import { actions, ruleReviewAction, newFiscalDocument, newTaxItem, payrollFields, departmentRequest, movement, specialEmployee, statementLine, type FormData, type ActionKey, type JsonValue } from '../../../lib/department-actions';
 
 const fieldLabels: Record<string,string> = {
@@ -52,7 +52,7 @@ const fieldLabels: Record<string,string> = {
   grossAmountCents:'Valor bruto (R$)', taxAmountCents:'Tributos (R$)', contentHash:'Hash SHA-256', normalizedPayload:'Dados fiscais normalizados',
   decision:'Decisão', message:'Justificativa / observação', obligationCode:'Código da obrigação', jurisdictionType:'Jurisdição', dueDate:'Vencimento',
   status:'Situação', preparedDocumentId:'ID do documento preparado', entryDate:'Data do lançamento', reason:'Motivo',
-  debitAccountCode:'Conta de débito', creditAccountCode:'Conta de crédito', creditDebitAccountCode:'Conta de débito para crédito fiscal',
+  debitAccountCode:'Conta de débito', creditAccountCode:'Conta de crédito', icmsCreditAccount:'ICMS a recuperar · débito', anticipationAccount:'Conta em que a antecipação foi lançada · crédito', creditDebitAccountCode:'Conta de débito para crédito fiscal',
   creditCreditAccountCode:'Conta de crédito para crédito fiscal',
   expenseAccountCode:'Conta de despesa', accumulatedDepreciationAccountCode:'Depreciação acumulada', workDate:'Data trabalhada',
   rubricCode:'Código da rubrica', quantityMilli:'Quantidade (milésimos)', notes:'Observações', leaveType:'Tipo de afastamento', startsOn:'Início',
@@ -205,10 +205,11 @@ type Choice={value:string;text:string};
 /** Lists of the corporate forms, by field name. */
 const CorporateContext=createContext<Record<string,readonly ListChoice[]>|null>(null);
 const listLabels:Record<string,string>={establishmentId:'Empresa',rulePackCode:'Pacote de regras',requirementCode:'Exigência',documentId:'Documento'};
+const postingKinds:Partial<Record<string,string>>={accountingPayrollPost:'PAYROLL_RUN',accountingFiscalPost:'FISCAL_ASSESSMENT',accountingAdvancePost:'ADVANCE_CREDIT'};
 const ScopeContext=createContext<{scope:Scope;employer:string}|null>(null);
 function choices(scope:Scope,field:string,employer?:string):Choice[]|undefined{
   const r=scope.records;
-  if(['accountingFiscalPost','accountingPayrollPost'].includes(scope.key)&&/Account(Code)?$/.test(field))
+  if(['accountingFiscalPost','accountingPayrollPost','accountingAdvancePost'].includes(scope.key)&&/Account(Code)?$/.test(field))
     return r.chart?.filter(a=>a.active).map(a=>({value:a.accountCode,text:a.accountCode+' · '+a.accountName}));
   if(field==='employeeId')return (r.staff??[]).filter(e=>(!employer||e.employerId===employer)&&(scope.key!=='partnerPay'||e.category==='PRO_LABORE')).map(e=>({value:e.id,text:e.employer+' · '+e.code+' · '+e.category}));
   if(field==='employerId')return r.employers?.map(e=>({value:e.id,text:e.code}));
@@ -233,7 +234,9 @@ function targets(scope:Scope):Choice[]|undefined{
   if(key==='payrollLeaveReview')return r.leaves?.filter(l=>l.status==='requested').map(l=>({value:l.id,text:l.code+' · '+l.start+' · '+titleStatus(l.status)}));
   if(key==='payrollTimeReview')return r.time?.filter(t=>t.status==='pending').map(t=>({value:t.id,text:t.code+' · '+t.date+' · '+t.rubric}));
   if(key==='collectiveAgreementActivate'||key==='collectiveAgreementApprove')return choices(scope,'agreementId');
-  if(key==='fiscalReview')return r.documents?.filter(d=>d.recheck||d.status==='received'||(d.status==='validated'&&d.cancelled)).map(d=>({value:d.id,text:(d.cancelled?'Cancelado · ':'')+d.type+' · '+d.key+' · '+titleStatus(d.status)}));
+  if(key==='fiscalReview')return r.fiscal?.closed?[]:r.documents?.filter(d=>d.status!=='posted'&&!(d.cancelled&&d.status==='rejected'))
+    .sort((a,b)=>Number(awaitsReview(b))-Number(awaitsReview(a)))
+    .map(d=>({value:d.id,text:[d.cancelled?'Cancelado':d.recheck?'Conferir de novo':titleStatus(d.status),d.type+' '+(d.number||d.key),d.date.slice(0,10).split('-').reverse().join('/'),brl(d.gross)].join(' · ')}));
   if(key==='fiscalObligationTransition')return r.obligations?.map(o=>({value:o.id,text:o.obligationCode+' · '+o.dueDate.slice(0,10)}));
   if(key==='fiscalReject'||key==='fiscalApprove')return r.fiscal?.taxes.filter(t=>t.id&&t.status==='requires_review').map(t=>({value:t.id!,text:[t.code,brl(t.tax),t.id!.slice(0,8)].join(' · ')}));
   if(['accountingApprove','accountingPost','accountingReverse'].includes(key))return r.accounting?.entries.map(e=>({value:e.id,text:e.number+' · '+e.description+' · '+titleStatus(e.status)}));
@@ -243,8 +246,8 @@ function targets(scope:Scope):Choice[]|undefined{
     ...(r.reconciliations??[]).filter(row=>row.status==='requires_review'&&!row.stale&&row.outcome==='RECONCILED')
       .map(row=>({value:row.id,text:'Conciliação · '+row.account+' · '+row.id.slice(0,8)}))
   ];
-  if(key==='accountingPayrollPost'||key==='accountingFiscalPost')return r.postingSources
-    ?.filter(src=>src.kind===(key==='accountingPayrollPost'?'PAYROLL_RUN':'FISCAL_ASSESSMENT'))
+  if(postingKinds[key])return r.postingSources
+    ?.filter(src=>src.kind===postingKinds[key])
     .map(src=>({value:src.id,text:src.label+' · '+brl(src.amount)+' · '+src.id.slice(0,8)}));
   if(key==='accountingDepreciate')return r.assets?.map(a=>({value:a.id,text:a.code+' · '+a.description}));
   if(key==='accountingDepreciationApprove'||key==='accountingDepreciationPost')return r.assets?.filter(a=>a.runId).map(a=>({value:a.runId!,text:a.code+' · '+a.description}));
@@ -253,6 +256,7 @@ function targets(scope:Scope):Choice[]|undefined{
     .filter(v=>key==='rulesApprove'?['draft','in_review'].includes(v.status):v.status==='approved')
     .map(v=>({value:v.id,text:a.code+' · v'+v.number+' · '+v.validFrom})));
 }
+const awaitsReview=(d:FiscalDocument)=>!!d.recheck||d.status==='received'||(d.status==='validated'&&!!d.cancelled);
 function ChooseRecord({label,options,value,change}:{label:string;options:Choice[];value:string;change:(v:string)=>void}){
   return <label className="engine-label">{label}<select value={value} onChange={e=>change(e.target.value)}>
     <option value="">Selecione</option>{value&&!options.some(o=>o.value===value)&&<option value={value}>{value}</option>}
@@ -401,6 +405,10 @@ function Operations({scope,view=null,all=false}:{scope?:Scope;view?:string|null;
     if(actionKey==='fiscalReview'&&Array.isArray(current.corrections)&&current.corrections.length&&!String(current.message??'').trim()){
       setError('Informe a justificativa e a fonte das correções.');return;
     }
+    if(actionKey==='fiscalReview'&&reviewed&&!awaitsReview(reviewed)){
+      if(current.decision==='validated'&&reviewed.status==='validated'&&!(current.corrections as FormData[]|undefined)?.length){setError('Altere algum dado da nota antes de validar novamente.');return;}
+      if(!String(current.message??'').trim()){setError('Informe a justificativa para mudar uma nota já conferida.');return;}
+    }
     if(actionKey==='corporateValidate'&&!current.establishmentId){setError('Escolha a empresa do processo.');return;}
     if(actionKey==='corporateReview'&&!documentId){setError('Escolha o documento que será revisado.');return;}
     if(actionKey==='corporateDocument'&&(!current.requirementCode||!current.documentId)){setError('Escolha a exigência e o documento.');return;}
@@ -435,6 +443,7 @@ function Operations({scope,view=null,all=false}:{scope?:Scope;view?:string|null;
   const title=scope?.intent.label||action.label.split(' · ').slice(1).join(' · ')||action.label;
   const records=scope?targets(scope):undefined;
   const reviewed=actionKey==='fiscalReview'?scope?.records.documents?.find(d=>d.id===targetId):undefined;
+  const pendingNotes=scope?.records.documents?.filter(awaitsReview).length??0;
   const ledger=actionKey==='accountingReconcile'?scope?.records.ledger?.filter(l=>l.code===current.accountCode):undefined;
   const ledgerTotal=ledger?.reduce((sum,line)=>sum+BigInt(line.debit)-BigInt(line.credit),0n)??0n;
   const bankTotal=Array.isArray(current.bank)?(current.bank as FormData[]).reduce((sum,line)=>sum+BigInt(String(line.amountCents||'0')),0n):0n;
@@ -445,7 +454,7 @@ function Operations({scope,view=null,all=false}:{scope?:Scope;view?:string|null;
     fiscalFromBatch:['assess','Revisar apuração'],fiscalCalculate:['assess','Revisar apuração'],fiscalApprove:['obligations','Conferir obrigações'],
     payrollEmployee:['time','Conferir ponto e eventos'],payrollTimeReview:['monthly','Preparar folha'],
     payrollCalculate:['close','Revisar folha'],payrollSpecial:['close','Revisar folha'],payrollRunApprove:['close','Conferir fechamento'],
-    accountingFiscalPost:['journal','Revisar lançamentos'],accountingPayrollPost:['journal','Revisar lançamentos'],
+    accountingFiscalPost:['journal','Revisar lançamentos'],accountingPayrollPost:['journal','Revisar lançamentos'],accountingAdvancePost:['journal','Revisar lançamentos'],
     accountingJournal:['journal','Revisar lançamento'],accountingPost:['reconcile','Conferir conciliação'],
     accountingReconcile:['close','Revisar conciliação']
   };
@@ -466,6 +475,11 @@ function Operations({scope,view=null,all=false}:{scope?:Scope;view?:string|null;
       {action.target&&records!==undefined?<ChooseRecord label={actionKey==='payrollEmployee'?'Empregador':'Registro'} value={targetId} options={records} change={id=>{setTargetId(id);setReasons({});setRemember([]);if(actionKey==='fiscalReview')editForm({decision:'validated',message:'',...rememberedChanges(scope?.records.documents?.find(d=>d.id===id)) as FormData});}}/>:action.target&&actionKey.startsWith('corporate')?<Picker label="Processo societário" value={targetId} options={corporate.cases} free
         placeholder={corporate.cases.length?'Buscar por código, empresa ou tipo':'Identificador do processo'}
         change={id=>{setTargetId(id);setDocumentId('');setResult(null);if(actionKey==='corporateDocument')editForm({...current,requirementCode:''});}}/>:action.target&&<label className="engine-label">Identificador do registro<input value={targetId} onChange={e=>setTargetId(e.target.value)} placeholder="Informe o UUID do registro"/></label>}
+      {actionKey==='fiscalReview'&&scope&&!targetId&&!!records?.length&&<p role="status">{pendingNotes
+        ?pendingNotes+(pendingNotes===1?' nota aguarda':' notas aguardam')+' conferência e '+(pendingNotes===1?'aparece':'aparecem')+' primeiro na lista.'
+        :'Todas as notas deste mês já foram conferidas. Escolha uma para corrigir.'}</p>}
+      {reviewed&&!awaitsReview(reviewed)&&<p role="note">Esta nota já foi {reviewed.status==='rejected'?'rejeitada':'validada'}. A mudança exige justificativa e fica registrada no histórico.</p>}
+      {reviewed&&reviewed.status!=='received'&&scope?.records.fiscal?.taxes.some(t=>!['preview','cancelled'].includes(t.status))&&<p role="alert">Este mês já tem apuração registrada. Devolva a apuração para correção em Apurações antes de alterar a nota.</p>}
       {reviewed?.recheck&&<p role="alert">O pacote fiscal mudou. Confira os códigos já registrados e valide novamente para usar a versão vigente.</p>}
       {reviewed?.cancelled&&<p role="alert">Há indicação de cancelamento. Confira a situação oficial antes de rejeitar e informe o motivo. Havendo apuração, regularize a competência primeiro.</p>}
       {reviewVersion&&targetId&&snapshot?.id===targetId&&<section className="engine-result-group">
@@ -482,7 +496,7 @@ function Operations({scope,view=null,all=false}:{scope?:Scope;view?:string|null;
         <input type="file" accept=".json,application/json" onChange={e=>setAttachment(e.target.files?.[0])}/>
       </label>}
       {Object.keys(action.body).length>0&&formData!==null&&typeof formData==='object'&&!Array.isArray(formData)?<CorporateContext.Provider value={actionKey.startsWith('corporate')?corporate.fields:null}><FormEditor label="Dados da operação" value={current} path="" actionKey={actionKey} onChange={editForm}/></CorporateContext.Provider>:null}
-      {reviewed&&scope&&current.decision==='validated'&&<SavedReview key={reviewed.id} doc={reviewed} reasons={reasons} remember={remember}
+      {reviewed&&scope&&current.decision==='validated'&&<SavedReview key={reviewed.id} edit={!!scope.intent.edit&&scope.intent.target===reviewed.id} doc={reviewed} reasons={reasons} remember={remember}
         keep={(index,on)=>{setRemember(prev=>on?[...prev,index]:prev.filter(n=>n!==index));setResult(null);}}
         explain={(index,value)=>{setReasons(prev=>({...prev,[index]:value}));setResult(null);}}
         amount={(label,value,save)=><MoneyField label={label} value={value} allowEmpty onChange={v=>save(String(v))}/>}
@@ -490,7 +504,7 @@ function Operations({scope,view=null,all=false}:{scope?:Scope;view?:string|null;
         update={corrections=>editForm({...current,corrections})}/>}
       </fieldset>
       {actionKey==='payrollSpecial'&&<p role="note">Confira médias, adiantamentos e incidências do pacote aprovado. Sem concessão aprovada, informar os dias gera apenas uma simulação. Com aprovação, deixe os dias em zero e execute uma vez por competência, começando pelo mês de início, porque o IRRF incide sobre o recibo inteiro. Feche as férias antes da folha mensal. No 13º automático, o corte padrão é o fim da competência, salvo projeção anual no pacote da primeira parcela. Para projetar até dezembro, informe 31/12 do ano. A quitação recupera a primeira parcela fechada. Informe manualmente apenas adiantamentos externos.</p>}
-      {records?.length===0&&<p role="status">Nenhum registro elegível para esta ação na competência.</p>}
+      {records?.length===0&&<p role="status">{actionKey!=='fiscalReview'?'Nenhum registro elegível para esta ação na competência.':scope?.records.fiscal?.closed?'A competência fiscal está fechada. As notas não podem ser alteradas.':'Não há notas para corrigir nesta empresa e neste mês. Confira a seleção ou importe os documentos.'}</p>}
       {actionKey==='accountingReconcile'&&<section className="engine-result-group">
         <h3>Razão da conta selecionada</h3>
         <p>Informe a identificação e a data de cada movimento do extrato. Use valores positivos para débitos no razão e negativos para créditos. Ao substituir, informe o motivo.</p>

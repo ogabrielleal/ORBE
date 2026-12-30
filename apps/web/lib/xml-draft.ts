@@ -37,7 +37,8 @@ function product(det:Element,operation:string,origin:string,destination:string){
   const net=BigInt(gross||0)+additions-BigInt(money(prod,'vDesc')||0);
   if(net<0n)throw new Error('Desconto maior que o valor do item.');
   Object.assign(meta,{...codes,origin,destination,operation,cfop:field(prod,'CFOP'),ncm:field(prod,'NCM'),cest:field(prod,'CEST'),
-    cst:field(icms,'CST'),csosn:field(icms,'CSOSN'),...(field(icms,'orig')?{goodsOrigin:field(icms,'orig')}:{})});
+    cst:field(icms,'CST'),csosn:field(icms,'CSOSN'),...(field(icms,'orig')?{goodsOrigin:field(icms,'orig')}:{}),
+    ...(field(first(tax,'IPI'),'CST')?{ipiCst:field(first(tax,'IPI'),'CST')}:{})});
   return {...line,...amounts,description:field(prod,'xProd'),sku:field(prod,'cProd'),...(/^\d+$/.test(field(prod,'cEAN'))?{gtin:field(prod,'cEAN')}:{}),unit:field(prod,'uCom'),
     quantityMilli:decimal(field(prod,'qCom'),3),grossCents:gross?net.toString():'',icmsBaseCents:money(icms,'vBC'),
     pisBaseCents:money(first(tax,'PIS'),'vBC'),cofinsBaseCents:money(first(tax,'COFINS'),'vBC'),
@@ -113,9 +114,12 @@ export function xmlDraft(xml:string,period:string,cnpj:string){
   if(isNfe){
     const total=first(root,'ICMSTot'),items=all(root,'det').map(det=>product(det,field(ide,'natOp'),field(issuer,'UF'),field(recipient,'UF')));
     if(!items.length||items.length>990||!money(total,'vNF')||items.some(i=>!i.grossCents))throw new Error('Confira os itens e o total do XML.');
-    draft.grossAmountCents=money(total,'vNF');
+    const invoice=BigInt(money(total,'vNF')),sum=(keys:string[])=>items.reduce((n,i)=>keys.reduce((v,k)=>v+BigInt(String((i as FormData)[k]??'')||0),n),0n);
+    // IPI and ICMS-ST are charged on top. They are in the total of the invoice, not in the value of the operation.
+    const value=sum(['grossCents']),onTop=sum(['ipiCents','icmsStCents']),apart=onTop>0n&&value+onTop===invoice;
+    draft.grossAmountCents=String(apart?value:invoice);
     draft.taxAmountCents=money(total,'vTotTrib')||'0';
-    draft.normalizedPayload={items,xmlOrigin:true,crt:field(issuer,'CRT'),...(field(issuer,'tpRegimeIBSCBS')?{reformRegime:field(issuer,'tpRegimeIBSCBS')}:{}),idDest:field(ide,'idDest')};
+    draft.normalizedPayload={items,xmlOrigin:true,...(apart?{invoiceTotalCents:String(invoice)}:{}),crt:field(issuer,'CRT'),...(field(issuer,'tpRegimeIBSCBS')?{reformRegime:field(issuer,'tpRegimeIBSCBS')}:{}),idDest:field(ide,'idDest')};
   }else{
     const line=newTaxItem(),amount=money(root,national?'vServ':'ValorServicos');
     if(!amount)throw new Error('Valor do serviço ausente no XML.');

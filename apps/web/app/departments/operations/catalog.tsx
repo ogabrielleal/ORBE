@@ -6,6 +6,8 @@ import {available,classSource,displayNcm,loadCatalog,ncmSource,searchCatalog,typ
 import {catalogAction,type FormData} from '@/lib/department-actions';
 import {brl,type Records} from './reports';
 import {Decisions} from './decisions';
+import {LocalRatesPanel} from './local-rates';
+import {LegalSearch} from './legal-search';
 import s from './catalog.module.css';
 
 const date=(day:string)=>day.split('-').reverse().join('/');
@@ -62,7 +64,7 @@ type Checks={simple2026:boolean;checks:{id:string;code:string;pack:string;versio
 export function CatalogPanel({records,tenant,demo}:{records:Records;tenant:string;demo:boolean}){
   const auth=useAuth(),company=records.company,guide=records.guidance;
   const [review,show]=useState<Checks>(),[failed,fail]=useState(false);
-  const [tab,select]=useState<'search'|'company'|'decisions'|'checks'>('search');
+  const [tab,select]=useState<'search'|'rates'|'laws'|'company'|'decisions'|'checks'>('search');
   const month=records.competence;
   useEffect(()=>{
     if(!company||demo)return;
@@ -78,11 +80,15 @@ export function CatalogPanel({records,tenant,demo}:{records:Records;tenant:strin
     <header><h3>Catálogo fiscal</h3><span>{records.fiscal?.regime} · {month}</span></header>
     <div className={s.bar}>
       <button type="button" aria-pressed={tab==='search'} onClick={()=>select('search')}>Tabelas oficiais</button>
+      <button type="button" aria-pressed={tab==='rates'} onClick={()=>select('rates')}>ICMS e ISS</button>
+      <button type="button" aria-pressed={tab==='laws'} onClick={()=>select('laws')}>Legislação</button>
       <button type="button" aria-pressed={tab==='company'} onClick={()=>select('company')}>Produtos da empresa</button>
       <button type="button" aria-pressed={tab==='decisions'} onClick={()=>select('decisions')}>Decisões salvas</button>
       <button type="button" aria-pressed={tab==='checks'} onClick={()=>select('checks')}>Conferir regras</button>
     </div>
     {tab==='search'&&<CatalogSearch day={month+'-01'}/>}
+    {tab==='rates'&&<LocalRatesPanel day={month+'-01'}/>}
+    {tab==='laws'&&<LegalSearch key={company?.id} day={month+'-01'} state={company?.state} tenant={tenant} regime={records.fiscal?.regime}/>}
     {tab==='company'&&<div className={s.panel}>
       <h4>{guide?guide.pack+' · versão '+guide.version:'Sem pacote vigente'} · {linked.length} classificação(ões)</h4>
       {!linked.length&&<p className={s.notice}>Nenhum produto vinculado a uma regra com descrição e NCM. Cadastre a classificação no pacote e encaminhe a versão para revisão.</p>}

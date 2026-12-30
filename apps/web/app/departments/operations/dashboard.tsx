@@ -15,6 +15,7 @@ import { Advance, ExamplePay, ExampleFinance, cents } from './pay-tools';
 import {SiegQueue} from './sieg-queue';
 import { CatalogPanel } from './catalog';
 import { PeriodWorkflow } from './period-workflow';
+import { Advances, type AdvancePaid } from './advances';
 import {revenueWindow, type ActionKey } from '../../../lib/department-actions';
 import s from './dashboard.module.css';
 
@@ -68,7 +69,7 @@ function ReviewPanel({data,section,open,go}:{data:Records;section:string;open:(i
     {(close||section==='integrations')&&!state.closed&&sources.length>0&&<>
       <h3>Origens sem lançamento</h3>
       <div className={s.command}>{sources.map(src=><button key={src.id} onClick={()=>open({
-        key:src.kind==='PAYROLL_RUN'?'accountingPayrollPost':'accountingFiscalPost',target:src.id})}>
+        key:src.kind==='PAYROLL_RUN'?'accountingPayrollPost':src.kind==='ADVANCE_CREDIT'?'accountingAdvancePost':'accountingFiscalPost',target:src.id})}>
         Integrar {src.label} · {brl(src.amount)}</button>)}</div>
     </>}
     {(close||section==='statements')&&data.statements?.map(st=>
@@ -91,7 +92,8 @@ function ReviewPanel({data,section,open,go}:{data:Records;section:string;open:(i
 
 export const departments={fiscal:modules.fiscal.title,accounting:modules.accounting.title,payroll:modules.payroll.title};
 type Fiscal={taxes:Tax[];regime?:string;pack?:string;jurisdictionType?:string;jurisdictionCode?:string;version?:number;notices:string[];closed:boolean;documents:number;gross:string;batches:number;validated:number;needsRevenue?:boolean;needsPayroll?:boolean;needsSublimit?:boolean};
-type Data=Records & {fiscal?:Fiscal;defaults?:Office};
+type Balance={code:string;opening:string;debits:string;credits:string;due:string;closing:string;waiting:string[]};
+type Data=Records & {fiscal?:Fiscal;defaults?:Office;balances?:Balance[];advances?:AdvancePaid[]};
 type History={rbt12Cents?:string;fs12Cents?:string;sublimitStatus?:string};
 export type Scope={demo:boolean;intent:Intent;records:Data;tenant:string;office:Office;month:string;key:ActionKey;department:Department;history:History;line?:Tax;cancel:()=>void;next:(id:string)=>void;setBusy:(busy:boolean)=>void};
 const endpoint='/tenants/current/department-dashboard/';
@@ -215,7 +217,7 @@ function PayTaxes({runs,go}:{runs:Run[];go:(id:string)=>void}){
       <button key={key} onClick={()=>go('taxes')}><span>{label}</span><b>{brl(payrollTax(items,key))}</b></button>)}</section>;
 }
 
-function Taxes({data,open}:{data:Fiscal;open?:(tax:Tax)=>void}){
+function Taxes({data,balances=[],open,children}:{children?:ReactNode;data:Fiscal;balances?:Balance[];open?:(tax:Tax)=>void}){
   const [filter,setFilter]=useState('all');
   const [index,setIndex]=useState(0);
   const rows=data.taxes.filter(t=>filter==='all'||(filter==='preview')===(t.status==='preview'));
@@ -239,6 +241,11 @@ function Taxes({data,open}:{data:Fiscal;open?:(tax:Tax)=>void}){
         {open&&current.status==='preview'&&<button className={s.primary} onClick={()=>open(current)}>Conferir apuração</button>}
       </aside>
     </div>:<p className={s.empty}>{data.taxes.length?'Nenhum valor neste filtro.':data.closed?'Sem apurações registradas.':!data.validated?'Receba e valide um lote para calcular os impostos.':'Nenhum tributo calculado. Confira os dados abaixo.'}</p>}
+    {balances.length>0&&<><h3>Saldo com os meses anteriores</h3>
+      <p>O crédito que sobra em um mês reduz o imposto do seguinte. {balances.some(b=>b.waiting.length)?'Há saldo provisório, porque um mês anterior ainda está aberto.':''}</p>
+      <div className={s.gridScroll}><table aria-label="Saldo com os meses anteriores"><thead><tr><th>Tributo</th><th>Saldo anterior</th><th>Débitos</th><th>Créditos</th><th>A pagar</th><th>Saldo para o próximo mês</th></tr></thead>
+        <tbody>{balances.map(b=><tr key={b.code}><td>{b.code}{b.waiting.length?' · provisório':''}</td>{[b.opening,b.debits,b.credits,b.due,b.closing].map((v,i)=><td key={i} data-money>{brl(v)}</td>)}</tr>)}</tbody></table></div></>}
+    {children}
     {data.notices.length>0&&<div className={s.notices}><strong>Para conferir</strong><ul>{data.notices.map(n=><li key={n}>{n}</li>)}</ul></div>}
   </section>;
 }
@@ -505,7 +512,8 @@ export function Dashboard({department,render}:{department:Department;render:(sco
             {section==='overview'&&department==='accounting'&&<section className={s.box}><h3>Movimentação por conta</h3>
               {shown.accounting?.accounts.slice(0,5).map(a=><button key={a.code} className={s.account} onClick={()=>go('balance')}><span>{a.code} · {a.name}</span><b>{brl(BigInt(a.debit)-BigInt(a.credit))}</b></button>)}
               {!shown.accounting?.accounts.length&&<p>Sem lançamentos postados nesta competência.</p>}</section>}
-            {f&&['overview','taxes','assess','close'].includes(section)&&<Taxes data={f} open={selected?line=>void operate({key:'fiscalFromBatch'},line):undefined}/>}
+            {f&&['overview','taxes','assess','close'].includes(section)&&<Taxes data={f} balances={shown.balances} open={selected?line=>void operate({key:'fiscalFromBatch'},line):undefined}>
+              {!demo&&<Advances rows={shown.advances??[]} tenant={tenant} closed={f.closed} done={overview}/>}</Taxes>}
             {section==='unions'&&<p className={s.caption}>Confira a categoria, a vigência, as progressões por tempo de serviço e os adicionais. Biênios, triênios e quinquênios dependem das regras do instrumento cadastrado.</p>}
             {department==='accounting'&&!demo&&<ReviewPanel data={shown} section={section} open={operate} go={go}/>}
             {section==='close'&&<p className={s.caption}>Confira os registros pendentes antes de aprovar ou fechar a competência.</p>}

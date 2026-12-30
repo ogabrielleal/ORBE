@@ -77,3 +77,14 @@ test('NFS-e ABRASF só aceita confirmação vinculada à mesma nota e ao prestad
   assert.throws(()=>scan(xml.replace('Numero>1','Numero>2'),{model:'NFSE'}));
   assert.throws(()=>scan(xml.replace(issuer,buyer),{model:'NFSE'}));
 });
+test('NF-e com IPI e ICMS-ST por fora guarda o total da nota e a soma dos itens',()=>{
+  const id='352702'+issuer+'55'+'1'.repeat(22);
+  const nfe=(total:string)=>'<NFe><infNFe Id="NFe'+id+'"><ide><tpAmb>1</tpAmb><mod>55</mod><nNF>1</nNF><dhEmi>2027-02-10</dhEmi><natOp>COMPRA</natOp></ide>'+
+    '<emit><CNPJ>'+issuer+'</CNPJ><CRT>3</CRT></emit><dest><CNPJ>'+buyer+'</CNPJ></dest><det><prod><xProd>Mesa</xProd><CFOP>5101</CFOP><vProd>100.00</vProd></prod>'+
+    '<imposto><ICMS><ICMS10><CST>10</CST><vBC>100.00</vBC><vICMS>18.00</vICMS><vICMSST>7.00</vICMSST></ICMS10></ICMS><IPI><IPITrib><CST>50</CST><vBC>100.00</vBC><vIPI>5.00</vIPI></IPITrib></IPI></imposto></det>'+
+    '<total><ICMSTot><vNF>'+total+'</vNF></ICMSTot></total></infNFe></NFe>';
+  const load=(total:string)=>scan(nfe(total),{model:'NFE',role:'CnpjDest'},buyer).invoice;
+  const invoice=load('112.00')!,payload=invoice.normalizedPayload as any;
+  assert.deepEqual([invoice.grossAmountCents,payload.invoiceTotalCents,payload.items[0].ipiCents,payload.items[0].metadata.ipiCst],['10000','11200','500','50']);
+  assert.equal(load('113.00'),undefined);
+});

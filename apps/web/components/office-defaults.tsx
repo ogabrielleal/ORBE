@@ -54,6 +54,16 @@ export function withDefaults(key:ActionKey,office?:Office) {
   return body;
 }
 
+const creditTaxes=['ICMS','IPI','PIS','COFINS','IBS','CBS'];
+/** Amount in reais. Keeps what is being typed and stores cents. */
+function Reais({label,value,save}:{label:string;value:string;save:(value:string)=>void}){
+  const [typed,type]=useState('');
+  const cents=(text:string)=>{const [whole='',part='']=text.split(',');return whole||part?String(BigInt(whole||'0')*100n+BigInt(part.padEnd(2,'0'))):'';};
+  return <label className="engine-label">{label}<input inputMode="decimal" placeholder="0,00"
+    value={cents(typed)===value?typed:value?(BigInt(value)/100n)+','+String(BigInt(value)%100n).padStart(2,'0'):''}
+    onChange={e=>{const text=e.target.value;if(/^\d{0,12}(,\d{0,2})?$/.test(text)){type(text);save(cents(text));}}}/></label>;
+}
+
 export function OfficeDefaults({tenant,busy,onSelect,selectedId,onSaving,department}:{department?:Department;selectedId?:string;onSaving?:(busy:boolean)=>void;tenant:string;busy:boolean;onSelect:(o?:Office)=>void}){
   const auth=useAuth();
   const params=useSearchParams();
@@ -190,7 +200,14 @@ export function OfficeDefaults({tenant,busy,onSelect,selectedId,onSaving,departm
         {pick('jurisdictionCode','Local da jurisdição',jurisdiction,{free:true})}
         </div>
       </details>
-      <div>      </div></>}
+      <details>
+        <summary style={{cursor:'pointer'}}>Saldo credor inicial · {draft.openingCreditMonth||'não informado'}</summary>
+        <p>Use só se a empresa já tinha crédito antes do primeiro mês apurado no ORBE. Depois disso, o saldo passa de um mês para o outro automaticamente.</p>
+        <div className="engine-department-grid">
+          <label className="engine-label">Mês em que o saldo começa a valer<input type="month" value={draft.openingCreditMonth??''} onChange={e=>set('openingCreditMonth',e.target.value)}/></label>
+          {creditTaxes.map(tax=><Reais key={(active?.id??'')+tax} label={'Saldo de '+tax+' (R$)'} value={draft['openingCredit'+tax+'Cents']??''} save={v=>set('openingCredit'+tax+'Cents',v)}/>)}
+        </div>
+      </details></>}
       {shows('accounting')&&<>
       <h3>Contas para lançamentos</h3>
       <div className="engine-department-grid">

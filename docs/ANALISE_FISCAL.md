@@ -14,6 +14,17 @@ A análise vale para NF-e, NFC-e e CF-e. Ela é obrigatória para validar docume
 
 Depois da aprovação, a próxima nota igual já vem com a correção preenchida. A pessoa responsável ainda valida a nota.
 
+## Corrigir ou editar uma nota
+
+Abra a nota em **Documentos e lotes** e escolha **Corrigir e validar** ou **Editar dados da nota**. Também dá para começar pelo botão **Corrigir e validar** da rotina. A lista mostra primeiro as notas que aguardam conferência e depois as já conferidas.
+
+- **O que pode ser editado:** descrição, código, unidade, quantidade, natureza, códigos fiscais, valor do item, bases e impostos. A soma dos itens precisa continuar igual ao total.
+- **O que não muda:** chave, data, participantes, total da nota e o XML original.
+- **Nota já validada ou rejeitada:** exige justificativa. O histórico guarda o valor anterior, o novo e quem alterou.
+- **Quando é recusado:** mês fechado, nota cancelada ou mês com apuração. Devolva a apuração para correção antes.
+
+**Destino da compra:** nas entradas, informe se é revenda, insumo, uso e consumo ou ativo. Isso define crédito de ICMS, antecipação e DIFAL. Na Bahia, veja as [regras do estado](REGRAS_2027.md#bahia).
+
 ## Quando a decisão é reutilizada
 
 Todas as condições precisam ser iguais: empresa, produto (GTIN ou código interno), descrição, modelo do documento, natureza da operação, regime, UFs de origem e destino e códigos informados na nota (os mesmos de antes ou já corrigidos). Nas compras, o fornecedor também faz parte da identificação.

@@ -89,7 +89,12 @@ Estas opções são explícitas. Um pacote já aprovado continua com o resultado
 | `taxSource` | Regras de ICMS e ISS | `DOCUMENT` usa o imposto da nota e confere a alíquota. `rateBps` é o máximo aceito. Só funciona na apuração por lote. |
 | `stateRates` | Regra de ICMS com `taxSource` | UF da empresa e alíquotas internas e interestaduais aceitas. `reduced` lista os destinos com alíquota menor. |
 | `sublimitStatus` | Regras fora do DAS | `WITHIN` vale enquanto ICMS e ISS estão no DAS. `EXCEEDED` vale para empresa impedida. |
-| `purchaseDifal` | Regra `DIFAL` de compras | UF, alíquotas internas aceitas e alíquota de importados. `internalRateBps` é a geral, usada quando a revisão não informa outra. Só funciona na apuração por lote. |
+| `purchaseDifal` | Regra `DIFAL` de compras | UF, alíquotas internas aceitas e alíquota de importados. `internalRateBps` é a geral, usada quando a revisão não informa outra. Só funciona na apuração por lote. Com `reduced`, usa 7% para as origens listadas. Com `useOnly`, cobra só em uso, consumo e ativo. Com `doubleBase`, usa a base dupla. |
+| `purchaseAdvance.partial` | Regra `ANTECIPACAO` | Cobra a antecipação parcial na revenda. `presumedCredit` desconta a alíquota interestadual, e `onTimeDiscountBps` só informa o desconto por pagar no prazo. `loads` lista a carga menor por NCM, com base legal e fim da vigência. Ela só vale quando a revisão confirma em `internalRateBps`. |
+| `match.destination` | Regras `DIFAL` e `ANTECIPACAO` | Uma regra por estado do comprador. |
+| `stateRates.others.internalBps` | Regra `ICMS` | Aceita número ou `{bps, from, to}`. A data da nota escolhe a alíquota. |
+| `purchaseAdvance` | Regra `ANTICIPATION_TOTAL` de compras | UF, alíquotas internas aceitas e alíquota de importados. O IVA-ST vem da revisão da nota, em `stMarginBps`. Só funciona na apuração por lote. |
+| `saleSubstitution` | Regra `MVA_ST` de vendas | UF e alíquotas internas usadas para conferir o ICMS-ST da nota. Só funciona na apuração por lote. |
 | `OUTROS` em `dasSharesBps` | Regra `SIMPLES_PROGRESSIVE` | Soma dos tributos que o pacote não separa. |
 | `minimumRateBps` | Regra de ISS com `taxSource` | Alíquota mínima aceita. |
 | `NO_INCIDENCE` | Método de regra fiscal | Declara que a operação não gera débito nem crédito do tributo, como compras no DAS. Exige `taxCode`, `match.operation` e a justificativa em `description`, que fica na memória de cálculo. |

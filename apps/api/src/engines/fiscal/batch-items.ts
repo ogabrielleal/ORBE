@@ -12,11 +12,13 @@ export interface BatchDocument {
   gross:string;
   status:string;
   payload:Record<string,unknown>;
+  /** Date of the invoice. It chooses between rates that change during the period. */
+  issued?:string|null;
 }
 type Inputs={taxCode?:string;rbt12Cents?:Cents;fs12Cents?:Cents;sublimitStatus?:SublimitStatus};
 
-/** State and city taxes. They never explain why a federal tax has no rule for the operation. */
-const localTaxes=['ICMS','ISS','DIFAL','ANTECIPACAO','ICMS_ST'];
+/** Taxes read from the invoice. They never explain why another tax has no rule for the operation. */
+const localTaxes=['ICMS','ISS','IPI','DIFAL','ANTECIPACAO','ICMS_ST'];
 const bases:Record<string,string>={IBS:'reformBaseCents',CBS:'reformBaseCents',IS:'isBaseCents',
   ICMS:'icmsBaseCents',PIS:'pisBaseCents',COFINS:'cofinsBaseCents',IPI:'ipiBaseCents',ISS:'issBaseCents'};
 
@@ -91,24 +93,35 @@ export function batchItems(documents:BatchDocument[],inputs:Inputs,scope?:{pack:
       }
       const where='no item '+(index+1)+' do documento '+doc.id;
       const outside=inputs.sublimitStatus?{sublimitStatus:inputs.sublimitStatus}:{};
-      if(code==='ICMS'&&metadata.operation==='COMPRA'&&part.metadata?.stMarginBps!==undefined&&substitutionAnswer(part)==='YES')
+      // Each state has its own rule of DIFAL and anticipation. A rule without a state is the only one of the pack.
+      const local=(kind:'purchaseDifal'|'purchaseAdvance',list=selectors)=>list?.filter(r=>r[kind]&&r.match?.operation===metadata.operation)??[];
+      const here=<T extends {match?:{destination?:string}}>(rules:T[])=>rules.find(r=>!r.match?.destination||r.match.destination===metadata.destination?.toUpperCase());
+      if(code==='ICMS'&&metadata.operation==='COMPRA'&&part.metadata?.stMarginBps!==undefined&&substitutionAnswer(part)==='YES'
+        &&inputs.sublimitStatus&&!here(local('purchaseAdvance',scope?.pack.rules.filter(r=>appliesTo(r,inputs.sublimitStatus)))))
         throw new Error('Confira o item '+(index+1)+' do documento '+doc.id+'. A antecipação do ICMS ainda não tem regra para empresa impedida de usar o DAS.');
       if(scope&&selectors?.some(r=>r.taxSource)&&!exempt){
         const rule=selectRule(selectors,{...metadata,regimeCode:scope.regime});
         if(rule.taxSource){
           const {base:owed,due,stated:values}=readStatedTax(rule,part,line,'no item '+(index+1)+' do documento '+doc.id);
-          return {lineId:doc.id+'-'+(index+1),ruleCode:'',amountCents:asCents(owed),metadata,documentTaxCents:asCents(due),stated:values,
+          return {lineId:doc.id+'-'+(index+1),ruleCode:'',amountCents:asCents(owed),metadata,documentTaxCents:asCents(due),stated:doc.issued?{...values,issuedOn:doc.issued.slice(0,10)}:values,
             ...(inputs.sublimitStatus?{sublimitStatus:inputs.sublimitStatus}:{})};
         }
       }
-      const interstate=selectors?.find(r=>r.purchaseDifal&&r.match?.operation===metadata.operation);
+      const statewide=[...local('purchaseDifal'),...local('purchaseAdvance')];
+      if(statewide.length&&!here(statewide)){
+        if(!metadata.destination)throw new Error('Informe a UF de destino '+where+' para conferir '+(code==='DIFAL'?'o DIFAL':'a antecipação do ICMS')+'.');
+        // Outside the Simples these taxes were only surveyed for some states. The pack lists them as pending.
+        if(scope?.regime!=='SIMPLES'||inputs.sublimitStatus==='EXCEEDED')return null;
+        throw new Error('Confira a UF da nota. O pacote só tem '+(code==='DIFAL'?'o DIFAL':'a antecipação')+' de '+statewide.map(r=>r.match!.destination).join(' e ')+'.');
+      }
+      const interstate=here(local('purchaseDifal'));
       if(interstate){
-        const {base:value,difal}=readPurchaseDifal(interstate,part,line,where,scope!.pack.rules.some(r=>r.purchaseAdvance&&r.match?.operation===metadata.operation));
+        const {base:value,difal}=readPurchaseDifal(interstate,part,line,where,!!here(local('purchaseAdvance',scope!.pack.rules)));
         return {lineId:doc.id+'-'+(index+1),ruleCode:'',amountCents:asCents(value),metadata,difal,...(inputs.sublimitStatus?{sublimitStatus:inputs.sublimitStatus}:{})};
       }
-      const early=selectors?.find(r=>r.purchaseAdvance&&r.match?.operation===metadata.operation);
+      const early=here(local('purchaseAdvance'));
       if(early){
-        const {base:value,advance}=readAdvance(early,part,line,where);
+        const {base:value,advance}=readAdvance(early,part,line,where,doc.issued?.slice(0,10));
         return {lineId:doc.id+'-'+(index+1),ruleCode:'',amountCents:asCents(value),metadata,advance,...outside};
       }
       const substitute=selectors?.find(r=>r.saleSubstitution&&r.match?.operation===metadata.operation);
