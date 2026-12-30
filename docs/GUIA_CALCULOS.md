@@ -88,6 +88,9 @@ Estas opções são explícitas. Um pacote já aprovado continua com o resultado
 | `creditSource` | Regra `CREDIT` | `DOCUMENT` usa o valor destacado pelo fornecedor do Simples. Sem o valor, ou acima da alíquota regular, o cálculo para. |
 | `taxSource` | Regras de ICMS e ISS | `DOCUMENT` usa o imposto da nota e confere a alíquota. `rateBps` é o máximo aceito. Só funciona na apuração por lote. |
 | `stateRates` | Regra de ICMS com `taxSource` | UF da empresa e alíquotas internas e interestaduais aceitas. `reduced` lista os destinos com alíquota menor. |
+| `sublimitStatus` | Regras fora do DAS | `WITHIN` vale enquanto ICMS e ISS estão no DAS. `EXCEEDED` vale para empresa impedida. |
+| `purchaseDifal` | Regra `DIFAL` de compras | UF, alíquotas internas aceitas e alíquota de importados. `internalRateBps` é a geral, usada quando a revisão não informa outra. Só funciona na apuração por lote. |
+| `OUTROS` em `dasSharesBps` | Regra `SIMPLES_PROGRESSIVE` | Soma dos tributos que o pacote não separa. |
 | `minimumRateBps` | Regra de ISS com `taxSource` | Alíquota mínima aceita. |
 | `NO_INCIDENCE` | Método de regra fiscal | Declara que a operação não gera débito nem crédito do tributo, como compras no DAS. Exige `taxCode`, `match.operation` e a justificativa em `description`, que fica na memória de cálculo. |
 

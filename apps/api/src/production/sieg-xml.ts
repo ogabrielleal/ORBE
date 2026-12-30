@@ -63,7 +63,7 @@ function item(det:any,model:Model,operation:string,origin?:string,destination?:s
   return {grossCents:String(net),description:cte?'Transporte · '+operation:p?.xProd,sku:p?.cProd,gtin:/^\d+$/.test(p?.cEAN??'')?p.cEAN:undefined,
     quantityMilli:number(p?.qCom,3),unit:p?.uCom,
     icmsBaseCents:number(field(icms,'vBC')),icmsCents:number(field(icms,'vICMS')),
-    icmsSimplesCents:number(field(icms,'vCredICMSSN')),icmsStCents:sum(field(icms,'vICMSST'),field(icms,'vFCPST')),
+    icmsSimplesCents:number(field(icms,'vCredICMSSN')),icmsStBaseCents:number(field(icms,'vBCST')),icmsStCents:sum(field(icms,'vICMSST'),field(icms,'vFCPST')),
     icmsDifalCents:sum(field(tax?.ICMSUFDest,'vICMSUFDest'),field(tax?.ICMSUFDest,'vFCPUFDest')),icmsFcpCents:sum(field(icms,'vFCP')),
     pisBaseCents:number(field(tax?.PIS,'vBC')),pisCents:number(field(tax?.PIS,'vPIS')),
     cofinsBaseCents:number(field(tax?.COFINS,'vBC')),cofinsCents:number(field(tax?.COFINS,'vCOFINS')),
@@ -71,7 +71,7 @@ function item(det:any,model:Model,operation:string,origin?:string,destination?:s
     reformBaseCents:number(group?.vBC),ibsCents:number(group?.vIBS),cbsCents:number(group?.gCBS?.vCBS),
     ibsSimplesCents:number(field(reform?.gTribSN,'vIBSSN')),cbsSimplesCents:number(field(reform?.gTribSN,'vCBSSN')),
     isBaseCents:number(tax?.IS?.vBCIS),isCents:number(tax?.IS?.vIS),
-    metadata:{operation,origin,destination,cfop:cte?det.ide?.CFOP:p?.CFOP,ncm:p?.NCM,cest:p?.CEST,cst:field(icms,'CST'),
+    metadata:{operation,origin,destination,cfop:cte?det.ide?.CFOP:p?.CFOP,ncm:p?.NCM,cest:p?.CEST,cst:field(icms,'CST'),goodsOrigin:field(icms,'orig')||undefined,
       csosn:field(icms,'CSOSN'),reformCst:reform?.CST,taxClass:reform?.cClassTrib,isClass:tax?.IS?.cClassTribIS}};
 }
 function cancellation(tree:any,model:Model):ReadXml{

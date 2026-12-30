@@ -15,8 +15,8 @@ O adiamento para 1º de março vem de um acordo homologado no STF em 21/12/2026,
 
 | Arquivo | Conteúdo | O que impede o uso |
 |---|---|---|
-| `simples-jan-fev` | Anexos I e III até R$ 3,6 milhões, sem divisão por tributo | Ato do CGSN sobre a partilha e anexo da produção própria |
-| `simples-mar-dez` | Anexos I e III de 2027 e 2028, até R$ 4,8 milhões | Validação fiscal |
+| `simples-jan-fev` | Anexos I e III até R$ 3,6 milhões, só com ICMS e ISS separados. DIFAL, ISS retido e ICMS e ISS fora do DAS | Ato do CGSN sobre a partilha e anexo da produção própria |
+| `simples-mar-dez` | Anexos I e III de 2027 e 2028, até R$ 4,8 milhões. DIFAL, ISS retido e ICMS, ISS e IBS fora do DAS | Validação fiscal |
 | `presumido-jan-fev` | IRPJ, CSLL, PIS de 0,65% e Cofins de 3% | Validação fiscal |
 | `presumido-mar-dez` | IRPJ, CSLL, CBS e IBS | Validação fiscal |
 | `real-jan-fev` | IRPJ, CSLL, PIS de 1,65% e Cofins de 7,6% | Definir quais serviços tomados são insumo |
@@ -29,9 +29,36 @@ O adiamento para 1º de março vem de um acordo homologado no STF em 21/12/2026,
 - **Produção própria:** passa do Anexo II para o Anexo I. O Anexo II fica só para produto da Zona Franca de Manaus com IPI mantido, sem regra no pacote.
 - **Acima de R$ 3,6 milhões:** informe se ICMS, ISS e IBS ainda são recolhidos no DAS.
   - **Recolhidos no DAS:** esses tributos usam a alíquota efetiva da 5ª faixa, e os federais, a da 6ª.
-  - **Fora do DAS:** só os federais entram. Use quando a empresa estiver impedida, mesmo que a receita de 12 meses seja menor. A apuração de ICMS, ISS e IBS que saem do DAS não está no pacote.
+  - **Fora do DAS:** só os federais entram. Use quando a empresa estiver impedida, mesmo que a receita de 12 meses seja menor. O ICMS, o ISS e o IBS são apurados à parte, como na próxima seção. A CBS continua no DAS.
 - **Quando a empresa fica impedida:** no mês seguinte, se a receita do ano passar do limite em mais de 20%. No ano seguinte, se passar em até 20%. O sistema não decide isso sozinho.
 - **ISS:** para em 5%, e o excesso vai para os outros tributos. A divisão na 6ª faixa precisa de confirmação fiscal.
+
+## Simples: o que fica fora do DAS
+
+| Situação | O que o sistema faz |
+|---|---|
+| Cliente reteve todo o ISS | Retira a parcela do ISS do DAS daquela nota |
+| Venda com ICMS já pago por substituição (CSOSN 500) | Retira a parcela do ICMS do DAS daquele item |
+| Compra de outro estado | Calcula o DIFAL, como tributo separado |
+| Empresa impedida de recolher ICMS e ISS no DAS | Apura ICMS e ISS pela nota e IBS de 0,1% desde março. Dá crédito de ICMS e IBS nas compras e não calcula o DIFAL de compras |
+
+- **Situação da empresa:** informe no painel se ICMS, ISS e IBS estão fora do DAS. O fechamento confere se o DAS e os outros tributos usaram a mesma situação e exige o que faltar.
+- **IBS da empresa impedida:** a nota precisa da classificação tributária e da base de IBS e CBS. Nas compras, o crédito segue o regime do fornecedor, como no Presumido e no Real.
+- **Crédito de IBS:** a LC 214, art. 47, § 9º, veda crédito a quem paga IBS e CBS no Simples. O pacote dá o crédito porque, nesse caso, o IBS é pago por fora. O Jurídico precisa confirmar.
+- **Retenção parcial de ISS:** o cálculo para até a conferência.
+- **Janeiro e fevereiro:** o desconto já funciona, porque a parcela de ICMS e de ISS é igual na tabela antiga e na nova.
+- **Exportação, isenção e ISS fixo:** o desconto no DAS não é calculado.
+
+### DIFAL nas compras
+
+Em São Paulo, é a alíquota interna menos a interestadual, vezes o valor da compra. Vale para revenda, insumo, uso e consumo e ativo, mesmo que o fornecedor seja do Simples. O pagamento é em guia própria, até o fim do segundo mês depois da entrada.
+
+- **Alíquota interestadual:** 12%, ou 4% para importados.
+- **Alíquota interna:** 18%, a geral do estado, até alguém informar a do produto na revisão da nota. O painel avisa quantos itens usaram a geral.
+- **Fica em zero, com aviso:** mercadoria com substituição, isenta, imune, suspensa ou não tributada na origem. Nesses casos, confira a antecipação ou a tributação em SP.
+- **Empresa de outro estado:** o cálculo para.
+- **Venda a consumidor final de outro estado:** a SEFAZ/SP entende que o Simples não recolhe esse DIFAL.
+- **Base legal:** o STF (Tema 1284) exige lei estadual, segundo o [acórdão reproduzido pelo TJGO](https://www.tjgo.jus.br/images/img/CCS/docs/Tema_1284_STF_1.pdf). O Jurídico precisa confirmar a cobrança.
 
 ## CSLL
 
@@ -93,7 +120,7 @@ O pacote usa o valor da nota e confere se a alíquota existe na lei. Ele não es
 
 - IPI e Imposto Seletivo.
 - ICMS de empresas de outros estados.
-- No Simples: ICMS e ISS que saem do DAS, DIFAL, antecipação e desconto do ISS retido pelo cliente.
+- No Simples: antecipação e ICMS-ST a recolher, e estoque na mudança de regime.
 - CSLL de instituições financeiras e presunção de 38,4%.
 - Início de atividade no Simples, com receita proporcional.
 
@@ -117,6 +144,10 @@ O pacote usa o valor da nota e confere se a alíquota existe na lei. Ele não es
 | Acréscimo na presunção | [LC 224/2025](https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp224.htm) e [LC 239/2026](https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp239.htm) | Sim |
 | Crédito de fornecedor do Simples | [LC 214/2025, art. 47](https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp214.htm) e [Resolução CGSN 196/2026](https://www.in.gov.br/web/dou/-/resolucao-cgsn-n-196-de-16-de-novembro-de-2026-745832719) | Sim |
 | Campos do Simples na NF-e (NT 2026.005) | [Inventti](https://inventti.com.br/reforma-tributaria-nt-2026-005-v1-00-novos-campos-do-simples-nacional-na-nf-e-e-nfc-e/) e [TecnoSpeed](https://blog.tecnospeed.com.br/nt-2026-005-nfe-simples-nacional/) | Não. O texto oficial não abriu na pesquisa |
+| DIFAL nas compras do Simples | [LC 123/2006, art. 13](https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp123.htm), [RICMS/SP, art. 115](https://legislacao.fazenda.sp.gov.br/Paginas/art115.aspx) e [Resposta à Consulta 33961/2026](https://legislacao.fazenda.sp.gov.br/Paginas/RC33961_2026.aspx) | Sim |
+| IBS da empresa impedida | [LC 123/2006, art. 13-A, na redação da LC 214/2025](https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp214.htm) e [Resolução CGSN 190/2026, art. 12](https://normasinternet2.receita.fazenda.gov.br/#/consulta/externa/152832) | Sim |
+| ISS retido e substituição no DAS | [LC 123/2006, art. 18, § 4º-A](https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp123.htm) e [Resposta à Consulta 33951/2026](https://legislacao.fazenda.sp.gov.br/Paginas/RC33951_2026.aspx) | Sim |
+| Resolução CGSN 199/2026 | [Resumo da Senior](https://documentacao.senior.com.br/exigenciaslegais/noticias/federal/2026/2026-12-23-simples-nacional-resolucao-cgsn-no-199-2026-novas-regras-para-cbs-ibs-gov-br-e-anexos-i-e-v) | Não. Muda o Anexo I só em 2029 e o Anexo V, que os rascunhos não usam |
 | Alíquotas de ICMS em SP | [RICMS/SP, arts. 52 a 56-C](https://legislacao.fazenda.sp.gov.br/Paginas/art052.aspx) | Sim |
 | Crédito de ICMS | [LC 87/1996](https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp87.htm) e [RICMS/SP, art. 63, XI](https://legislacao.fazenda.sp.gov.br/Paginas/art063.aspx) | Sim |
 | IBS e CBS na base do ICMS | [SEFAZ/SP, Resposta à Consulta 40123/2026](https://legislacao.fazenda.sp.gov.br/Paginas/RC40123_2026.aspx) | Sim |

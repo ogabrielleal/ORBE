@@ -1,5 +1,5 @@
 export type TaxItem={
-  supplierRegime?:string;ibsSimples?:string|null;cbsSimples?:string|null;icmsSimples?:string|null;issTreatment?:string;
+  supplierRegime?:string;ibsSimples?:string|null;cbsSimples?:string|null;icmsSimples?:string|null;issTreatment?:string;internalRateBps?:string;stMarginBps?:string;icmsSt?:string|null;icmsStBase?:string|null;
   cest?:string;icmsCst?:string;csosn?:string;taxClass?:string;reformCst?:string;isClass?:string;
   origin?:string;destination?:string;cnae?:string;customerType?:string;
   icmsBase?:string|null;issBase?:string|null;ipiBase?:string|null;pisBase?:string|null;cofinsBase?:string|null;

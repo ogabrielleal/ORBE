@@ -37,12 +37,13 @@ function product(det:Element,operation:string,origin:string,destination:string){
   const net=BigInt(gross||0)+additions-BigInt(money(prod,'vDesc')||0);
   if(net<0n)throw new Error('Desconto maior que o valor do item.');
   Object.assign(meta,{...codes,origin,destination,operation,cfop:field(prod,'CFOP'),ncm:field(prod,'NCM'),cest:field(prod,'CEST'),
-    cst:field(icms,'CST'),csosn:field(icms,'CSOSN')});
+    cst:field(icms,'CST'),csosn:field(icms,'CSOSN'),...(field(icms,'orig')?{goodsOrigin:field(icms,'orig')}:{})});
   return {...line,...amounts,description:field(prod,'xProd'),sku:field(prod,'cProd'),...(/^\d+$/.test(field(prod,'cEAN'))?{gtin:field(prod,'cEAN')}:{}),unit:field(prod,'uCom'),
     quantityMilli:decimal(field(prod,'qCom'),3),grossCents:gross?net.toString():'',icmsBaseCents:money(icms,'vBC'),
     pisBaseCents:money(first(tax,'PIS'),'vBC'),cofinsBaseCents:money(first(tax,'COFINS'),'vBC'),
     ipiBaseCents:money(first(tax,'IPI'),'vBC'),
     ...(field(icms,'vCredICMSSN')?{icmsSimplesCents:money(icms,'vCredICMSSN')}:{}),
+    ...extra('icmsStBaseCents',money(icms,'vBCST')),
     ...extra('icmsStCents',money(icms,'vICMSST'),money(icms,'vFCPST')),
     ...extra('icmsDifalCents',money(first(tax,'ICMSUFDest'),'vICMSUFDest'),money(first(tax,'ICMSUFDest'),'vFCPUFDest')),
     ...extra('icmsFcpCents',money(icms,'vFCP')),

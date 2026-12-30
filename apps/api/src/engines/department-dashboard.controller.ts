@@ -392,7 +392,7 @@ export class DepartmentDashboardController {
     const {pack,version}=approved;
     fiscal.version=version;
     // Share only selectors and citations for this company's effective pack, never the raw rules.
-    const catalog=classificationRules(pack,approved.sources,header.company.id);
+    const catalog=classificationRules({...pack,rules:pack.rules.filter(r=>r.sublimitStatus!=='EXCEEDED')},approved.sources,header.company.id);
     if(!closed)for(const d of documents.rows){
       if(d.synced&&!d.sieg_event&&d.status==='validated'&&!currentReview(d.payload?.siegReview?.analysis,fiscalPack,version,regimeCode))stale.add(d.id);
     }
@@ -439,11 +439,19 @@ export class DepartmentDashboardController {
           const result=calculateFiscal({competence:input.competence,regimeCode,jurisdiction:{type:jurisdictionType,code:jurisdictionCode},items},{...pack,rules},prior);
           const separate=result.lines.reduce((n,l)=>n+BigInt(l.components.separateCents??0),0n);
           if(separate)notices.add(code+' · Lote '+batch.id.slice(0,8)+' · A nota tem '+(Number(separate)/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})+' de ICMS-ST, DIFAL ou FCP. Esse valor fica fora desta apuração. Confira o recolhimento à parte.');
+          const general=result.lines.filter(l=>l.components.generalRate).length;
+          if(general)notices.add(code+' · Lote '+batch.id.slice(0,8)+' · '+general+' item(ns) com a alíquota geral do estado. Confira a alíquota de cada produto na revisão da nota.');
+          const unsure=result.lines.filter(l=>l.components.checkMargin).length;
+          if(unsure)notices.add(code+' · Lote '+batch.id.slice(0,8)+' · '+unsure+' item(ns) de outro estado com CEST e sem IVA-ST. Confira se o produto está em substituição tributária.');
+          const divergent=result.lines.filter(l=>l.components.divergent).length;
+          if(divergent)notices.add(code+' · Lote '+batch.id.slice(0,8)+' · '+divergent+' item(ns) com ICMS-ST diferente do calculado pela base da nota.');
+          const kept=result.lines.filter(l=>String(l.components.note??'').includes('não descontado')).length;
+          if(kept)notices.add(code+' · Lote '+batch.id.slice(0,8)+' · '+kept+' item(ns) com ISS retido ou ICMS por substituição sem desconto no DAS. O pacote não tem a partilha.');
           fiscal.taxes.push({lines:result.lines,regime:regimeCode,sources:approved.sources,version,batch:batch.id,code,status:'preview',tax:result.totalTaxCents,credits:result.totalCreditsCents,
             base:result.lines.reduce((n,l)=>n+BigInt(l.baseCents),0n).toString()});
         }catch(e){
           const message=e instanceof Error?e.message:'';
-          const cause=/^Informe (a base específica|se a empresa|o regime do fornecedor|o valor|a UF)|^Confira (a alíquota|a UF|o ISS|o código de ICMS)/.test(message)?message:
+          const cause=/^Informe (a base específica|se a empresa|o regime do fornecedor|o valor|a UF|o IVA-ST|o CST)|^Confira (a alíquota|a situação|a UF|o ISS|o item|o código de ICMS)/.test(message)?message:
             /RBT12|FS12/i.test(message)?'Confira a receita e a folha dos últimos 12 meses.':
             /enquadramento|operação/i.test(message)?'Revise o enquadramento dos documentos.':'Revise os itens e as regras do lote.';
           notices.add(code+' · Lote '+batch.id.slice(0,8)+' · '+cause);

@@ -63,10 +63,10 @@ async function prove(){
       metadata:{operation,taxClass:'000001',reformCst:'000',...extra.metadata}}]},{...pack,rules:pack.rules.filter(r=>r.taxCode===taxCode)});
   };
   // ICMS and ISS come from the invoice, through the same reader used for the lots.
-  const invoice=async(regime,competence,taxCode,operation,values,metadata={})=>{
+  const invoice=async(regime,competence,taxCode,operation,values,metadata={},inputs={})=>{
     const {pack}=await engine.fiscalPack({rulePackCode:'TESTE26-'+regime,competence,regimeCode:regime,jurisdictionType:'FEDERAL',jurisdictionCode:'BR'});
     const items=batchItems([{id:'nota',gross:'100000',status:'validated',payload:{xmlOrigin:true,items:[{grossCents:'100000',direction:['COMPRA','SERVICO_TOMADO'].includes(operation)?'ENTRADA':'SAIDA',
-      ...values,metadata:{operation,origin:'SP',destination:'SP',...metadata}}]}}],{taxCode},{pack,regime});
+      ...values,metadata:{operation,origin:'SP',destination:'SP',...metadata}}]}}],{taxCode,...inputs},{pack,regime});
     if(!items.length)return null;
     const r=calculateFiscal({competence,regimeCode:regime,jurisdiction:{type:'FEDERAL',code:'BR'},items},{...pack,rules:pack.rules.filter(x=>x.taxCode===taxCode)});
     return [r.totalTaxCents,r.totalCreditsCents];
@@ -106,6 +106,35 @@ async function prove(){
   }
   assert.deepEqual([await invoice('SIMPLES','2027-03','ISS','SERVICO_TOMADO',{issBaseCents:'100000',issCents:'5000',issWithheldCents:'5000'}),await invoice('SIMPLES','2027-03','ISS','COMPRA',{}),
     await invoice('SIMPLES','2027-03','ISS','REVENDA',{})],[['5000','0'],['0','0'],null]);
+  // Simples, R$ 1.000,00 and R$ 350,000 in 12 months: 8.5257% of services with 32% of ISS, 5.6029% of goods with 34% of ICMS.
+  for(const month of ['2027-02','2027-03']){
+    const sn=(taxCode,operation,values={},meta={},status)=>invoice('SIMPLES',month,taxCode,operation,values,meta,{rbt12Cents:'35000000',...(status?{sublimitStatus:status}:{})});
+    const withheld={issBaseCents:'100000',issCents:'2728',issWithheldCents:'2728'};
+    assert.deepEqual([await sn('DAS','SERVICO_PRESTADO'),await sn('DAS','SERVICO_PRESTADO',withheld)],[['8526','0'],['5797','0']]);
+    assert.deepEqual([await sn('DAS','REVENDA',{},{csosn:'102'}),await sn('DAS','REVENDA',{},{csosn:'500'})],[['5603','0'],['3698','0']]);
+    const buy=(meta,values={})=>sn('DIFAL','COMPRA',values,{origin:'MG',csosn:'102',...meta});
+    assert.deepEqual([await buy({}),await buy({goodsOrigin:'2'}),await buy({internalRateBps:'1200'}),await buy({origin:'SP'})],[['6000','0'],['14000','0'],['0','0'],['0','0']]);
+    // Goods under substitution: R$ 1.000,00, IVA-ST of 40% and 18% inside the state. It replaces the DIFAL.
+    const early=(meta,values={},tax='ANTECIPACAO')=>sn(tax,'COMPRA',values,{origin:'MG',csosn:'102',...meta}),regular={csosn:'',cst:'00',stMarginBps:'4000'};
+    assert.deepEqual([await early({}),await early({stMarginBps:'4000'}),await early(regular,{icmsBaseCents:'100000',icmsCents:'12000'}),await early({stMarginBps:'4000'},{},'DIFAL'),
+      await early({csosn:'500',stMarginBps:'0'},{},'DIFAL')],[['0','0'],['13200','0'],['15044','0'],['0','0'],['6000','0']]);
+    await assert.rejects(()=>early({csosn:'500'}),/Informe o IVA-ST/);
+    assert.deepEqual([await sn('ICMS_ST','REVENDA',{icmsStBaseCents:'140000',icmsStCents:'7200'},{csosn:'202'}),await sn('DAS','REVENDA',{icmsStCents:'7200'},{csosn:'202'}),
+      await sn('ICMS_ST','REVENDA',{},{csosn:'102'}),await sn('ICMS_ST','SERVICO_PRESTADO'),await sn('ANTECIPACAO','SERVICO_TOMADO'),await sn('ANTECIPACAO','REVENDA',{},{csosn:'102'})],
+      [['7200','0'],['5603','0'],['0','0'],null,null,null]);
+    // Barred from the DAS: regular ICMS and ISS, and no DIFAL on goods for resale.
+    const goods={icmsBaseCents:'100000',icmsCents:'18000'};
+    assert.equal(await sn('ICMS','REVENDA',goods,{cst:'00'}),null);
+    assert.deepEqual([await sn('ICMS','REVENDA',goods,{cst:'00'},'EXCEEDED'),await sn('ICMS','COMPRA',goods,{cst:'00'},'EXCEEDED'),await sn('DAS','REVENDA',goods,{cst:'00'},'EXCEEDED'),
+      await sn('ISS','SERVICO_PRESTADO',{issBaseCents:'100000',issCents:'5000'},{},'EXCEEDED'),await sn('DIFAL','COMPRA',goods,{cst:'00',origin:'MG'},'EXCEEDED')],
+      [['18000','0'],['0','18000'],[month==='2027-02'?'3698':'3688','0'],['5000','0'],null]);
+  }
+  // IBS of the barred company: 0.1% on sales and credit on purchases, from March on. CBS stays in the DAS.
+  const ibs=(operation,values,meta,status='EXCEEDED')=>invoice('SIMPLES','2027-03','IBS',operation,{reformBaseCents:'100000',...values},{taxClass:'000001',reformCst:'000',...meta},
+    {rbt12Cents:'35000000',sublimitStatus:status});
+  assert.deepEqual([await ibs('REVENDA'),await ibs('SERVICO_PRESTADO'),await ibs('COMPRA',{},{supplierRegime:'NORMAL'}),await ibs('COMPRA',{ibsSimplesCents:'15'},{supplierRegime:'SIMPLES'}),
+    await ibs('SERVICO_TOMADO',{},{supplierRegime:'MEI'}),await ibs('REVENDA',{},{},'WITHIN')],[['100','0'],['100','0'],['0','100'],['0','15'],['0','0'],null]);
+  await assert.rejects(()=>ibs('REVENDA',{},{taxClass:'200001'}));
   // The rule of ISS must not hide the missing decision about PIS on services taken.
   await assert.rejects(()=>invoice('REAL','2027-01','PIS','SERVICO_TOMADO',{pisBaseCents:'100000'}),/sem enquadramento/);
   assert.equal(await credit('REAL','2027-01','COFINS','COMPRA','100000'),'7600');
@@ -133,7 +162,7 @@ async function prove(){
   await assert.rejects(()=>high('2027-02','REVENDA',{sublimitStatus:'WITHIN'}),/acima do limite/);
   await assert.rejects(()=>high('2027-03','REVENDA',{rbt12Cents:'480000001',sublimitStatus:'WITHIN'}),/acima do limite/);
   await assert.rejects(()=>run('SIMPLES','2027-02','DAS','INDUSTRIALIZACAO','1000000',{rbt12Cents:'35000000'}));
-  console.log('Cálculos de 2027 OK: janeiro e fevereiro com PIS/Cofins, março em diante com CBS e IBS, ICMS e ISS pela nota, dezembro de 2026 preservado');
+  console.log('Cálculos de 2027 OK: janeiro e fevereiro com PIS/Cofins, março em diante com CBS e IBS, ICMS e ISS pela nota, DIFAL, antecipação, ICMS-ST, retenção e IBS fora do DAS no Simples, dezembro de 2026 preservado');
 }
 try{
   await db.withTenantContext(user,tenant,async()=>{

@@ -2,6 +2,8 @@ import { reformTax, type ReformParameters } from './reform.js';
 import { selectRule, validateSelector, type FiscalMatch } from './select-rule.js';
 import { composeDas, splitByWeight, type LocalTaxes, type SublimitStatus } from './das-composition.js';
 import { checkStatedRate,validateLocalRule,type StateRates,type StatedTax } from './local-taxes.js';
+import { appliesTo,purchaseDifal,validateOutside,type PurchaseDifal } from './simples-outside.js';
+import { advanceTax,validateSubstitution,type Advance,type SubstitutionRule,type Withheld } from './substitution.js';
 import { assertNonNegative, asCents, mulBps, roundRatio, progressiveTax, toBigIntCents, type Cents, assertValidCompetence } from '../money.js';
 
 export type FiscalMethod = 'PERCENTAGE' | 'SIMPLES_PROGRESSIVE' | 'IBS' | 'CBS' | 'SELECTIVE' | 'ACTUAL_PROFIT' | 'PRESUMPTIVE' | 'MVA_ST' | 'DIFAL' | 'ANTICIPATION_PARTIAL' | 'ANTICIPATION_TOTAL' | 'WITHHOLDING' | 'CREDIT' | 'NO_INCIDENCE';
@@ -10,7 +12,9 @@ type Band={upToCents:Cents|null;rateBps:number;deductionCents?:Cents;annex?:stri
 // Taxes collected outside the DAS (e.g. ICMS under substitution) receive no share.
 export function dasBreakdown(amount:bigint,shares:Record<string,number>,excluded:string[]=[]){
   const rows=Object.entries(shares);
-  const valid=new Set(['IRPJ','CSLL','COFINS','PIS','CPP','IPI','ICMS','ISS','CBS','IBS']);
+  const valid=new Set(['IRPJ','CSLL','COFINS','PIS','CPP','IPI','ICMS','ISS','CBS','IBS',
+    // Every other tax of the band, when the rule of the period does not split them.
+    'OUTROS']);
   if(amount<0n||!rows.length||rows.some(([code,rate])=>!valid.has(code)||!Number.isInteger(rate)||rate<0||rate>10000)
     ||rows.reduce((sum,[,rate])=>sum+rate,0)!==10000)throw new Error('Revise a partilha da faixa do DAS. O total deve ser 100%.');
   const included=rows.filter(([code])=>!excluded.includes(code));
@@ -37,6 +41,10 @@ export interface FiscalRule extends FiscalMatch, ReformParameters {
   taxSource?:'DOCUMENT';
   minimumRateBps?:number;
   stateRates?:StateRates;
+  sublimitStatus?:SublimitStatus;
+  purchaseDifal?:{state:string;internalBps:number[];importedRateBps:number};
+  purchaseAdvance?:SubstitutionRule['purchaseAdvance'];
+  saleSubstitution?:SubstitutionRule['saleSubstitution'];
   /** Simples only: accumulated revenue above which the calculation must stop for review. */
   revenueLimitCents?:Cents;
   lossOffsetCapBps?:number;
@@ -45,7 +53,7 @@ export interface FiscalRule extends FiscalMatch, ReformParameters {
   baseMode?: 'GROSS' | 'MVA_ADJUSTED';
   destinationShareBps?: number; balanceTreatment?: 'LIABILITY' | 'CREDIT';
 }
-export interface FiscalItemInput { lineId: string; ruleCode: string; amountCents: Cents; rbt12Cents?: Cents;fs12Cents?:Cents;sublimitStatus?:SublimitStatus;documentTaxCents?:Cents;stated?:StatedTax;quantityMilli?:Cents;unit?:string;accountingLossCents?:Cents;additionsCents?:Cents;exclusionsCents?:Cents;lossCarryforwardCents?:Cents; metadata?: Record<string, unknown> }
+export interface FiscalItemInput { lineId: string; ruleCode: string; amountCents: Cents; rbt12Cents?: Cents;fs12Cents?:Cents;sublimitStatus?:SublimitStatus;documentTaxCents?:Cents;stated?:StatedTax;excludedTaxes?:string[];exclusionNote?:string;difal?:PurchaseDifal;advance?:Advance;withheld?:Withheld;quantityMilli?:Cents;unit?:string;accountingLossCents?:Cents;additionsCents?:Cents;exclusionsCents?:Cents;lossCarryforwardCents?:Cents; metadata?: Record<string, unknown> }
 export interface FiscalRulePack { schemaVersion: 1; currency: 'BRL'; rules: FiscalRule[] }
 export interface FiscalInput { competence: string; regimeCode: string; jurisdiction: { type: 'FEDERAL'|'STATE'|'MUNICIPAL'; code: string }; items: FiscalItemInput[] }
 export interface FiscalLineResult { lineId: string; ruleCode: string; method: FiscalMethod; balanceTreatment: 'LIABILITY' | 'CREDIT'; baseCents: string; taxCents: string; components: Record<string,string|number>; formula: string }
@@ -80,6 +88,7 @@ function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<s
     cumulative.set(key,before+value);
     return compute(before+value)-compute(before);
   };
+  if(!appliesTo(rule,item.sublimitStatus))throw new Error('Regra '+rule.code+' incompatível com a situação de ICMS e ISS no DAS.');
   switch (rule.method) {
     case 'IBS':
     case 'CBS':
@@ -141,22 +150,27 @@ function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<s
       const numerator = BigInt(band.rateBps) * rbt12 - band.deduction * 10_000n;
       if (numerator < 0n) throw new Error('Effective rate cannot be negative; review the approved rule band.');
       const selectedBand=bands[band.bandIndex]!;
-      const excludedTaxes=rule.excludedTaxes??[];
+      // The sale may have ISS withheld by the customer or ICMS already paid by substitution.
+      const settled=item.excludedTaxes?.length&&selectedBand.dasSharesBps?item.excludedTaxes:[];
+      const excludedTaxes=[...new Set([...rule.excludedTaxes??[],...settled])];
+      if(item.excludedTaxes?.length)components.note=item.exclusionNote+(settled.length?': não entra no DAS':': não descontado, o pacote não tem a partilha do DAS');
       const status=item.sublimitStatus||undefined;
       if(status&&!['WITHIN','EXCEEDED'].includes(status))throw new Error('Informe se a empresa está impedida de recolher ICMS, ISS e IBS no DAS.');
       if(!status&&rule.sublimitCents!==undefined&&rbt12>toBigIntCents(rule.sublimitCents,'sublimitCents'))
         throw new Error('Informe se a empresa está impedida de recolher ICMS, ISS e IBS no DAS. A receita de 12 meses passa do sublimite.');
-      if(selectedBand.localTaxes||rule.issCapBps!==undefined||status==='EXCEEDED'){
+      if(selectedBand.localTaxes||rule.issCapBps!==undefined||status==='EXCEEDED'||settled.length){
         const shares=selectedBand.dasSharesBps;
         if(!shares||rule.excludedShareBps!==undefined)throw new Error('Informe a partilha da faixa para calcular o DAS por tributo.');
         dasBreakdown(0n,shares);
         const known={...shares,...selectedBand.localTaxes?.sharesBps};
         if(excludedTaxes.some(code=>known[code]===undefined))throw new Error('Informe a partilha da faixa para cada tributo excluído do DAS.');
         const das=composeDas({rbt12,numerator,shares,local:selectedBand.localTaxes,issCapBps:rule.issCapBps,status,excluded:excludedTaxes});
-        tax=allocate('simples',base,n=>roundRatio(n*das.due,das.denominator));
+        // Each set of taxes has its own effective rate, so it accumulates apart.
+        const group=settled.length?':'+[...settled].sort().join('+'):'';
+        tax=allocate('simples'+group,base,n=>roundRatio(n*das.due,das.denominator));
         if(das.outside.length){
           components.excludedTaxes=das.outside.join(', ');
-          components.excludedCents=asCents(allocate('excluded',base,n=>roundRatio(n*(das.total-das.due),das.denominator)));
+          components.excludedCents=asCents(allocate('excluded'+group,base,n=>roundRatio(n*(das.total-das.due),das.denominator)));
         }
         if(status)components.sublimitStatus=status;
         if(das.capped)components.issCapBps=rule.issCapBps!;
@@ -265,6 +279,16 @@ function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<s
       break;
     }
     case 'MVA_ST': {
+      if(rule.saleSubstitution){
+        validateSubstitution(rule);
+        if(!item.withheld)throw new Error('O ICMS-ST das vendas só é apurado pelo lote de documentos.');
+        tax=toBigIntCents(item.withheld.dueCents,'dueCents');
+        assertNonNegative(tax,'dueCents');
+        components.taxSource='DOCUMENT';
+        if(item.withheld.note)components.note=item.withheld.note;
+        if(item.withheld.divergent)components.divergent=1;
+        break;
+      }
       const mva = requiredRate(rule.mvaBps, 'mvaBps'); const internal = requiredRate(rule.internalRateBps, 'internalRateBps');
       const own = requiredRate(rule.ownOperationRateBps, 'ownOperationRateBps');
       base = mulBps(amount, 10_000 + mva); const totalTax = mulBps(base, internal); const ownTax = mulBps(amount, own);
@@ -276,6 +300,18 @@ function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<s
     case 'DIFAL':
     case 'ANTICIPATION_PARTIAL':
     case 'ANTICIPATION_TOTAL': {
+      if(rule.purchaseDifal){
+        validateOutside(rule);
+        if(!item.difal)throw new Error('O DIFAL de compras só é apurado pelo lote de documentos.');
+        tax=purchaseDifal(base,item.difal,components);
+        break;
+      }
+      if(rule.purchaseAdvance){
+        validateSubstitution(rule);
+        if(!item.advance)throw new Error('A antecipação de compras só é apurada pelo lote de documentos.');
+        ({base,tax}=advanceTax(base,item.advance,components));
+        break;
+      }
       const internal = requiredRate(rule.internalRateBps, 'internalRateBps');
       const interstate = requiredRate(rule.interstateRateBps, 'interstateRateBps');
       if (internal < interstate) throw new Error('Internal rate cannot be lower than interstate rate in this configured method.');

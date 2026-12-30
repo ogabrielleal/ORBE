@@ -54,7 +54,7 @@ const decisions=[{...decision,id:'d1'},{...decision,id:'d2',description:'BORRACH
 const selections=[],uploads=[],stored=[],reviews=[],proposals=[];
 const pendingId='00000000-0000-4000-8000-000000002010';
 const guidance={pack:'TESTE',version:1,regime:'SIMPLES',sources:[{title:'Fonte sintética',url:'https://example.invalid'}],
-  rules:[{code:'TESTE',tax:'ICMS',description:'Café torrado moído',legalBasis:'Artigo de teste',sourceUrl:'https://example.invalid',match:{operation:'VENDA',ncm:'01020304'}}]};
+  rules:[{code:'TESTE',tax:'ICMS',description:'Café torrado moído',legalBasis:'Artigo de teste',sourceUrl:'https://example.invalid',match:{operation:'VENDA',ncm:'01020304'}},{code:'DIFAL',tax:'DIFAL',description:'',match:{operation:'COMPRA'}},{code:'ANTECIPACAO',tax:'ANTECIPACAO',description:'',match:{operation:'COMPRA'}}]};
 await page.route(api+'**',async route=>{
  const req=route.request(),path=req.url().slice(api.length).split('?')[0];
  const json=data=>route.fulfill({json:data});
@@ -221,13 +221,15 @@ assert.equal(loaded.icmsBaseCents,'9000');assert.equal(loaded.reformBaseCents,'1
 assert.equal(loaded.icmsDifalCents,'300');assert.equal(loaded.icmsStCents,undefined);assert.equal(loaded.cbsCents,'102');assert.equal(loaded.metadata.taxClass,'000001');
 assert.equal(loaded.metadata.ncm,'01020304');
 docs.push({...doc,id:pendingId,key:'PENDENTE-001',xmlOrigin:true,status:'received',gross:item.gross,eligible:false,
-  items:[{...item,description:'Café torrado moído',icmsBase:null,direction:'ENTRADA'}]});
+  items:[{...item,description:'Café torrado moído',icmsBase:null,direction:'ENTRADA',origin:'MG',destination:'SP'}]});
 await button('Conferir documentos recebidos →').click();
 await button('Corrigir e validar').click();
 await page.locator('.engine-fields').getByRole('combobox',{name:'Registro'}).selectOption(pendingId);
 await button('Conferir nota 1 item 1').click();
 await button('Aplicar sugestão ao item').click();
 await page.getByText('Completar bases e valores ausentes',{exact:true}).click();
+await page.getByLabel(/Alíquota de ICMS do produto no estado/).selectOption('1200');
+await page.getByLabel(/IVA-ST do produto/).pressSequentially('28,5');
 await page.getByLabel(/Base de ICMS/).fill('67,89');
 await page.getByLabel(/^Regime do fornecedor/).selectOption('SIMPLES');
 await page.getByLabel(/Valor de CBS do Simples/).fill('1,75');
@@ -245,6 +247,8 @@ await page.waitForURL(/routine=assess/);
 assert.deepEqual(reviews[0].corrections,[
  {index:1,field:'ncm',before:'12345678',after:'01020304'},
  {index:1,field:'supplierRegime',before:'',after:'SIMPLES'},
+ {index:1,field:'internalRateBps',before:'',after:'1200'},
+ {index:1,field:'stMarginBps',before:'',after:'2850'},
  {index:1,field:'icmsBaseCents',before:'',after:'6789'},
  {index:1,field:'cbsSimplesCents',before:'',after:'175'}
 ]);

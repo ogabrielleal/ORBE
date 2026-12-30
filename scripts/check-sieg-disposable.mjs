@@ -38,7 +38,7 @@ try{
  if(docker(sql.concat(['-Atc',"SELECT count(*) FROM public.schema_migrations WHERE version='028_product_decisions'"])).toString().trim()==='0'){
    docker(sql,readFileSync('database/migrations/028_product_decisions.sql'));
  }
- const access=process.argv.includes('--access'),memory=process.argv.includes('--memory')||process.argv.includes('--setup')||process.argv.includes('--admin')||process.argv.includes('--close');
+ const access=process.argv.includes('--access'),memory=process.argv.includes('--memory')||process.argv.includes('--setup')||process.argv.includes('--admin')||process.argv.includes('--close')||process.argv.includes('--outside');
  // The SIEG flows need the two control companies. Install them only in this copy when the local database does not have them.
  const controls=docker(sql.concat(['-Atc',"SELECT count(*) FROM core.establishments WHERE cnpj IN ('99002601000109','99002602000145')"])).toString().trim();
  if(controls==='0'&&!access&&!memory&&!process.argv.includes('--launch')){
@@ -51,10 +51,11 @@ try{
    DELETE FROM core.membership_roles WHERE user_id IN (SELECT id FROM u) AND department_code<>'FISCAL')
    INSERT INTO core.membership_roles(tenant_id,user_id,role_id,department_code)
    SELECT '00000000-0000-4000-8000-000000000001',u.id,r.id,'FISCAL' FROM u,core.roles r WHERE r.code='orbe-coordinator';`);
+ if(process.argv.includes('--outside'))docker(sql,readFileSync('scripts/test/outside-close-fixtures.sql'));
  if(access){
    docker(sql,readFileSync('scripts/test/access-fixtures.sql'));
  }
- for(const name of (access?['check-access-load']:process.argv.includes('--sync')?['check-sieg-sync']:process.argv.includes('--memory')?['check-product-memory']:process.argv.includes('--setup')?['check-company-setup']:process.argv.includes('--admin')?['check-admin-lists']:process.argv.includes('--close')?['check-month-close']:process.argv.includes('--launch')?['check-sieg-oauth','check-pix']:['check-sieg-flow'])){
+ for(const name of (access?['check-access-load']:process.argv.includes('--sync')?['check-sieg-sync']:process.argv.includes('--memory')?['check-product-memory']:process.argv.includes('--setup')?['check-company-setup']:process.argv.includes('--admin')?['check-admin-lists']:process.argv.includes('--close')?['check-month-close']:process.argv.includes('--outside')?['check-outside-close']:process.argv.includes('--launch')?['check-sieg-oauth','check-pix']:['check-sieg-flow'])){
 
  const r=spawnSync(process.execPath,['scripts/'+name+'.mjs'],{env,windowsHide:true,encoding:'utf8',timeout:220000});
  console.log(name,r.status,r.stdout.slice(access?-3200:-1400));

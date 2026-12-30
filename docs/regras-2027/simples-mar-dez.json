@@ -7,9 +7,15 @@
     "Produto industrializado na Zona Franca de Manaus com IPI mantido usa o Anexo II, sem regra no pacote.",
     "Anexo III acima de R$ 3,6 milhões: o excesso do ISS sobre 5% vai para os outros tributos da 6ª faixa. O total não muda, mas a equipe fiscal precisa confirmar essa divisão.",
     "Receita acima de R$ 4,8 milhões fica bloqueada para revisão da permanência no Simples.",
-    "ICMS e ISS que saem do DAS acima do sublimite continuam sem apuração no pacote.",
-    "Só o ISS retido de prestadores é apurado à parte. DIFAL, antecipação e ICMS-ST do Simples continuam sem regra.",
-    "ISS retido pelo cliente ainda não é descontado do DAS.",
+    "IBS da empresa impedida: 0,1%, com crédito nas compras. A LC 214, art. 47, § 9º, veda crédito a quem paga IBS e CBS no Simples. O Jurídico precisa confirmar o crédito quando só o IBS sai do DAS.",
+    "DIFAL: usa 18% quando a revisão não informa a alíquota do produto. Confira item a item. Vale só para empresa de SP. Mercadoria isenta ou não tributada na origem fica em zero, com aviso.",
+    "DIFAL: o STF (Tema 1284) exige base em lei estadual. O Jurídico precisa confirmar a cobrança em SP.",
+    "Empresa impedida: ICMS e ISS usam o valor da nota, só em SP para o ICMS. O saldo credor anterior e o estoque na mudança de regime continuam sem regra.",
+    "ISS retido só é descontado quando a nota informa a retenção total. Exportação, isenção e ISS fixo ainda entram no DAS por inteiro.",
+    "Antecipação: a revisão da nota informa o IVA-ST ou o preço final do produto. O pacote não confere a lista de produtos nem o índice da portaria. Frete pago à parte e IBS e CBS do fornecedor não entram na base.",
+    "Substituição em SP: a Portaria SRE 54/2026 retira alimentos e eletroeletrônicos em 01/04/2027. Confira a data antes de informar o IVA-ST.",
+    "Empresa impedida: a antecipação nas compras continua sem regra. ICMS-ST para outro estado também.",
+    "ICMS-ST das vendas usa o valor da nota e avisa se ele não fecha com a base. O pacote não aponta venda que deveria ter ICMS-ST e não tem.",
     "A receita e a folha de 12 meses terminam dois meses antes da competência (CGSN 190/2026). Em março de 2027, some de 02/2026 a 01/2027.",
     "O Plenário do STF ainda precisa confirmar o acordo que adiou a cobrança para 1º/03/2027."
   ],
@@ -25,6 +31,11 @@
       "checkedAt": "2026-12-29"
     },
     {
+      "title": "LC 123/2006: anexos I a III",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp123.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
       "title": "LC 214/2025, arts. 344 e 347",
       "url": "https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp214.htm",
       "checkedAt": "2026-12-29"
@@ -32,6 +43,61 @@
     {
       "title": "LC 116/2003, arts. 6º a 8º-A: ISS de 2% a 5% e retenção",
       "url": "https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp116.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "RICMS/SP, art. 115, XV-A e § 8º: DIFAL nas compras do Simples",
+      "url": "https://legislacao.fazenda.sp.gov.br/Paginas/art115.aspx",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "SEFAZ/SP, Resposta à Consulta 33961/2026: DIFAL na compra para revenda",
+      "url": "https://legislacao.fazenda.sp.gov.br/Paginas/RC33961_2026.aspx",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "RICMS/SP, art. 426-A: antecipação na compra de outro estado",
+      "url": "https://legislacao.fazenda.sp.gov.br/Paginas/art426a.aspx",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Portaria SRE 59/2023, art. 1º: fórmula do IVA-ST ajustado",
+      "url": "https://legislacao.fazenda.sp.gov.br/Paginas/Portaria-SRE-59-de-2023.aspx",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "SEFAZ/SP, Resposta à Consulta 28293/2023: IVA-ST original para fornecedor do Simples",
+      "url": "https://legislacao.fazenda.sp.gov.br/Paginas/RC28293_2023.aspx",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "SEFAZ/SP, Resposta à Consulta 34183/2026: a antecipação já inclui o DIFAL",
+      "url": "https://legislacao.fazenda.sp.gov.br/Paginas/RC34183_2026.aspx",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Resolução CGSN 140/2018, art. 28: ICMS-ST do substituto no Simples",
+      "url": "https://normasinternet2.receita.fazenda.gov.br/#/consulta/externa/92278",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "RICMS/SP, art. 268, § 2º: cálculo e prazo do ICMS-ST no Simples",
+      "url": "https://legislacao.fazenda.sp.gov.br/Paginas/art268.aspx",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Portaria SRE 54/2026: produtos que saem da substituição em 01/04/2027",
+      "url": "https://legislacao.fazenda.sp.gov.br/Paginas/Portaria-SRE-54-de-2026.aspx",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "LC 87/1996, arts. 13, 19, 20 e 33: base, compensação e crédito de ICMS",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp87.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "RICMS/SP, arts. 52 a 56-C: alíquotas internas e interestaduais",
+      "url": "https://legislacao.fazenda.sp.gov.br/Paginas/art052.aspx",
       "checkedAt": "2026-12-29"
     }
   ],
@@ -368,6 +434,363 @@
             }
           }
         ]
+      },
+      {
+        "method": "IBS",
+        "taxCode": "IBS",
+        "code": "IBS_REVENDA",
+        "match": {
+          "operation": "REVENDA",
+          "taxClass": "000001",
+          "reformCst": "000"
+        },
+        "stateRateBps": 5,
+        "municipalRateBps": 5,
+        "sublimitStatus": "EXCEEDED"
+      },
+      {
+        "method": "IBS",
+        "taxCode": "IBS",
+        "code": "IBS_INDUSTRIALIZACAO",
+        "match": {
+          "operation": "INDUSTRIALIZACAO",
+          "taxClass": "000001",
+          "reformCst": "000"
+        },
+        "stateRateBps": 5,
+        "municipalRateBps": 5,
+        "sublimitStatus": "EXCEEDED"
+      },
+      {
+        "method": "IBS",
+        "taxCode": "IBS",
+        "code": "IBS_SERVICO_PRESTADO",
+        "match": {
+          "operation": "SERVICO_PRESTADO",
+          "taxClass": "000001",
+          "reformCst": "000"
+        },
+        "stateRateBps": 5,
+        "municipalRateBps": 5,
+        "sublimitStatus": "EXCEEDED"
+      },
+      {
+        "method": "CREDIT",
+        "taxCode": "IBS",
+        "code": "CREDITO_IBS_COMPRA",
+        "match": {
+          "operation": "COMPRA",
+          "taxClass": "000001",
+          "reformCst": "000",
+          "supplierRegime": "NORMAL"
+        },
+        "rateBps": 10,
+        "description": "Crédito integral de fornecedor do regime regular",
+        "sublimitStatus": "EXCEEDED"
+      },
+      {
+        "method": "CREDIT",
+        "taxCode": "IBS",
+        "code": "CREDITO_IBS_COMPRA_SIMPLES",
+        "match": {
+          "operation": "COMPRA",
+          "supplierRegime": "SIMPLES"
+        },
+        "rateBps": 10,
+        "creditSource": "DOCUMENT",
+        "description": "Crédito igual ao devido pelo fornecedor no DAS, conforme a nota (LC 214, art. 47, § 9º)",
+        "sublimitStatus": "EXCEEDED"
+      },
+      {
+        "method": "NO_INCIDENCE",
+        "taxCode": "IBS",
+        "code": "IBS_COMPRA_MEI",
+        "match": {
+          "operation": "COMPRA",
+          "supplierRegime": "MEI"
+        },
+        "description": "Compra de MEI não gera crédito (CGSN 140, art. 58, § 8º)",
+        "sublimitStatus": "EXCEEDED"
+      },
+      {
+        "method": "CREDIT",
+        "taxCode": "IBS",
+        "code": "CREDITO_IBS_SERVICO_TOMADO",
+        "match": {
+          "operation": "SERVICO_TOMADO",
+          "taxClass": "000001",
+          "reformCst": "000",
+          "supplierRegime": "NORMAL"
+        },
+        "rateBps": 10,
+        "description": "Crédito integral de fornecedor do regime regular",
+        "sublimitStatus": "EXCEEDED"
+      },
+      {
+        "method": "CREDIT",
+        "taxCode": "IBS",
+        "code": "CREDITO_IBS_SERVICO_TOMADO_SIMPLES",
+        "match": {
+          "operation": "SERVICO_TOMADO",
+          "supplierRegime": "SIMPLES"
+        },
+        "rateBps": 10,
+        "creditSource": "DOCUMENT",
+        "description": "Crédito igual ao devido pelo fornecedor no DAS, conforme a nota (LC 214, art. 47, § 9º)",
+        "sublimitStatus": "EXCEEDED"
+      },
+      {
+        "method": "NO_INCIDENCE",
+        "taxCode": "IBS",
+        "code": "IBS_SERVICO_TOMADO_MEI",
+        "match": {
+          "operation": "SERVICO_TOMADO",
+          "supplierRegime": "MEI"
+        },
+        "description": "Compra de MEI não gera crédito (CGSN 140, art. 58, § 8º)",
+        "sublimitStatus": "EXCEEDED"
+      },
+      {
+        "code": "DIFAL_COMPRA",
+        "taxCode": "DIFAL",
+        "method": "DIFAL",
+        "match": {
+          "operation": "COMPRA"
+        },
+        "sublimitStatus": "WITHIN",
+        "internalRateBps": 1800,
+        "interstateRateBps": 1200,
+        "baseMode": "GROSS",
+        "purchaseDifal": {
+          "state": "SP",
+          "internalBps": [
+            700,
+            1200,
+            1800,
+            2000,
+            2500,
+            3000
+          ],
+          "importedRateBps": 400
+        },
+        "description": "Diferença entre a alíquota interna e a interestadual na compra de outro estado, em guia própria"
+      },
+      {
+        "code": "ANTECIPACAO_COMPRA",
+        "taxCode": "ANTECIPACAO",
+        "method": "ANTICIPATION_TOTAL",
+        "match": {
+          "operation": "COMPRA"
+        },
+        "sublimitStatus": "WITHIN",
+        "internalRateBps": 1800,
+        "interstateRateBps": 1200,
+        "baseMode": "MVA_ADJUSTED",
+        "purchaseAdvance": {
+          "state": "SP",
+          "internalBps": [
+            700,
+            1200,
+            1800,
+            2000,
+            2500,
+            3000
+          ],
+          "importedRateBps": 400
+        },
+        "description": "Antecipação do ICMS na compra de outro estado, em guia própria (RICMS/SP, art. 426-A)"
+      },
+      {
+        "code": "ICMS_ST_REVENDA",
+        "taxCode": "ICMS_ST",
+        "method": "MVA_ST",
+        "match": {
+          "operation": "REVENDA"
+        },
+        "saleSubstitution": {
+          "state": "SP",
+          "internalBps": [
+            700,
+            1200,
+            1800,
+            2000,
+            2500,
+            3000
+          ]
+        },
+        "description": "ICMS-ST cobrado do cliente na nota, a recolher em guia própria"
+      },
+      {
+        "code": "ICMS_ST_INDUSTRIALIZACAO",
+        "taxCode": "ICMS_ST",
+        "method": "MVA_ST",
+        "match": {
+          "operation": "INDUSTRIALIZACAO"
+        },
+        "saleSubstitution": {
+          "state": "SP",
+          "internalBps": [
+            700,
+            1200,
+            1800,
+            2000,
+            2500,
+            3000
+          ]
+        },
+        "description": "ICMS-ST cobrado do cliente na nota, a recolher em guia própria"
+      },
+      {
+        "code": "ICMS_REVENDA",
+        "taxCode": "ICMS",
+        "method": "PERCENTAGE",
+        "taxSource": "DOCUMENT",
+        "rateBps": 3000,
+        "match": {
+          "operation": "REVENDA"
+        },
+        "stateRates": {
+          "state": "SP",
+          "internalBps": [
+            700,
+            1200,
+            1800,
+            2000,
+            2500,
+            3000
+          ],
+          "interstateBps": [
+            400,
+            1200
+          ],
+          "reduced": {
+            "states": [
+              "AC",
+              "AL",
+              "AM",
+              "AP",
+              "BA",
+              "CE",
+              "DF",
+              "ES",
+              "GO",
+              "MA",
+              "MS",
+              "MT",
+              "PA",
+              "PB",
+              "PE",
+              "PI",
+              "RN",
+              "RO",
+              "RR",
+              "SE",
+              "TO"
+            ],
+            "ratesBps": [
+              400,
+              700
+            ]
+          }
+        },
+        "description": "ICMS próprio destacado na nota, com a alíquota conferida",
+        "sublimitStatus": "EXCEEDED"
+      },
+      {
+        "code": "ICMS_INDUSTRIALIZACAO",
+        "taxCode": "ICMS",
+        "method": "PERCENTAGE",
+        "taxSource": "DOCUMENT",
+        "rateBps": 3000,
+        "match": {
+          "operation": "INDUSTRIALIZACAO"
+        },
+        "stateRates": {
+          "state": "SP",
+          "internalBps": [
+            700,
+            1200,
+            1800,
+            2000,
+            2500,
+            3000
+          ],
+          "interstateBps": [
+            400,
+            1200
+          ],
+          "reduced": {
+            "states": [
+              "AC",
+              "AL",
+              "AM",
+              "AP",
+              "BA",
+              "CE",
+              "DF",
+              "ES",
+              "GO",
+              "MA",
+              "MS",
+              "MT",
+              "PA",
+              "PB",
+              "PE",
+              "PI",
+              "RN",
+              "RO",
+              "RR",
+              "SE",
+              "TO"
+            ],
+            "ratesBps": [
+              400,
+              700
+            ]
+          }
+        },
+        "description": "ICMS próprio destacado na nota, com a alíquota conferida",
+        "sublimitStatus": "EXCEEDED"
+      },
+      {
+        "code": "CREDITO_ICMS_COMPRA",
+        "taxCode": "ICMS",
+        "method": "CREDIT",
+        "taxSource": "DOCUMENT",
+        "rateBps": 3000,
+        "match": {
+          "operation": "COMPRA"
+        },
+        "stateRates": {
+          "state": "SP",
+          "internalBps": [
+            700,
+            1200,
+            1800,
+            2000,
+            2500,
+            3000
+          ],
+          "interstateBps": [
+            400,
+            1200
+          ]
+        },
+        "description": "Mercadoria para revenda ou insumo. Uso e consumo não gera crédito (LC 87/1996, art. 33)",
+        "sublimitStatus": "EXCEEDED"
+      },
+      {
+        "code": "ISS_SERVICO_PRESTADO",
+        "taxCode": "ISS",
+        "method": "PERCENTAGE",
+        "taxSource": "DOCUMENT",
+        "rateBps": 500,
+        "minimumRateBps": 200,
+        "match": {
+          "operation": "SERVICO_PRESTADO"
+        },
+        "description": "ISS da nota, menos o valor retido pelo cliente",
+        "sublimitStatus": "EXCEEDED"
       },
       {
         "code": "ISS_SERVICO_TOMADO",
