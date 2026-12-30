@@ -3,7 +3,7 @@ import { env } from '../config/env.js';
 import { requiredRow } from '../database/required-row.js';
 import { TenantDatabaseService } from '../database/tenant-database.service.js';
 import { collectSource } from './fetch-source.js';
-import { contexts, differences, readQuery, type Passage } from './text.js';
+import { contexts, differences, readCities, readQuery, type Passage } from './text.js';
 
 export type Found = {id: string; label: string; context: string; content: string; source: string; title: string; url: string; jurisdiction: string;
   versionId: string; status: 'approved' | 'replaced' | 'draft'; collectedAt: string; effectiveFrom: string | null; coverage: number; exact: boolean; score: number};
@@ -11,6 +11,8 @@ export type Filter = {state?: string; day: string; approvedOnly?: boolean; limit
 type Review = {decision: 'approve' | 'reject'; effectiveFrom?: string; note?: string};
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const CHECK_DAYS = 7;
+/** Measured with the questions of scripts/test/rag. Change them only with a new measurement. */
+export const WEIGHTS = {topic: .3, subject: 1, all: .3, annex: .15, city: .4, opening: .5};
 
 /** Laws collected from official pages. Every method opens its own short transaction. */
 @Injectable()
@@ -106,43 +108,65 @@ export class LegalService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /** A long article is divided in parts. The first ones found also bring the beginning of the article, where the rule is. */
+  async withOpenings(found: Found[]): Promise<Found[]> {
+    const divided = found.slice(0, 4).filter(f => /· parte (?!1$)\d+$/.test(f.label));
+    if (!divided.length) return found;
+    const {rows} = await this.db.query<Pick<Found, 'id' | 'label' | 'context' | 'content' | 'versionId'>>(`SELECT p.id,p.label,p.context,p.content,p.version_id AS "versionId"
+      FROM legal.passages p JOIN unnest($1::uuid[],$2::text[]) u(version,label) ON p.version_id=u.version AND p.label=u.label`,
+    [divided.map(f => f.versionId), divided.map(f => f.label.replace(/\d+$/, '1'))]);
+    return found.flatMap(f => {
+      const opening = divided.includes(f) && rows.find(r => r.versionId === f.versionId && r.label === f.label.replace(/\d+$/, '1'));
+      return opening ? [{...f, ...opening}, f] : [f];
+    });
+  }
+
   /** Must run inside an open context. Chooses the text in force on the day and never mixes states. */
   async search(question: string, filter: Filter): Promise<Found[]> {
     if (typeof question !== 'string' || question.trim().length < 3 || question.length > 500) throw new BadRequestException('Digite de 3 a 500 caracteres.');
     if (!DAY.test(filter.day) || Number.isNaN(Date.parse(filter.day))) throw new BadRequestException('Data inválida.');
     if (filter.state && !/^[A-Z]{2}$/.test(filter.state)) throw new BadRequestException('UF inválida.');
-    const {text, articles, terms, meanings, taxes} = readQuery(question);
-    // Weights measured with the questions of scripts/test/rag. Change them only with a new measurement.
+    const cities = filter.state ? (await this.db.query<{city: string}>('SELECT DISTINCT city FROM legal.sources WHERE active AND city IS NOT NULL AND jurisdiction=$1', [filter.state])).rows.map(r => r.city) : [];
+    const {named, rest} = readCities(question, cities);
+    const {text, articles, terms, meanings, taxes, subject, subjectTerms, subjectMeanings} = readQuery(rest);
     return (await this.db.query<Found>(`WITH words AS (
         SELECT DISTINCT w FROM regexp_split_to_table(plainto_tsquery('legal.pt',$1)::text,' & ') w WHERE w<>''
         UNION SELECT '('||(plainto_tsquery('legal.pt',a)||plainto_tsquery('legal.pt',b))::text||')' FROM unnest($7::text[],$8::text[]) u(a,b)),
+      subject AS (
+        SELECT DISTINCT w FROM regexp_split_to_table(plainto_tsquery('legal.pt',$11)::text,' & ') w WHERE w<>''
+        UNION SELECT '('||(plainto_tsquery('legal.pt',a)||plainto_tsquery('legal.pt',b))::text||')' FROM unnest($12::text[],$13::text[]) u(a,b)),
+      asked AS MATERIALIZED (SELECT (SELECT string_agg(w,' | ') FROM words)::tsquery AS everything,
+        coalesce((SELECT string_agg(w,' | ') FROM subject),(SELECT string_agg(w,' | ') FROM words))::tsquery AS subject),
       texts AS MATERIALIZED (
-        SELECT v.id,v.status,v.collected_at,v.effective_from,s.code,s.title,s.url,s.jurisdiction,
+        SELECT v.id,v.status,v.collected_at,v.effective_from,s.code,s.title,s.url,s.jurisdiction,(s.city IS NOT NULL)::int AS city,
           -- A law about one tax is more specific than a law about several.
           (s.topics && $9::text[])::int/sqrt(greatest(cardinality(s.topics),1)) AS topic FROM legal.sources s
         CROSS JOIN LATERAL (SELECT v.* FROM legal.versions v WHERE v.source_id=s.id AND (v.status='approved' OR (v.status='replaced' AND v.reviewed_by IS NOT NULL)
             OR (v.status='draft' AND NOT $5)) AND (v.effective_from IS NULL OR v.effective_from<=$3::date)
           ORDER BY v.status='draft',v.effective_from DESC NULLS LAST,v.number DESC LIMIT 1) v
-        WHERE s.active AND (s.jurisdiction='BR' OR s.jurisdiction=$2)),
+        WHERE s.active AND (s.jurisdiction='BR' OR s.jurisdiction=$2) AND (s.city IS NULL OR s.city=ANY($10::text[]))),
       matches AS MATERIALIZED (SELECT w,p.id FROM words JOIN legal.passages p ON p.search @@ w::tsquery WHERE p.version_id IN (SELECT id FROM texts)),
       -- A rare word says more about the question than a common one, such as "receita" in a tax law.
       weights AS MATERIALIZED (SELECT w,ln(1+(SELECT count(*) FROM legal.passages WHERE version_id IN (SELECT id FROM texts))::float8/(1+count(m.id))) AS weight
         FROM words LEFT JOIN matches m USING(w) GROUP BY w),
       covered AS (SELECT m.id,sum(weight)/(SELECT sum(weight) FROM weights) AS coverage FROM matches m JOIN weights USING(w) GROUP BY m.id),
       picked AS (
-        SELECT p.*,t.status,t.collected_at,t.effective_from,t.code,t.title,t.url,t.jurisdiction,t.topic,split_part(p.label,' ·',1)=ANY($4::text[]) AS exact,
+        SELECT p.*,t.status,t.collected_at,t.effective_from,t.code,t.title,t.url,t.jurisdiction,t.topic,t.city,split_part(p.label,' ·',1)=ANY($4::text[]) AS exact,
           coalesce(c.coverage,CASE WHEN EXISTS(SELECT 1 FROM words) THEN 0 ELSE 1 END)::float8 AS coverage
         FROM texts t JOIN legal.passages p ON p.version_id=t.id LEFT JOIN covered c ON c.id=p.id
         WHERE c.id IS NOT NULL OR split_part(p.label,' ·',1)=ANY($4::text[])
         ORDER BY exact DESC,coalesce(c.coverage,0)+t.topic*0.2 DESC,t.code,p.position LIMIT 150),
-      scored AS (SELECT *,coverage+coalesce(ts_rank_cd(search,(SELECT string_agg(w,' | ') FROM words)::tsquery,33),0)
-          +exact::int*0.7+topic*0.3-(label LIKE 'Anexo%')::int*0.15 AS score FROM picked),
+      scored AS (SELECT *,coverage+coalesce(ts_rank_cd(search,(SELECT subject FROM asked),33),0)*$14::float8+coalesce(ts_rank_cd(search,(SELECT everything FROM asked),33),0)*$15::float8
+          -- The opening of the article holds the rule.
+          +coalesce(ts_rank_cd(to_tsvector('legal.pt',left(content,220)),(SELECT everything FROM asked),33),0)*$19::float8
+          +exact::int*0.7+topic*$16::float8+city*$17::float8-(label LIKE 'Anexo%')::int*$18::float8 AS score FROM picked),
       -- One passage per article, so that a long article does not hide the others.
       best AS (SELECT DISTINCT ON (version_id,split_part(label,' ·',1)) * FROM scored ORDER BY version_id,split_part(label,' ·',1),score DESC,position)
       SELECT id,label,context,content,code AS source,title,url,jurisdiction,version_id AS "versionId",status,collected_at AS "collectedAt",
         effective_from AS "effectiveFrom",coverage,exact,score::float8 AS score
       FROM best ORDER BY score DESC,code,position LIMIT $6`,
-    [text, filter.state ?? '', filter.day, articles, filter.approvedOnly ?? false, Math.min(filter.limit ?? 10, 30), terms, meanings, taxes])).rows;
+    [text, filter.state ?? '', filter.day, articles, filter.approvedOnly ?? false, Math.min(filter.limit ?? 10, 30), terms, meanings, taxes,
+      named, subject, subjectTerms, subjectMeanings, WEIGHTS.subject, WEIGHTS.all, WEIGHTS.topic, WEIGHTS.city, WEIGHTS.annex, WEIGHTS.opening])).rows;
   }
 }
 /** Below this, the passages do not support an answer. */

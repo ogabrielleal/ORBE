@@ -52,8 +52,8 @@ try{
   await admin(()=>db.query('UPDATE legal.sources SET active=false'));
   const versions=[];
   for(const s of corpus)await admin(async()=>{
-    const {rows:[source]}=await db.query('INSERT INTO legal.sources(code,title,url,jurisdiction,topics) VALUES($1,$2,$3,$4,$5) RETURNING id',
-      ['T-'+s.code,s.title,s.url+'?teste',s.jurisdiction,s.topics]);
+    const {rows:[source]}=await db.query('INSERT INTO legal.sources(code,title,url,jurisdiction,topics,city) VALUES($1,$2,$3,$4,$5,$6) RETURNING id',
+      ['T-'+s.code,s.title,s.url+'?teste',s.jurisdiction,s.topics,s.city??null]);
     const {rows:[version]}=await db.query('INSERT INTO legal.versions(source_id,number,sha256,characters) VALUES($1,1,$2,$3) RETURNING id',
       [source.id,fingerprint(s.passages),s.passages.reduce((n,p)=>n+p.content.length,0)]);
     await db.query(`INSERT INTO legal.passages(version_id,position,label,content,context) SELECT $1,i,l,c,x FROM unnest($2::text[],$3::text[],$4::text[]) WITH ORDINALITY u(l,c,x,i)`,
@@ -124,6 +124,7 @@ try{
 
   const {rows:calls}=await office(()=>db.query(`SELECT status,cost_micros::int AS cost FROM ai.calls WHERE prompt_version<>'x' ORDER BY created_at`));
   assert.deepEqual(calls[0],{status:'answered',cost:550});
+  assert.ok(received.every(b=>!('temperature' in b)));
   assert.deepEqual(calls[1],{status:'cached',cost:0});
   // Another office does not see the calls or the saved answers.
   await admin(async()=>{assert.equal((await db.query('SELECT 1 FROM ai.cache')).rowCount,0);});

@@ -1,22 +1,25 @@
 'use client';
-import {useState,type FormEvent} from 'react';
+import {useRef,useState,type FormEvent} from 'react';
 import {apiRequest} from '@/lib/api';
+import {brDate as date} from '@/lib/dates';
 import {stateNames} from '@/lib/choices';
 import {refusals} from '@/lib/monitoring';
 import {useAuth} from '../../providers';
 import s from './catalog.module.css';
 
-type Found={id:string;label:string;content:string;title:string;url:string;status:string;collectedAt:string;effectiveFrom:string|null;strong:boolean};
+type Found={id:string;label:string;context:string;content:string;title:string;url:string;status:string;collectedAt:string;effectiveFrom:string|null;strong:boolean};
 type Answer={status:'answered'|'refused';reason?:string;answer?:string;cached?:boolean;citations:{label:string;title:string;url:string;quote:string}[]};
-const date=(day:string)=>day.slice(0,10).split('-').reverse().join('/');
 /** Laws by question, state and date. The AI only appears after the approval and never fills a field. */
 export function LegalSearch({day,state='',tenant,regime}:{day:string;state?:string;tenant:string;regime?:string}){
   const auth=useAuth(),[question,ask]=useState(''),[uf,choose]=useState(state),[on,setDay]=useState(day);
   const [result,set]=useState<{ai:boolean;results:Found[]}>(),[answer,reply]=useState<Answer>(),[busy,lock]=useState(''),[error,fail]=useState('');
-  const change=(run:()=>void)=>{run();set(undefined);reply(undefined);};
-  async function run(kind:'search'|'ai',work:(token:string)=>Promise<void>){
+  const turn=useRef(0);
+  const change=(run:()=>void)=>{turn.current++;run();set(undefined);reply(undefined);};
+  async function run(kind:'search'|'ai',work:(token:string)=>Promise<()=>void>){
+    const current=++turn.current;
     lock(kind);fail('');
-    try{await work(await auth.getAccessToken());}catch(e){fail(e instanceof Error?e.message:'Não foi possível consultar.');}
+    // The answer is shown only while the question, the state and the date are the same.
+    try{const show=await work(await auth.getAccessToken());if(current===turn.current)show();}catch(e){if(current===turn.current)fail(e instanceof Error?e.message:'Não foi possível consultar.');}
     finally{lock('');}
   }
   function search(event:FormEvent){
@@ -24,10 +27,10 @@ export function LegalSearch({day,state='',tenant,regime}:{day:string;state?:stri
     const params=new URLSearchParams({q:question.trim(),day:on});
     if(uf)params.set('state',uf);
     reply(undefined);
-    void run('search',async token=>set(await apiRequest('/tenants/current/legal/search?'+params,token,{tenantId:tenant})));
+    void run('search',async token=>{const found=await apiRequest<{ai:boolean;results:Found[]}>('/tenants/current/legal/search?'+params,token,{tenantId:tenant});return()=>set(found);});
   }
-  const consult=()=>run('ai',async token=>reply(await apiRequest('/legal/ask',token,{method:'POST',tenantId:tenant,
-    body:{question:question.trim(),day:on,state:uf||undefined,regime:['SIMPLES','PRESUMIDO','REAL'].includes(regime??'')?regime:undefined}})));
+  const consult=()=>run('ai',async token=>{const said=await apiRequest<Answer>('/legal/ask',token,{method:'POST',tenantId:tenant,
+    body:{question:question.trim(),day:on,state:uf||undefined,regime:['SIMPLES','PRESUMIDO','REAL'].includes(regime??'')?regime:undefined}});return()=>reply(said);});
   const strong=result?.results.filter(r=>r.strong)??[],weak=result?.results.filter(r=>!r.strong)??[];
   return <section className={s.panel} aria-label="Legislação">
     <form onSubmit={search}>
@@ -52,12 +55,15 @@ export function LegalSearch({day,state='',tenant,regime}:{day:string;state?:stri
       {strong.map((r,i)=><Passage key={r.id} item={r} open={!i}/>)}
       {!!weak.length&&<details className={s.draft}><summary>Trechos menos relacionados ({weak.length})</summary>{weak.map(r=><Passage key={r.id} item={r}/>)}</details>}
     </>}
-    <p>A busca cobre as normas cadastradas em Tecnologia. Leis municipais da Bahia e as resoluções CGSN 140 e 190 ainda não estão na base.</p>
+    <p>A busca cobre as normas cadastradas em Tecnologia. Para o ISS, escreva o nome da cidade: a lei municipal só aparece quando a cidade é citada. Há cinco cidades da Bahia e São Paulo capital.</p>
   </section>;
 }
 function Passage({item,open}:{item:Found;open?:boolean}){
+  // Second line of the context: chapter and section, or the beginning of the article when it is divided in parts.
+  const section=item.context.split('\n')[1];
   return <details className={s.passage} open={open}>
     <summary><b>{item.label}</b>{item.title}{item.status==='draft'&&<span>texto ainda não conferido</span>}</summary>
+    {section&&!item.content.startsWith(section)&&<p><small>{section}</small></p>}
     <p>{item.content}</p>
     <small>Lido em {date(item.collectedAt)}{item.effectiveFrom?' · vale desde '+date(item.effectiveFrom):''} · <a href={item.url} target="_blank" rel="noreferrer">Página oficial ↗</a></small>
   </details>;

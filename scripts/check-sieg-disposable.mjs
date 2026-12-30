@@ -27,7 +27,7 @@ try{
  docker(sql,roles+"\nALTER ROLE orbe_app PASSWORD '"+pw+"';\n");
  docker(sql,docker(['exec','orbe-postgres','pg_dump','-U','postgres','-d','orbe','--no-comments']));
  docker(sql,"COMMENT ON DATABASE orbe IS '"+id+"';");
- const env={...process.env,ORBE_SIEG_QA_ID:id,ORBE_DISPOSABLE_DATABASE:'yes',NODE_ENV:'test',DATABASE_URL:'postgres://orbe_app:'+pw+'@127.0.0.1:'+port+'/orbe'};
+ const env={...process.env,ORBE_SIEG_QA_ID:id,ORBE_DISPOSABLE_DATABASE:'yes',ORBE_AI_TRIAL:process.argv.includes('--real')?'real':'simulated',NODE_ENV:'test',DATABASE_URL:'postgres://orbe_app:'+pw+'@127.0.0.1:'+port+'/orbe'};
  const applied=docker(sql.concat(['-Atc',"SELECT count(*) FROM public.schema_migrations WHERE version='025_launch_and_sieg'"])).toString().trim();
  if(applied==='0')docker(sql,readFileSync('database/migrations/025_launch_and_sieg.sql'));
  const synced=docker(sql.concat(['-Atc',"SELECT count(*) FROM public.schema_migrations WHERE version='026_sieg_sync'"])).toString().trim();
@@ -38,10 +38,10 @@ try{
  if(docker(sql.concat(['-Atc',"SELECT count(*) FROM public.schema_migrations WHERE version='028_product_decisions'"])).toString().trim()==='0'){
    docker(sql,readFileSync('database/migrations/028_product_decisions.sql'));
  }
- for(const version of ['029_monitoring','030_legal_base','031_ai_calls','032_legal_search'])
+ for(const version of ['029_monitoring','030_legal_base','031_ai_calls','032_legal_search','033_legal_city','034_client_portal'])
    if(docker(sql.concat(['-Atc',"SELECT count(*) FROM public.schema_migrations WHERE version='"+version+"'"])).toString().trim()==='0')
      docker(sql,readFileSync('database/migrations/'+version+'.sql'));
- const access=process.argv.includes('--access'),memory=process.argv.includes('--memory')||process.argv.includes('--setup')||process.argv.includes('--admin')||process.argv.includes('--close')||process.argv.includes('--outside')||process.argv.includes('--bahia')||process.argv.includes('--rag');
+ const access=process.argv.includes('--access'),memory=process.argv.includes('--memory')||process.argv.includes('--setup')||process.argv.includes('--admin')||process.argv.includes('--close')||process.argv.includes('--outside')||process.argv.includes('--bahia')||process.argv.includes('--rag')||process.argv.includes('--ai')||process.argv.includes('--reliability')||process.argv.includes('--portal');
  // The SIEG flows need the two control companies. Install them only in this copy when the local database does not have them.
  const controls=docker(sql.concat(['-Atc',"SELECT count(*) FROM core.establishments WHERE cnpj IN ('99002601000109','99002602000145')"])).toString().trim();
  if(controls==='0'&&!access&&!memory&&!process.argv.includes('--launch')){
@@ -64,7 +64,7 @@ try{
  if(access){
    docker(sql,readFileSync('scripts/test/access-fixtures.sql'));
  }
- for(const name of (access?['check-access-load']:process.argv.includes('--sync')?['check-sieg-sync']:process.argv.includes('--memory')?['check-product-memory']:process.argv.includes('--setup')?['check-company-setup']:process.argv.includes('--admin')?['check-admin-lists']:process.argv.includes('--close')?['check-month-close']:process.argv.includes('--outside')?['check-outside-close']:process.argv.includes('--bahia')?['check-bahia-close']:process.argv.includes('--rag')?['check-rag']:process.argv.includes('--launch')?['check-sieg-oauth','check-pix']:['check-sieg-flow'])){
+ for(const name of (access?['check-access-load']:process.argv.includes('--sync')?['check-sieg-sync']:process.argv.includes('--memory')?['check-product-memory']:process.argv.includes('--setup')?['check-company-setup']:process.argv.includes('--admin')?['check-admin-lists']:process.argv.includes('--close')?['check-month-close']:process.argv.includes('--outside')?['check-outside-close']:process.argv.includes('--bahia')?['check-bahia-close']:process.argv.includes('--reliability')?['check-reliability']:process.argv.includes('--portal')?['check-portal']:process.argv.includes('--rag')?['check-rag']:process.argv.includes('--ai')?['trial-ai']:process.argv.includes('--launch')?['check-sieg-oauth','check-pix']:['check-sieg-flow'])){
 
  const r=spawnSync(process.execPath,['scripts/'+name+'.mjs'],{env,windowsHide:true,encoding:'utf8',timeout:220000});
  console.log(name,r.status,r.stdout.slice(access?-3200:-1400));

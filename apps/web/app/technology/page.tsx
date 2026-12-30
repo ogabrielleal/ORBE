@@ -8,7 +8,7 @@ import { modules, type View } from '@/lib/navigation';
 import { MonitoringPanel } from './monitoring';
 import { LawsPanel } from './laws';
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '../../components/auth-provider';
 import { apiRequest } from '../../lib/api';
 
@@ -24,15 +24,15 @@ export default function TechnologyPage(){
  const [reports,setReports]=useState<Row[]>([]);const [people,setPeople]=useState<Row[]>([]);
  const token=useCallback(()=>auth.getAccessToken(),[auth]);
  const req=useCallback(async<T,>(path:string,method='GET',body?:unknown)=>apiRequest<T>(path,await token(),{method,body}),[token]);
- const refresh=useCallback(async(t:Tab=tab)=>{setError('');try{
-  if(t==='overview'){setDash(await req<Row>('/platform/technology/dashboard'));setRows([]);}
-  if(t==='itsm')setRows(await req<Row[]>('/platform/technology/itsm/maintenance-windows'));
-  if(t==='integrations')setRows(await req<Row[]>('/platform/technology/integrations/connections'));
-  if(t==='bi'){const [d,ds,rr,saved]=await Promise.all([req<Row>('/platform/technology/bi/dashboard'),req<Row[]>('/platform/technology/bi/dashboards'),req<Row[]>('/platform/technology/bi/report-runs'),req<Row[]>('/platform/technology/bi/reports')]);setReports(saved);setDash(d);setRows(ds);setReportRuns(rr);}
-  if(t==='knowledge')setRows(await req<Row[]>('/platform/technology/knowledge/articles'));
-  if(t==='notifications'){const [inbox,users]=await Promise.all([req<Row[]>('/platform/technology/notifications/inbox'),req<Row[]>('/admin/platform/users')]);setRows(inbox);setPeople(users);}
- }catch(e){setError(e instanceof Error?e.message:'Falha ao carregar dados.');}},[req,tab]);
- useEffect(()=>{if(auth.authenticated)void refresh(tab);},[auth.authenticated,tab,refresh]);
+ const revision=useRef(0);
+ const refresh=useCallback(async(t:Tab=tab)=>{const current=++revision.current,stale=()=>current!==revision.current;setError('');try{
+  if(t==='overview'){const summary=await req<Row>('/platform/technology/dashboard');if(stale())return;setDash(summary);setRows([]);}
+  const list=({itsm:'itsm/maintenance-windows',integrations:'integrations/connections',knowledge:'knowledge/articles'} as Partial<Record<Tab,string>>)[t];
+  if(list){const found=await req<Row[]>('/platform/technology/'+list);if(stale())return;setRows(found);}
+  if(t==='bi'){const [d,ds,rr,saved]=await Promise.all([req<Row>('/platform/technology/bi/dashboard'),req<Row[]>('/platform/technology/bi/dashboards'),req<Row[]>('/platform/technology/bi/report-runs'),req<Row[]>('/platform/technology/bi/reports')]);if(stale())return;setReports(saved);setDash(d);setRows(ds);setReportRuns(rr);}
+  if(t==='notifications'){const [inbox,users]=await Promise.all([req<Row[]>('/platform/technology/notifications/inbox'),req<Row[]>('/admin/platform/users')]);if(stale())return;setRows(inbox);setPeople(users);}
+ }catch(e){if(!stale())setError(e instanceof Error?e.message:'Falha ao carregar dados.');}},[req,tab]);
+ useEffect(()=>{setRows([]);if(auth.authenticated)void refresh(tab);},[auth.authenticated,tab,refresh]);
  async function act(fn:()=>Promise<unknown>){setBusy(true);setError('');setMessage('');try{await fn();setMessage('Operação registrada.');setTitle('');setDescription('');setBody('');setCode('');await refresh(tab);}catch(e){setError(e instanceof Error?e.message:'Falha na operação.');}finally{setBusy(false);}}
  if(!auth.authenticated)return <main className="management-shell"><h1>{modules.technology.title}</h1><button onClick={()=>void auth.login()}>Entrar</button></main>;
  const cards=dash?Object.entries(dash).filter(([,v])=>v&&typeof v==='object').flatMap(([,v])=>Object.entries(v as Row).map(([a,b])=>({label:displayLabel(a),value:displayValue(a,b)}))):[];

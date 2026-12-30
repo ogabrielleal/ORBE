@@ -209,8 +209,10 @@ export class OfficialGovernmentAdaptersService {
       for(const doc of batch)checkEnvironment(connector.environment,scalar(at(doc,['inf'+kind,'ide','tpAmb'])));
     }
     const bodyXml=wrapSoapBody(connector.systemCode,input.xml,connector.extraConfig??{});
-    const response=await this.transport.request({url:connector.endpointUrl,method:'POST',tls:{pfx:credential.pfx,passphrase:credential.passphrase},headers:{'content-type':`application/soap+xml; charset=utf-8${connector.soapAction?`; action="${connector.soapAction.replace(/"/g,'')}"`:''}`,'accept':'application/soap+xml, text/xml'},body:soapEnvelope(bodyXml)});
-    return {systemCode:connector.systemCode,environment:connector.environment,httpStatus:response.status,response:response.body.toString('utf8'),schemaValidated:Boolean(schemaSystem),signatureVerified:Boolean(schemaSystem),transmissionAttempted:true};
+    const sent=this.transport.request({url:connector.endpointUrl,method:'POST',tls:{pfx:credential.pfx,passphrase:credential.passphrase},headers:{'content-type':`application/soap+xml; charset=utf-8${connector.soapAction?`; action="${connector.soapAction.replace(/"/g,'')}"`:''}`,'accept':'application/soap+xml, text/xml'},body:soapEnvelope(bodyXml)});
+    // SEFAZ may have received the file even when the answer is lost: the attempt has to be recorded.
+    const response=connector.systemCode.startsWith('SEFAZ_')?await sent.catch(()=>null):await sent;
+    return {systemCode:connector.systemCode,environment:connector.environment,httpStatus:response?.status??0,response:response?.body.toString('utf8')??'',schemaValidated:Boolean(schemaSystem),signatureVerified:Boolean(schemaSystem),transmissionAttempted:true};
   }
 
   async consultEsocial(input:{connectorId:string;grantorCnpj:string;protocol:string;expectedEnvironment:Environment;expectedCertificateId?:string}) {
@@ -241,12 +243,6 @@ export class OfficialGovernmentAdaptersService {
     await this.security.assertProcuration(connector.procurationId,input.grantorCnpj,scope);
     const result=await this.transport.json({url:connector.endpointUrl,method:'POST',tls:{pfx:credential.pfx,passphrase:credential.passphrase},payload:input.payload});
     return {systemCode:connector.systemCode,...result,transmissionAttempted:true};
-  }
-
-  async validateXml(input:{system:'NFE'|'NFCE'|'CTE'|'NFSE_NACIONAL'|'NFSE_ABRASF'|'ESOCIAL';xml:string}) {
-    safeXmlBody(input.xml);
-    const result=await this.xsd.validate(input.system,input.xml);
-    return {...result,officialSchemaValidation:result.valid};
   }
 
   private certificatePurpose(systemCode:string):string {

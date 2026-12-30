@@ -28,7 +28,7 @@ function fixture(stamp: string) {
       if (sql === 'FAIL') throw new Error('query rejected');
       if (sql.includes('transaction_timestamp()')) return { rows: [{ issued: stamp }] };
       if (values) args = values;
-      return { rows: [] };
+      return { rows: [], command: sql.split(' ')[0] };
     },
     release(destroy: boolean) { discarded = destroy; }
   });

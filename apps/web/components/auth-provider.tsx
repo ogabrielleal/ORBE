@@ -57,8 +57,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (mounted) setStatus('anonymous');
     };
     keycloak.onTokenExpired = () => {
+      // A network failure keeps the session: the next request tries again. Keycloak clears it when the session really ended.
       void keycloak.updateToken(30).catch(() => {
-        if (mounted) setStatus('anonymous');
+        if (mounted && !keycloak.authenticated) setStatus('anonymous');
       });
     };
 

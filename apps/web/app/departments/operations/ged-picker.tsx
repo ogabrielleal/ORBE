@@ -94,7 +94,7 @@ export function GedPicker({tenant,establishmentId,cnpj,period,add,busy,existing,
         ' arquivo(s) incluído(s). Confira os itens antes de registrar. O XML original fica no GED.');
     }catch(error){
       notify('');report([error instanceof Error?error.message:'Falha ao importar o lote.']);
-    }finally{if(!request.signal.aborted){lock(false);setLoading(false);}}
+    }finally{lock(false);if(!request.signal.aborted)setLoading(false);}
   }
   return <div className={s.importer}>
     <label className="work-field"><strong>Anexar XMLs</strong>

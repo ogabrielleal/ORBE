@@ -1,4 +1,5 @@
 'use client';
+import { currency as money } from '@/lib/money';
 import { displayDate as date } from '@/lib/display-labels';
 import { Records, RecordTable } from '@/components/record-list';
 import { modules } from '@/lib/navigation';
@@ -11,7 +12,6 @@ import { formatSaasMetric, saasStatusLabel, saasFeatureLabel, saasDisplayValue }
 import { saasCellText, saasColumns, saasHeading } from '../../lib/saas-table';
 
 type Row=Record<string,any>;
-const money=(c:number,currency='BRL')=>new Intl.NumberFormat('pt-BR',{style:'currency',currency}).format((Number(c)||0)/100);
 function Table({rows,currency='BRL'}:{rows:Row[];currency?:string}){
   return <Records name="itens da fatura" rows={rows} keys={saasColumns(rows)} heading={saasHeading} empty="Sem itens."
     format={(k,row)=>k.endsWith('_cents')?formatSaasMetric(row[k],'money',typeof row.currency==='string'?row.currency:currency):saasDisplayValue(k,row)??saasCellText(row[k])}/>;
@@ -70,7 +70,7 @@ function BillingOffice({tenant,onBusy,onDraftChange}:{tenant:string;onBusy:(busy
    if(actionLock.current||busy||loadStatus!=="ready")return;
    actionLock.current=true;
    onBusy(true);setBusy(true);setError("");setMessage("");
-   try{await fn();setMessage(ok);await refresh();}catch(e){setError(e instanceof Error?e.message:"Falha na operação.");}finally{actionLock.current=false;setBusy(false);onBusy(false);}
+   try{const said=await fn();setMessage(typeof said==='string'?said:ok);await refresh();}catch(e){setError(e instanceof Error?e.message:"Falha na operação.");}finally{actionLock.current=false;setBusy(false);onBusy(false);}
  }
  return <>
   <div className="management-toolbar"><button disabled={busy||loadStatus==="loading"} onClick={()=>void refresh()}>Atualizar</button></div>
@@ -107,7 +107,7 @@ function BillingOffice({tenant,onBusy,onDraftChange}:{tenant:string;onBusy:(busy
     {label:'Situação',text:i=>saasStatusLabel(i.status)},
     {label:'Total',text:i=>money(i.total_cents,i.currency),sort:i=>i.total_cents??''},
     {label:'Pago',text:i=>money(i.paid_cents,i.currency),sort:i=>i.paid_cents??''},
-  ]} actions={i=>['open','overdue'].includes(i.status)&&(!i.pix_state||i.pix_state==='canceled')?<button className="saas-inline" disabled={busy} onClick={()=>void act(async()=>{const a=await req<Row>(`/tenants/current/billing/invoices/${i.id}/checkout`,'POST',{},`billing-${i.id}-${Date.now()}`);if(a.checkout_url)window.location.assign(a.checkout_url);else setMessage('Tentativa de pagamento registrada. Aguarde a confirmação da ORBE.');},'Checkout preparado.')}>Pagar</button>:<button className="saas-inline" onClick={()=>void act(async()=>setInvoiceDetails(await req<Row>(`/tenants/current/billing/invoices/${i.id}`)),'Detalhes carregados.')}>Detalhes</button>}/>}{invoiceDetails&&<div className="saas-top-space"><h3>{invoiceDetails.invoice_number} · Detalhes</h3><p>Status: {saasStatusLabel(invoiceDetails.status)} · Total: {money(invoiceDetails.total_cents,invoiceDetails.currency)}</p><Table rows={invoiceDetails.lines??[]} currency={invoiceDetails.currency??"BRL"}/>{invoiceDetails.taxDocument&&<p>Documento fiscal: {saasStatusLabel(invoiceDetails.taxDocument.status)} · Nº {invoiceDetails.taxDocument.document_number??'pendente'}</p>}</div>}</section>
+  ]} actions={i=>['open','overdue'].includes(i.status)&&(!i.pix_state||i.pix_state==='canceled')?<button className="saas-inline" disabled={busy} onClick={()=>void act(async()=>{const a=await req<Row>(`/tenants/current/billing/invoices/${i.id}/checkout`,'POST',{},`billing-${i.id}-${Date.now()}`);if(!a.checkout_url)return'Tentativa de pagamento registrada. Aguarde a confirmação da ORBE.';window.location.assign(a.checkout_url);return undefined;},'Checkout preparado.')}>Pagar</button>:<button className="saas-inline" onClick={()=>void act(async()=>setInvoiceDetails(await req<Row>(`/tenants/current/billing/invoices/${i.id}`)),'Detalhes carregados.')}>Detalhes</button>}/>}{invoiceDetails&&<div className="saas-top-space"><h3>{invoiceDetails.invoice_number} · Detalhes</h3><p>Status: {saasStatusLabel(invoiceDetails.status)} · Total: {money(invoiceDetails.total_cents,invoiceDetails.currency)}</p><Table rows={invoiceDetails.lines??[]} currency={invoiceDetails.currency??"BRL"}/>{invoiceDetails.taxDocument&&<p>Documento fiscal: {saasStatusLabel(invoiceDetails.taxDocument.status)} · Nº {invoiceDetails.taxDocument.document_number??'pendente'}</p>}</div>}</section>
   <section className="management-card"><h2>Consumo contratado</h2><RecordTable name="consumo" rows={usage} columns={[
     {label:'Métrica',text:u=>saasFeatureLabel(u.feature_code)},
     {label:'Competência',text:u=>date(u.month),sort:u=>u.month??''},

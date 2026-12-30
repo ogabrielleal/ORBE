@@ -2,7 +2,9 @@ import { requiredRow } from '../database/required-row.js';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { TenantDatabaseService } from '../database/tenant-database.service.js';
+import { isIP } from 'node:net';
 import { isBuiltinReportCode } from './bi-report.rules.js';
+import { isPrivateAddress } from './integration-worker.rules.js';
 
 const txt=(v:unknown,min=1,max=4000)=>typeof v==='string'&&v.trim().length>=min&&v.length<=max;
 const uuid=(v:unknown)=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
@@ -83,7 +85,7 @@ export class TechnologyService {
  async createWebhookEndpoint(userId:string,b:any){
   let url:URL;try{url=new URL(b.targetUrl);}catch{throw new BadRequestException('URL inválida.');}
   const host=url.hostname.toLowerCase();
-  const privateHost=host==='localhost'||host.endsWith('.localhost')||host.endsWith('.local')||host==='::1'||host==='0.0.0.0'||/^127\\./.test(host)||/^10\\./.test(host)||/^192\\.168\\./.test(host)||/^169\\.254\\./.test(host)||/^172\\.(1[6-9]|2[0-9]|3[0-1])\\./.test(host)||host==='metadata.google.internal';
+  const privateHost=host==='localhost'||host.endsWith('.localhost')||host.endsWith('.local')||(isIP(host)!==0&&isPrivateAddress(host))||host==='metadata.google.internal';
   if(url.protocol!=='https:'||privateHost||!host.includes('.')||!txt(b.name,2,120)||!txt(b.secretReference,2,100)||!/^[a-zA-Z0-9_-]{2,100}$/.test(b.secretReference)||!Array.isArray(b.subscribedEvents)||!b.subscribedEvents.length)throw new BadRequestException('Webhook deve usar HTTPS, hostname público, referência de segredo e eventos.');
   return this.platform(userId,async()=>{const r=await this.db.query(`INSERT INTO integration.webhook_endpoints(tenant_id,name,target_url,secret_reference,subscribed_events,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,name,status`,[b.tenantId??null,b.name,url.toString(),b.secretReference,b.subscribedEvents,userId]);await this.audit(userId,'integration.webhook.created','webhook_endpoint',requiredRow(r).id);return r.rows[0];});
  }
@@ -141,7 +143,7 @@ export class TechnologyService {
   if(!uuid(id)||!['approved','rejected'].includes(b.decision))throw new BadRequestException('Decisão inválida.');
   return this.platform(userId,async()=>{const v=await this.db.query(`SELECT article_id,created_by,status FROM knowledge.article_versions WHERE id=$1 FOR UPDATE`,[id]);if(!v.rowCount)throw new NotFoundException('Versão não encontrada.');if(requiredRow(v).created_by===userId)throw new ForbiddenException('O autor não pode aprovar a própria versão.');if(!['draft','in_review'].includes(requiredRow(v).status))throw new ConflictException('Versão não está aguardando revisão.');
    if(b.decision==='rejected'){await this.db.query(`UPDATE knowledge.article_versions SET status='superseded' WHERE id=$1`,[id]);return {id,status:'rejected'};}
-   await this.db.query(`UPDATE knowledge.article_versions SET status='approved',approved_by=$2 WHERE id=$1`,[id,userId]);await this.db.query(`UPDATE knowledge.articles SET current_version_id=$2,updated_at=now() WHERE id=$1`,[requiredRow(v).article_id,id]);return {id,status:'approved'};
+   await this.db.query(`UPDATE knowledge.article_versions SET status='approved',approved_by=$2 WHERE id=$1`,[id,userId]);await this.db.query(`UPDATE knowledge.articles SET current_version_id=$2,updated_at=now() WHERE id=$1 AND status<>'published'`,[requiredRow(v).article_id,id]);return {id,status:'approved'};
   });
  }
  async publishArticle(userId:string,id:string){

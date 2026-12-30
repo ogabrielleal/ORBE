@@ -42,8 +42,9 @@ export class IdentityService {
         slug: string;
         legal_name: string;
         status: 'active' | 'invited' | 'suspended' | 'revoked';
+        client: boolean;
       }>(
-        `SELECT m.tenant_id, t.slug, t.legal_name, m.status
+        `SELECT m.tenant_id, t.slug, t.legal_name, m.status, core.is_portal_client(m.tenant_id) AS client
            FROM core.tenant_memberships m
            JOIN core.tenants t ON t.id = m.tenant_id
           WHERE m.user_id = $1
@@ -57,7 +58,8 @@ export class IdentityService {
         tenantId: row.tenant_id,
         slug: row.slug,
         legalName: row.legal_name,
-        status: row.status
+        status: row.status,
+        client: row.client
       }));
     });
   }

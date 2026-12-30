@@ -67,7 +67,7 @@ export class FoundationService {
   }
   async listDiagnostics() { return (await this.db.query(`SELECT * FROM crm.diagnostics WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 200`,[this.tenant()])).rows; }
   async convertWonOpportunity(id:string,userId:string) {
-    const r=await this.db.query<{lead_id:string;company_name:string;cnpj:string|null;stage:string;convertedContractId:string|null}>(`SELECT o.lead_id,l.company_name,l.cnpj,o.stage,o.converted_contract_id AS "convertedContractId" FROM crm.opportunities o JOIN crm.leads l ON l.tenant_id=o.tenant_id AND l.id=o.lead_id WHERE o.tenant_id=$1 AND o.id=$2`,[this.tenant(),id]);
+    const r=await this.db.query<{lead_id:string;company_name:string;cnpj:string|null;stage:string;convertedContractId:string|null}>(`SELECT o.lead_id,l.company_name,l.cnpj,o.stage,o.converted_contract_id AS "convertedContractId" FROM crm.opportunities o JOIN crm.leads l ON l.tenant_id=o.tenant_id AND l.id=o.lead_id WHERE o.tenant_id=$1 AND o.id=$2 FOR UPDATE OF o`,[this.tenant(),id]);
     const row=r.rows[0]; if(!row) throw new NotFoundException('Oportunidade não encontrada.');
     if(row.stage!=='won') throw new ConflictException('Somente oportunidades ganhas podem ser convertidas.');
     if(row.convertedContractId) throw new ConflictException('Esta oportunidade já foi convertida em contrato.');
@@ -186,7 +186,6 @@ export class FoundationService {
     if(!r.rowCount) throw new NotFoundException('Solicitação de Go-live pendente não encontrada.');
     await this.db.query(`UPDATE ops.onboarding_projects SET status=$3,actual_go_live=CASE WHEN $3='active' THEN now() ELSE actual_go_live END,updated_at=now() WHERE tenant_id=$1 AND id=$2`,[this.tenant(),requiredRow(r).project_id,decision==='approved'?'active':'pilot']);
     await this.audit('onboarding.go_live.decided','go_live_approval',approvalId,{decision,projectId:requiredRow(r).project_id});
-    await this.audit('onboarding.go_live.decided','go_live_approval',approvalId,{decision,projectId:requiredRow(r).project_id});
     return {approvalId,projectId:requiredRow(r).project_id,status:decision};
   }
 
@@ -198,7 +197,7 @@ export class FoundationService {
     if(existing.rowCount) throw new ConflictException('Este usuário já possui acesso ativo ao parceiro.');
     await this.db.query(`UPDATE core.user_invitations SET status='expired',token_hash=repeat('0',64) WHERE tenant_id=$1 AND status='pending' AND expires_at<=now()`,[this.tenant()]);
     const userLimit=await this.db.query<{max_users:number}>(`SELECT max_users FROM core.tenant_limits WHERE tenant_id=$1 FOR UPDATE`,[this.tenant()]);
-    const userCount=await this.db.query<{total:number}>(`SELECT (SELECT count(*) FROM core.tenant_memberships WHERE tenant_id=$1 AND status='active')+(SELECT count(*) FROM core.user_invitations WHERE tenant_id=$1 AND status='pending' AND expires_at>now()) AS total`,[this.tenant()]);
+    const userCount=await this.db.query<{total:number}>(`SELECT (SELECT count(*) FROM core.tenant_memberships m WHERE m.tenant_id=$1 AND m.status='active' AND (SELECT coalesce(bool_or(r.code<>'portal-client'),true) FROM core.membership_roles mr JOIN core.roles r ON r.id=mr.role_id WHERE mr.tenant_id=m.tenant_id AND mr.user_id=m.user_id))+(SELECT count(*) FROM core.user_invitations WHERE tenant_id=$1 AND status='pending' AND expires_at>now() AND role_code<>'portal-client') AS total`,[this.tenant()]);
     if(userLimit.rows[0] && requiredRow(userCount).total>=requiredRow(userLimit).max_users) throw new ConflictException('O limite de usuários deste parceiro foi atingido.');
     const role=this.text(b.roleCode,'roleCode',80)!;
     const department=this.text(b.departmentCode,'departmentCode',40,false)??'ALL';
@@ -228,11 +227,12 @@ export class FoundationService {
       const current=await this.db.query(`SELECT status FROM core.tenant_memberships WHERE tenant_id=$1 AND user_id=$2`,[this.tenant(),userId]);
       if(current.rows[0]?.status!=='active') {
         const limits=await this.db.query<{max_users:number}>(`SELECT max_users FROM core.tenant_limits WHERE tenant_id=$1 FOR UPDATE`,[this.tenant()]);
-        const count=await this.db.query<{total:number}>(`SELECT count(*)::int AS total FROM core.tenant_memberships WHERE tenant_id=$1 AND status='active'`,[this.tenant()]);
+        const count=await this.db.query<{total:number}>(`SELECT count(*)::int AS total FROM core.tenant_memberships m WHERE m.tenant_id=$1 AND m.status='active' AND (SELECT coalesce(bool_or(r.code<>'portal-client'),true) FROM core.membership_roles mr JOIN core.roles r ON r.id=mr.role_id WHERE mr.tenant_id=m.tenant_id AND mr.user_id=m.user_id)`,[this.tenant()]);
         if(limits.rows[0] && requiredRow(count).total>=requiredRow(limits).max_users) throw new ConflictException('O limite de usuários deste parceiro foi atingido.');
       }
     }
     if(status!=='active') {
+      await this.db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[this.tenant()+':admins']);
       const admin=await this.db.query(`SELECT EXISTS(SELECT 1 FROM core.membership_roles mr JOIN core.roles r ON r.id=mr.role_id WHERE mr.tenant_id=$1 AND mr.user_id=$2 AND r.code='partner-admin') AS is_admin`,[this.tenant(),userId]);
       if(requiredRow(admin).is_admin) {
         const count=await this.db.query(`SELECT count(DISTINCT mr.user_id)::int AS admins FROM core.membership_roles mr JOIN core.roles r ON r.id=mr.role_id JOIN core.tenant_memberships m ON m.tenant_id=mr.tenant_id AND m.user_id=mr.user_id WHERE mr.tenant_id=$1 AND r.code='partner-admin' AND m.status='active'`,[this.tenant()]);
@@ -256,11 +256,11 @@ export class FoundationService {
     const roleCode=this.text(b.roleCode,'roleCode',80)!;
     const department=this.text(b.departmentCode,'departmentCode',40,false)??'ALL';
     if(roleCode==='partner-admin') {
+      await this.db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[this.tenant()+':admins']);
       const count=await this.db.query(`SELECT count(DISTINCT mr.user_id)::int AS admins FROM core.membership_roles mr JOIN core.roles r ON r.id=mr.role_id JOIN core.tenant_memberships m ON m.tenant_id=mr.tenant_id AND m.user_id=mr.user_id WHERE mr.tenant_id=$1 AND r.code='partner-admin' AND m.status='active'`,[this.tenant()]);
       if(requiredRow(count).admins<=1) throw new ConflictException('Não é permitido remover o último administrador ativo do parceiro.');
     }
     const r=await this.db.query(`DELETE FROM core.membership_roles mr USING core.roles r WHERE mr.tenant_id=$1 AND mr.user_id=$2 AND mr.role_id=r.id AND r.code=$3 AND mr.department_code=$4 RETURNING mr.user_id`,[this.tenant(),userId,roleCode,department]);
-    if((r.rowCount??0)>0) await this.audit('membership.role.revoked','membership_role',`${userId}:${roleCode}`,{roleCode,department});
     if((r.rowCount??0)>0) await this.audit('membership.role.revoked','membership_role',`${userId}:${roleCode}`,{roleCode,department});
     return {revoked:(r.rowCount??0)>0};
   }
@@ -272,7 +272,6 @@ export class FoundationService {
     const timezone=this.text(b.timezone,'timezone',80,false)??'America/Sao_Paulo'; const locale=this.text(b.locale,'locale',20,false)??'pt-BR';
     await this.db.query(`INSERT INTO core.tenant_settings(tenant_id,timezone,locale,white_label_enabled,portal_name,portal_domain,settings) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb) ON CONFLICT(tenant_id) DO UPDATE SET timezone=EXCLUDED.timezone,locale=EXCLUDED.locale,white_label_enabled=EXCLUDED.white_label_enabled,portal_name=EXCLUDED.portal_name,portal_domain=EXCLUDED.portal_domain,settings=EXCLUDED.settings,updated_at=now()`,[this.tenant(),timezone,locale,b.whiteLabelEnabled===true,this.text(b.portalName,'portalName',100,false),this.text(b.portalDomain,'portalDomain',180,false),JSON.stringify(b.settings??{})]);
     await this.db.query(`INSERT INTO core.tenant_branding(tenant_id,display_name,primary_color,accent_color) VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id) DO UPDATE SET display_name=EXCLUDED.display_name,primary_color=EXCLUDED.primary_color,accent_color=EXCLUDED.accent_color,updated_at=now()`,[this.tenant(),this.text(b.displayName,'displayName',120,false),b.primaryColor??'#001840',b.accentColor??'#00A0B0']);
-    await this.audit('tenant.settings.updated','tenant_settings',this.tenant(),{timezone,locale,whiteLabelEnabled:b.whiteLabelEnabled===true});
     await this.audit('tenant.settings.updated','tenant_settings',this.tenant(),{timezone,locale,whiteLabelEnabled:b.whiteLabelEnabled===true});
     return this.getSettings();
   }

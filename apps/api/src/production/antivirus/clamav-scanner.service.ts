@@ -25,6 +25,8 @@ export class ClamAvScannerService {
       };
       socket.setTimeout(timeoutMs, () => finish(new Error('ClamAV scan timed out.')));
       socket.on('error', (error) => finish(error));
+      // A normal close emits no 'error' and clears the timeout: without this the upload would wait forever.
+      socket.on('close', () => finish(new Error('ClamAV closed the connection without a complete response.')));
       socket.on('data', (chunk: Buffer) => {
         chunks.push(chunk);
         const current = Buffer.concat(chunks);

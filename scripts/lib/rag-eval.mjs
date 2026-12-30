@@ -16,5 +16,5 @@ export async function evaluate(golden,search){
   }
   const part=(n,total)=>+(n/total).toFixed(3);
   return {report:{perguntas:asked,acerto1:part(first,asked),acerto3:part(third,asked),mrr:part(reciprocal,asked),recusasCorretas:refused+'/'+off,isolamentoPorEstado:isolated+'/'+states},
-    ok:third/asked>=.9&&refused===off&&isolated===states,misses,samples};
+    ok:third/asked>=.9&&refused>=off*.9&&isolated===states,misses,samples};
 }

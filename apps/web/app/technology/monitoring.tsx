@@ -10,9 +10,13 @@ import s from './monitoring.module.css';
 const periods:[string,string][]=[['1','1 hora'],['24','24 horas'],['168','7 dias']];
 export function MonitoringPanel(){
   const auth=useAuth(),[hours,choose]=useState('24'),[data,set]=useState<Overview>(),[error,fail]=useState(''),[busy,lock]=useState(false);
+  const revision=useRef(0);
   const load=useCallback(async()=>{
-    try{set(await apiRequest<Overview>('/platform/technology/monitoring?hours='+hours,await auth.getAccessToken()));fail('');}
-    catch(e){fail(e instanceof Error?e.message:'Não foi possível carregar o monitoramento.');}
+    const current=++revision.current;
+    try{
+      const found=await apiRequest<Overview>('/platform/technology/monitoring?hours='+hours,await auth.getAccessToken());
+      if(current===revision.current){set(found);fail('');}
+    }catch(e){if(current===revision.current)fail(e instanceof Error?e.message:'Não foi possível carregar o monitoramento.');}
   },[auth.getAccessToken,hours]);
   useEffect(()=>{
     void load();

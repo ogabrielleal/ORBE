@@ -67,14 +67,14 @@ function child(node: XmlValue | undefined, key: string): XmlValue | undefined {
 export function at(node: XmlValue | undefined, path: string[]): XmlValue | undefined {
   return path.reduce<XmlValue | undefined>((current, key) => child(current, key), node);
 }
-function firstScalar(node: XmlValue | undefined, paths: string[][]): string | null {
+export function firstScalar(node: XmlValue | undefined, paths: string[][]): string | null {
   for (const path of paths) {
     const value = scalar(at(node, path));
     if (value !== null) return value;
   }
   return null;
 }
-function findByKey(node: XmlValue | undefined, keys: string[]): XmlValue | undefined {
+export function findByKey(node: XmlValue | undefined, keys: string[]): XmlValue | undefined {
   if (!node || typeof node !== 'object') return undefined;
   if (Array.isArray(node)) {
     for (const entry of node) { const found = findByKey(entry, keys); if (found !== undefined) return found; }

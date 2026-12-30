@@ -6,7 +6,7 @@ import {
   InternalServerErrorException
 } from '@nestjs/common';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from 'pg';
+import { DatabaseError, Pool, type PoolClient, type QueryResult, type QueryResultRow } from 'pg';
 import { env } from '../config/env.js';
 import { signRequestContext } from './request-context-signature.js';
 import { DATABASE_POOL } from './database.constants.js';
@@ -16,6 +16,7 @@ interface TenantDatabaseContext {
   client: PoolClient;
   pending: Promise<void>;
   closing: boolean;
+  undo: Array<() => Promise<unknown>>;
   userId: string;
   tenantId?: string;
 }
@@ -120,6 +121,28 @@ export class TenantDatabaseService implements OnModuleDestroy {
     return request;
   }
 
+  /** Isolates a step whose failure is handled by the caller. Without it, one failed statement aborts the whole transaction,
+   * including the record of the failure. Steps must run one at a time. */
+  async savepoint<T>(work: () => Promise<T>): Promise<T> {
+    await this.query('SAVEPOINT step');
+    try {
+      const result = await work();
+      await this.query('RELEASE SAVEPOINT step');
+      return result;
+    } catch (error) {
+      await this.query('ROLLBACK TO SAVEPOINT step');
+      await this.query('RELEASE SAVEPOINT step');
+      throw error;
+    }
+  }
+
+  /** Undoes an effect outside PostgreSQL (a stored file, for example) when this transaction is not saved. */
+  onRollback(undo: () => Promise<unknown>): void {
+    const context = this.context.getStore();
+    if (!context) throw new InternalServerErrorException('No transaction is active for this operation.');
+    context.undo.push(undo);
+  }
+
   currentTenantId(): string {
     const tenantId = this.context.getStore()?.tenantId;
     if (!tenantId) {
@@ -135,6 +158,8 @@ export class TenantDatabaseService implements OnModuleDestroy {
     const client = await this.pool.connect();
     let transactionOpen = false;
     let disconnected = false;
+    let committing = false;
+    const undo: TenantDatabaseContext['undo'] = [];
     const lost = () => { disconnected = true; };
     client.on('error', lost);
 
@@ -158,7 +183,7 @@ export class TenantDatabaseService implements OnModuleDestroy {
       );
 
       const scope: TenantDatabaseContext = {
-        client, ...identity, pending: Promise.resolve(), closing: false
+        client, ...identity, pending: Promise.resolve(), closing: false, undo
       };
       const result = await this.context.run(scope, work).finally(async () => {
         // Promise.all may reject while other queries are still in flight.
@@ -166,13 +191,20 @@ export class TenantDatabaseService implements OnModuleDestroy {
         await scope.pending;
       });
 
-      await client.query('COMMIT');
+      committing = true;
+      const { command } = await client.query('COMMIT');
+      committing = false;
       transactionOpen = false;
+      // PostgreSQL answers ROLLBACK, without an error, when a failed statement was ignored by the code.
+      if (command !== 'COMMIT') throw new InternalServerErrorException('A operação não foi gravada. Tente novamente.');
       return result;
     } catch (error) {
       if (transactionOpen) {
         await client.query('ROLLBACK').catch(() => { disconnected = true; });
       }
+      // A connection lost during COMMIT may have saved the data: keep the files in that case.
+      if (undo.length && committing && !(error instanceof DatabaseError)) console.error('[ORBE database] COMMIT without confirmation; stored files were kept.');
+      else for (const revert of undo) await revert().catch(() => console.error('[ORBE database] A stored file could not be removed after the rollback.'));
       throw error;
     } finally {
       client.off('error', lost);

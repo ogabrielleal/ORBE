@@ -1,5 +1,6 @@
+import { paymentStatus, paymentStep } from './mercado-pago-payment.js';
 import { requiredRow } from '../database/required-row.js';
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { createCipheriv, createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { TenantDatabaseService } from '../database/tenant-database.service.js';
 import { env } from '../config/env.js';
@@ -21,6 +22,12 @@ const json = (v: unknown) => JSON.stringify(v ?? {});
 const limit = (n: number, fallback=100) => Math.max(1, Math.min(Number.isFinite(n) ? Math.trunc(n) : fallback, 500));
 const addInterval = (date: Date, interval: Interval) => addBillingInterval(date, interval);
 const addDays = (date: Date, days: number) => new Date(date.getTime()+days*86400000);
+
+// The database runs in UTC. Without the time zone an invoice would become overdue at 21:00 of its due date.
+const today="(now() AT TIME ZONE 'America/Sao_Paulo')::date";
+const localDay=(date:Date)=>date.toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'});
+interface WebhookInput{dataId:string;eventId:string;signatureValid:boolean;rawBody:Buffer;payload:Input}
+interface ProviderPayment{id:string|number;status:string;external_reference:string;transaction_amount:number;transaction_amount_refunded?:number;status_detail?:string|null;payment_type_id?:string|null;refund_id?:string|number}
 
 @Injectable()
 export class SaasBillingService {
@@ -193,7 +200,7 @@ export class SaasBillingService {
     const promoApplies=Boolean(s.promo_id&&s.discount_type&&promoDiscountApplies(s.duration_type, s.duration_months===null?null:Number(s.duration_months), Number(s.invoices_discounted)));
     const launch=s.provider_code==='inter_pix'&&s.pix_origin&&s.offer?.campaign==='launch-v1'&&s.prior_count<s.offer.launchMonths;
     const totals=calculateInvoiceTotals(lines.map(l=>l.amount),launch?{type:'fixed',value:Number(s.amount_cents)-s.offer.launchCents}:promoApplies?{type:s.discount_type,value:Number(s.discount_value)}:null,Number(s.tax_rate_bps));const subtotal=totals.subtotalCents,discount=totals.discountCents,tax=totals.taxCents,total=totals.totalCents;
-    const seq=await this.db.query<{n:string}>(`SELECT nextval('saas.invoice_number_seq')::text n`);const number=`ORBE-${start.toISOString().slice(0,7).replace('-','')}-${requiredRow(seq).n.padStart(7,'0')}`;const due=new Date(Date.now()+7*86400000).toISOString().slice(0,10);
+    const seq=await this.db.query<{n:string}>(`SELECT nextval('saas.invoice_number_seq')::text n`);const number=`ORBE-${start.toISOString().slice(0,7).replace('-','')}-${requiredRow(seq).n.padStart(7,'0')}`;const due=localDay(new Date(Date.now()+7*86400000));
     const inv=await this.db.query<any>(`INSERT INTO saas.invoices(tenant_id,subscription_id,invoice_number,period_start,period_end,status,currency,subtotal_cents,discount_cents,tax_cents,total_cents,paid_cents,due_date,paid_at,late_fee_bps,late_fee_fixed_cents,daily_interest_bps,grace_days)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,[tenantId,subscriptionId,number,start,end,total===0?'paid':'open',s.currency,subtotal,discount,tax,total,total===0?total:0,due,total===0?new Date():null,s.late_fee_bps,s.late_fee_fixed_cents,s.daily_interest_bps,s.grace_days]);
     for(const l of lines)await this.db.query(`INSERT INTO saas.invoice_lines(tenant_id,invoice_id,line_type,description,metric_code,quantity,unit_amount_cents,amount_cents,metadata) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)`,[tenantId,requiredRow(inv).id,l.type,l.description,l.metric,l.quantity,l.unit,l.amount,json(l.meta)]);
@@ -230,9 +237,9 @@ export class SaasBillingService {
     const overdue=await this.db.query<any>(`UPDATE saas.invoices i SET status='overdue',
       late_fee_cents=CASE WHEN i.late_fee_applied_at IS NULL THEN floor(i.total_cents*i.late_fee_bps/10000)::bigint+i.late_fee_fixed_cents ELSE i.late_fee_cents END,
       late_fee_applied_at=COALESCE(i.late_fee_applied_at,now()),
-      interest_cents=i.interest_cents+floor(GREATEST(0,i.total_cents+i.late_fee_cents+i.interest_cents-i.paid_cents)*i.daily_interest_bps*GREATEST(0,current_date-COALESCE(i.interest_calculated_through,i.due_date))/10000)::bigint,
-      interest_calculated_through=current_date,updated_at=now()
-      WHERE i.status IN ('open','overdue') AND i.due_date<current_date
+      interest_cents=i.interest_cents+floor(GREATEST(0,i.total_cents+i.late_fee_cents+i.interest_cents-i.paid_cents)*i.daily_interest_bps*GREATEST(0,${today}-COALESCE(i.interest_calculated_through,i.due_date))/10000)::bigint,
+      interest_calculated_through=${today},updated_at=now()
+      WHERE i.status IN ('open','overdue') AND i.due_date<${today}
       RETURNING i.tenant_id,i.subscription_id,i.grace_days`);
     for(const i of overdue.rows)await this.db.query(`UPDATE saas.subscriptions SET status='past_due',grace_until=COALESCE(grace_until,now()+make_interval(days=>$3)),updated_at=now() WHERE tenant_id=$1 AND id=$2 AND status IN ('active','past_due')`,[i.tenant_id,i.subscription_id,Number(i.grace_days??7)]);
     const paused=await this.db.query<any>(`UPDATE saas.subscriptions SET status='paused',updated_at=now() WHERE status='past_due' AND grace_until<now() RETURNING id,tenant_id`);for(const item of paused.rows)await this.notifyTenantAdmins(item.tenant_id,'saas.subscription.paused',{subscriptionId:item.id,reason:'payment_grace_expired'},`saas-subscription-paused-${item.id}`);
@@ -251,7 +258,7 @@ export class SaasBillingService {
     [requiredRow(inv).tenant_id,invoiceId,str(b.providerCode??'manual',2,60),status,b.documentNumber??null,b.verificationCode??null,b.externalReference??null,b.issuedAt??null,b.xmlStorageKey??null,b.pdfStorageKey??null,b.rejectionReason??null,json(b.metadata)]);
     await this.platformEvent(userId,'saas.invoice.tax_document_updated','saas_invoice_tax_document',requiredRow(r).id,{invoiceId,status});return r.rows[0];});}
   async voidInvoice(userId:string,id:string,reason:string){if(!UUID.test(id))throw new BadRequestException('ID inválido.');const why=str(reason,5,500);return this.admin(userId,async()=>{const r=await this.db.query<any>(`UPDATE saas.invoices SET status='void',voided_at=now(),updated_at=now() WHERE id=$1 AND status IN ('draft','open','overdue') RETURNING *`,[id]);if(!r.rowCount)throw new ConflictException('Fatura não pode ser cancelada.');await this.event(requiredRow(r).tenant_id,requiredRow(r).subscription_id,userId,'invoice.voided',{reason:why});return r.rows[0];});}
-  async settleManualPayment(userId:string,id:string,reason:string){if(!UUID.test(id))throw new BadRequestException('ID inválido.');const why=str(reason,8,500);return this.admin(userId,async()=>{const a=await this.db.query<any>(`SELECT * FROM saas.payment_attempts WHERE id=$1 AND provider_code='manual' AND status='pending' FOR UPDATE`,[id]);if(!a.rowCount)throw new NotFoundException('Pagamento manual pendente não encontrado.');const inv=await this.db.query<any>(`UPDATE saas.invoices SET paid_cents=total_cents+late_fee_cents+interest_cents,status='paid',paid_at=now(),updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *`,[requiredRow(a).tenant_id,requiredRow(a).invoice_id]);await this.db.query(`UPDATE saas.payment_attempts SET status='approved',safe_metadata=safe_metadata||$3::jsonb,updated_at=now() WHERE tenant_id=$1 AND id=$2`,[requiredRow(a).tenant_id,id,json({settledBy:userId,reason:why})]);await this.db.query(`UPDATE saas.subscriptions SET status='active',grace_until=NULL WHERE tenant_id=$1 AND id=$2`,[requiredRow(a).tenant_id,requiredRow(inv).subscription_id]);await this.notifyTenantAdmins(requiredRow(a).tenant_id,'saas.invoice.paid',{invoiceId:requiredRow(inv).id,invoiceNumber:requiredRow(inv).invoice_number,paidCents:requiredRow(inv).paid_cents,currency:requiredRow(inv).currency},`saas-invoice-paid-${requiredRow(inv).id}`);return{attemptId:id,status:'approved',invoice:inv.rows[0]};});}
+  async settleManualPayment(userId:string,id:string,reason:string){if(!UUID.test(id))throw new BadRequestException('ID inválido.');const why=str(reason,8,500);return this.admin(userId,async()=>{const a=await this.db.query<any>(`SELECT * FROM saas.payment_attempts WHERE id=$1 AND provider_code='manual' AND status='pending' FOR UPDATE`,[id]);if(!a.rowCount)throw new NotFoundException('Pagamento manual pendente não encontrado.');const inv=await this.db.query<any>(`UPDATE saas.invoices SET paid_cents=total_cents+late_fee_cents+interest_cents,status='paid',paid_at=now(),updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *`,[requiredRow(a).tenant_id,requiredRow(a).invoice_id]);await this.db.query(`UPDATE saas.payment_attempts SET status='approved',safe_metadata=safe_metadata||$3::jsonb,updated_at=now() WHERE tenant_id=$1 AND id=$2`,[requiredRow(a).tenant_id,id,json({settledBy:userId,reason:why})]);await this.confirmPaidInvoice(requiredRow(a).tenant_id,requiredRow(inv));return{attemptId:id,status:'approved',invoice:inv.rows[0]};});}
   async listUsage(userId:string,tenantId?:string){return this.admin(userId,async()=>{if(tenantId&&!UUID.test(tenantId))throw new BadRequestException('tenantId inválido.');return(await this.db.query(`SELECT u.tenant_id,t.slug,u.feature_code,f.name,date_trunc('month',u.occurred_at) AS "month",sum(u.quantity) quantity,count(*)::int events,count(*) FILTER(WHERE billed_invoice_id IS NOT NULL)::int billed_events FROM saas.usage_events u JOIN core.tenants t ON t.id=u.tenant_id JOIN saas.features f ON f.code=u.feature_code WHERE ($1::uuid IS NULL OR u.tenant_id=$1) GROUP BY u.tenant_id,t.slug,u.feature_code,f.name,date_trunc('month',u.occurred_at) ORDER BY "month" DESC,t.slug,f.name`,[tenantId??null])).rows;});}
 
   // Partner self-service portal.
@@ -319,5 +326,86 @@ export class SaasBillingService {
   async revokePaymentMethod(id:string){if(!UUID.test(id))throw new BadRequestException('ID inválido.');const r=await this.db.query(`UPDATE saas.payment_methods SET status='revoked',is_default=false WHERE tenant_id=$1 AND id=$2 AND status='active' RETURNING id,status`,[this.tenant(),id]);if(!r.rowCount)throw new NotFoundException('Forma de pagamento não encontrada.');return r.rows[0];}
 
   verifyMercadoPagoSignature(dataId:string,signature:string,requestId:string){return verifyMercadoPagoSignature(dataId,signature,requestId,env.ORBE_MERCADO_PAGO_WEBHOOK_SECRET??'');}
-  async handleMercadoPagoWebhook(input:{dataId:string;eventId:string;signatureValid:boolean;rawBody:Buffer;payload:Input}){if(!input.signatureValid)throw new ForbiddenException('Assinatura inválida.');const system=env.ORBE_AUTOMATION_USER_ID;if(!system)throw new ServiceUnavailableException('ORBE_AUTOMATION_USER_ID não configurado.');return this.admin(system,async()=>{const hash=createHash('sha256').update(input.rawBody).digest('hex'),eventId=str(input.eventId||input.dataId,1,240);let e=await this.db.query<any>(`INSERT INTO saas.webhook_events(provider_code,provider_event_id,payload_hash,signature_valid,sanitized_payload) VALUES('mercado_pago',$1,$2,true,$3::jsonb) ON CONFLICT(provider_code,provider_event_id) DO NOTHING RETURNING id,status`,[eventId,hash,json({type:input.payload.type,action:input.payload.action,data:{id:input.dataId}})]);if(!e.rowCount){const previous=await this.db.query<any>(`SELECT id,status,payload_hash FROM saas.webhook_events WHERE provider_code='mercado_pago' AND provider_event_id=$1 FOR UPDATE`,[eventId]);if(!previous.rowCount||['processed','ignored'].includes(requiredRow(previous).status)){if(previous.rowCount&&requiredRow(previous).payload_hash!==hash)throw new ConflictException('Provider event ID was reused with a different payload.');return{received:true,duplicate:true};}if(requiredRow(previous).payload_hash!==hash)throw new ConflictException('Provider event ID was reused with a different payload.');e=await this.db.query<any>(`UPDATE saas.webhook_events SET status='received',payload_hash=$2,signature_valid=true,sanitized_payload=$3::jsonb,processing_error=NULL,processed_at=NULL,received_at=now() WHERE id=$1 RETURNING id,status`,[requiredRow(previous).id,hash,json({type:input.payload.type,action:input.payload.action,data:{id:input.dataId}})]);}if(!env.ORBE_MERCADO_PAGO_ACCESS_TOKEN)throw new ServiceUnavailableException('Token do provedor ausente.');const response=await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(input.dataId)}`,{headers:{Authorization:`Bearer ${env.ORBE_MERCADO_PAGO_ACCESS_TOKEN}`},signal:AbortSignal.timeout(12_000)}),payment=await response.json() as any;if(!response.ok||typeof payment.external_reference!=='string'){await this.db.query(`UPDATE saas.webhook_events SET status='failed',processing_error=$2,processed_at=now() WHERE id=$1`,[requiredRow(e).id,`Provider lookup failed (${response.status})`]);throw new ServiceUnavailableException('Não foi possível confirmar pagamento no provedor.');}const a=await this.db.query<any>(`SELECT * FROM saas.payment_attempts WHERE id=$1 AND provider_code='mercado_pago' FOR UPDATE`,[payment.external_reference]);if(!a.rowCount){await this.db.query(`UPDATE saas.webhook_events SET status='ignored',processed_at=now() WHERE id=$1`,[requiredRow(e).id]);return{received:true,ignored:true};}const amount=Math.round(Number(payment.transaction_amount)*100);if(!Number.isSafeInteger(amount)||amount!==Number(requiredRow(a).amount_cents)){await this.db.query(`UPDATE saas.webhook_events SET status='failed',processing_error='Payment amount mismatch',processed_at=now() WHERE id=$1`,[requiredRow(e).id]);throw new ConflictException('Valor do pagamento diverge da tentativa.');}const map:Record<string,string>={approved:'approved',rejected:'rejected',cancelled:'cancelled',refunded:'refunded',pending:'pending',in_process:'pending'},status=map[String(payment.status)]??'pending';await this.db.query(`UPDATE saas.payment_attempts SET status=$3,provider_payment_id=$4,failure_code=$5,safe_metadata=safe_metadata||$6::jsonb,updated_at=now() WHERE tenant_id=$1 AND id=$2`,[requiredRow(a).tenant_id,requiredRow(a).id,status,String(payment.id),payment.status_detail??null,json({paymentType:payment.payment_type_id??null})]);if(status==='approved'){const inv=await this.db.query<any>(`UPDATE saas.invoices SET paid_cents=LEAST(total_cents+late_fee_cents+interest_cents,paid_cents+$3),status=CASE WHEN paid_cents+$3>=total_cents+late_fee_cents+interest_cents THEN 'paid' ELSE status END,paid_at=CASE WHEN paid_cents+$3>=total_cents+late_fee_cents+interest_cents THEN now() ELSE paid_at END,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *`,[requiredRow(a).tenant_id,requiredRow(a).invoice_id,amount]);if(inv.rowCount&&requiredRow(inv).status==='paid'){await this.db.query(`UPDATE saas.subscriptions SET status='active',grace_until=NULL,updated_at=now() WHERE tenant_id=$1 AND id=$2`,[requiredRow(a).tenant_id,requiredRow(inv).subscription_id]);await this.notifyTenantAdmins(requiredRow(a).tenant_id,'saas.invoice.paid',{invoiceId:requiredRow(inv).id,invoiceNumber:requiredRow(inv).invoice_number,paidCents:requiredRow(inv).paid_cents,currency:requiredRow(inv).currency},`saas-invoice-paid-${requiredRow(inv).id}`);}}else if(status==='refunded'){const refunded=Math.round(Number(payment.transaction_amount_refunded??payment.transaction_amount)*100);if(Number.isSafeInteger(refunded)&&refunded>0){await this.db.query(`INSERT INTO saas.payment_refunds(tenant_id,payment_attempt_id,provider_code,provider_refund_id,amount_cents,currency,status,reason,metadata) VALUES($1,$2,'mercado_pago',$3,$4,$5,'recorded',$6,$7::jsonb) ON CONFLICT(provider_code,provider_refund_id) WHERE provider_refund_id IS NOT NULL DO UPDATE SET amount_cents=EXCLUDED.amount_cents,status='recorded',metadata=EXCLUDED.metadata`,[requiredRow(a).tenant_id,requiredRow(a).id,String(payment.refund_id??payment.id),refunded,requiredRow(a).currency,String(payment.status_detail??'Refund confirmed by provider'),json({providerPaymentId:String(payment.id)})]);if(refunded>=Number(requiredRow(a).amount_cents))await this.db.query(`UPDATE saas.subscriptions SET status='past_due',grace_until=now(),updated_at=now() WHERE tenant_id=$1 AND id=(SELECT subscription_id FROM saas.invoices WHERE tenant_id=$1 AND id=$2)`,[requiredRow(a).tenant_id,requiredRow(a).invoice_id]);}}await this.db.query(`UPDATE saas.webhook_events SET status='processed',processed_at=now() WHERE id=$1`,[requiredRow(e).id]);return{received:true,duplicate:false,paymentStatus:status};});}
+  /** Two short transactions with the provider lookup between them. A failure is recorded in its own transaction, so it survives the rollback. */
+  async handleMercadoPagoWebhook(input:WebhookInput){
+    if(!input.signatureValid)throw new ForbiddenException('Assinatura inválida.');
+    const system=env.ORBE_AUTOMATION_USER_ID;
+    if(!system)throw new ServiceUnavailableException('ORBE_AUTOMATION_USER_ID não configurado.');
+    if(!env.ORBE_MERCADO_PAGO_ACCESS_TOKEN)throw new ServiceUnavailableException('Token do provedor ausente.');
+    const eventId=await this.admin(system,()=>this.registerWebhookEvent(input));
+    if(!eventId)return{received:true,duplicate:true};
+    try{
+      const payment=await this.findProviderPayment(input.dataId);
+      return await this.admin(system,()=>this.applyProviderPayment(eventId,payment));
+    }catch(error){
+      const reason=error instanceof HttpException?error.message:'Falha ao processar o evento.';
+      await this.admin(system,()=>this.db.query(`UPDATE saas.webhook_events SET status='failed',processing_error=$2,processed_at=now() WHERE id=$1`,[eventId,reason]))
+        .catch(()=>console.error('[ORBE SaaS billing] Falha ao registrar o erro do evento.',eventId));
+      throw error;
+    }
+  }
+  /** Returns null when the event was already handled. */
+  private async registerWebhookEvent(input:WebhookInput):Promise<string|null>{
+    const hash=createHash('sha256').update(input.rawBody).digest('hex'),providerId=str(input.eventId||input.dataId,1,240);
+    const payload=json({type:input.payload.type,action:input.payload.action,data:{id:input.dataId}});
+    const added=await this.db.query<{id:string}>(`INSERT INTO saas.webhook_events(provider_code,provider_event_id,payload_hash,signature_valid,sanitized_payload)
+      VALUES('mercado_pago',$1,$2,true,$3::jsonb) ON CONFLICT(provider_code,provider_event_id) DO NOTHING RETURNING id`,[providerId,hash,payload]);
+    if(added.rows[0])return added.rows[0].id;
+    const previous=requiredRow(await this.db.query<{id:string;status:string;payload_hash:string}>(`SELECT id,status,payload_hash FROM saas.webhook_events
+      WHERE provider_code='mercado_pago' AND provider_event_id=$1 FOR UPDATE`,[providerId]));
+    if(previous.payload_hash!==hash)throw new ConflictException('Provider event ID was reused with a different payload.');
+    if(['processed','ignored'].includes(previous.status))return null;
+    await this.db.query(`UPDATE saas.webhook_events SET status='received',signature_valid=true,sanitized_payload=$2::jsonb,processing_error=NULL,processed_at=NULL,received_at=now() WHERE id=$1`,[previous.id,payload]);
+    return previous.id;
+  }
+  private async findProviderPayment(id:string):Promise<ProviderPayment>{
+    const response=await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(id)}`,
+      {headers:{Authorization:`Bearer ${env.ORBE_MERCADO_PAGO_ACCESS_TOKEN}`},signal:AbortSignal.timeout(12_000)}).catch(()=>null);
+    const payment=response?.ok?await response.json().catch(()=>null) as ProviderPayment|null:null;
+    if(typeof payment?.external_reference!=='string')throw new ServiceUnavailableException(`Não foi possível confirmar pagamento no provedor (${response?.status??'sem resposta'}).`);
+    return payment;
+  }
+  private async applyProviderPayment(eventId:string,payment:ProviderPayment){
+    const finish=(state:'processed'|'ignored')=>this.db.query('UPDATE saas.webhook_events SET status=$2,processed_at=now() WHERE id=$1',[eventId,state]);
+    const attempt=UUID.test(payment.external_reference)?(await this.db.query<any>(`SELECT * FROM saas.payment_attempts WHERE id=$1 AND provider_code='mercado_pago' FOR UPDATE`,[payment.external_reference])).rows[0]:undefined;
+    if(!attempt){await finish('ignored');return{received:true,ignored:true};}
+    const amount=Math.round(Number(payment.transaction_amount)*100);
+    if(!Number.isSafeInteger(amount)||amount!==Number(attempt.amount_cents))throw new ConflictException('Valor do pagamento diverge da tentativa.');
+    const paymentId=String(payment.id),status=paymentStatus(String(payment.status)),step=paymentStep(attempt,{id:paymentId,status:String(payment.status)});
+    if(step==='review')throw new ConflictException(`Pagamento ${paymentId} (${payment.status}) exige conferência: a tentativa já está ${attempt.status}.`);
+    if(step==='ignore'){await finish('ignored');return{received:true,ignored:true};}
+    if(step==='done'){await finish('processed');return{received:true,duplicate:true};}
+    const metadata=json({paymentType:payment.payment_type_id??null});
+    if(step==='note')await this.db.query('UPDATE saas.payment_attempts SET failure_code=$3,safe_metadata=safe_metadata||$4::jsonb,updated_at=now() WHERE tenant_id=$1 AND id=$2',
+      [attempt.tenant_id,attempt.id,payment.status_detail??null,metadata]);
+    else{
+      await this.db.query('UPDATE saas.payment_attempts SET status=$3,provider_payment_id=$4,failure_code=$5,safe_metadata=safe_metadata||$6::jsonb,updated_at=now() WHERE tenant_id=$1 AND id=$2',
+        [attempt.tenant_id,attempt.id,status,paymentId,payment.status_detail??null,metadata]);
+      if(step==='approve')await this.creditInvoice(attempt,amount);else await this.recordRefund(attempt,payment);
+    }
+    await finish('processed');
+    return{received:true,duplicate:false,paymentStatus:status};
+  }
+  private async creditInvoice(attempt:{tenant_id:string;invoice_id:string},amount:number){
+    const invoice=(await this.db.query<any>(`UPDATE saas.invoices SET paid_cents=LEAST(total_cents+late_fee_cents+interest_cents,paid_cents+$3),
+        status=CASE WHEN paid_cents+$3>=total_cents+late_fee_cents+interest_cents THEN 'paid' ELSE status END,
+        paid_at=CASE WHEN paid_cents+$3>=total_cents+late_fee_cents+interest_cents THEN now() ELSE paid_at END,updated_at=now()
+      WHERE tenant_id=$1 AND id=$2 RETURNING *`,[attempt.tenant_id,attempt.invoice_id,amount])).rows[0];
+    if(invoice?.status==='paid')await this.confirmPaidInvoice(attempt.tenant_id,invoice);
+  }
+  /** A canceled subscription stays canceled: the payment settles the invoice only. */
+  private async confirmPaidInvoice(tenantId:string,invoice:{id:string;subscription_id:string;invoice_number:string;paid_cents:unknown;currency:string}){
+    await this.db.query(`UPDATE saas.subscriptions SET status='active',grace_until=NULL,updated_at=now() WHERE tenant_id=$1 AND id=$2 AND status<>'canceled'`,[tenantId,invoice.subscription_id]);
+    await this.notifyTenantAdmins(tenantId,'saas.invoice.paid',{invoiceId:invoice.id,invoiceNumber:invoice.invoice_number,paidCents:invoice.paid_cents,currency:invoice.currency},`saas-invoice-paid-${invoice.id}`);
+  }
+  private async recordRefund(attempt:{tenant_id:string;id:string;invoice_id:string;amount_cents:unknown;currency:string},payment:ProviderPayment){
+    const refunded=Math.round(Number(payment.transaction_amount_refunded??payment.transaction_amount)*100);
+    if(!Number.isSafeInteger(refunded)||refunded<=0)return;
+    await this.db.query(`INSERT INTO saas.payment_refunds(tenant_id,payment_attempt_id,provider_code,provider_refund_id,amount_cents,currency,status,reason,metadata)
+      VALUES($1,$2,'mercado_pago',$3,$4,$5,'recorded',$6,$7::jsonb) ON CONFLICT(provider_code,provider_refund_id) WHERE provider_refund_id IS NOT NULL
+      DO UPDATE SET amount_cents=EXCLUDED.amount_cents,status='recorded',metadata=EXCLUDED.metadata`,[attempt.tenant_id,attempt.id,String(payment.refund_id??payment.id),refunded,attempt.currency,
+      String(payment.status_detail??'Refund confirmed by provider'),json({providerPaymentId:String(payment.id)})]);
+    if(refunded>=Number(attempt.amount_cents))await this.db.query(`UPDATE saas.subscriptions SET status='past_due',grace_until=now(),updated_at=now()
+      WHERE tenant_id=$1 AND id=(SELECT subscription_id FROM saas.invoices WHERE tenant_id=$1 AND id=$2) AND status<>'canceled'`,[attempt.tenant_id,attempt.invoice_id]);
+  }
 }

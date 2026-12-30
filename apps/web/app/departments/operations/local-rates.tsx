@@ -1,11 +1,11 @@
 'use client';
+import {brDate as date} from '@/lib/dates';
 import {useEffect,useState} from 'react';
 import {DetailDialog} from '@/components/detail-dialog';
 import {stateNames} from '@/lib/choices';
 import {interstateRate,levels,loadLocalRates,percent,rateOn,searchCities,type LocalRates} from '@/lib/local-rates';
 import s from './catalog.module.css';
 
-const date=(day:string)=>day.split('-').reverse().join('/');
 const size=12;
 /** ICMS of the states and ISS of the cities, with the source of each rate. Only for consultation. */
 export function LocalRatesPanel({day,state=''}:{day:string;state?:string}){

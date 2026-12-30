@@ -1,6 +1,7 @@
 // Official pages of the laws used in the calculation rules. The host must also be in OFFICIAL_HOSTS (apps/api/src/legal/fetch-source.ts).
 const planalto = 'https://www.planalto.gov.br/ccivil_03/';
 const saoPaulo = 'https://legislacao.fazenda.sp.gov.br/Paginas/';
+const receita = 'https://normasinternet2.receita.fazenda.gov.br/#/consulta/externa/';
 const bahia = 'https://mbusca.sefaz.ba.gov.br/DITRI/';
 export const LEGAL_SOURCES = [
   ['LC-214-2025', 'LC 214/2025 · IBS, CBS e Imposto Seletivo', planalto + 'leis/lcp/lcp214.htm', 'BR', ['IBS', 'CBS', 'IS']],
@@ -8,6 +9,11 @@ export const LEGAL_SOURCES = [
   ['LC-87-1996', 'LC 87/1996 · ICMS (Lei Kandir)', planalto + 'leis/lcp/lcp87.htm', 'BR', ['ICMS']],
   ['LC-123-2006', 'LC 123/2006 · Simples Nacional', planalto + 'leis/lcp/lcp123.htm', 'BR', ['SIMPLES']],
   ['CGSN-196-2026', 'Resolução CGSN 196/2026 · tabelas do Simples de 2027 e 2028', 'https://www.in.gov.br/web/dou/-/resolucao-cgsn-n-196-de-16-de-novembro-de-2026-745832719', 'BR', ['SIMPLES']],
+  ['CGSN-140-2018', 'Resolução CGSN 140/2018 · regulamento do Simples Nacional', receita + '92278', 'BR', ['SIMPLES']],
+  ['CGSN-190-2026', 'Resolução CGSN 190/2026 · mudanças do Simples para 2027', receita + '152832', 'BR', ['SIMPLES', 'IBS', 'CBS']],
+  ['LEI-9430-1996', 'Lei 9.430/1996 · apuração do IRPJ e da CSLL', planalto + 'leis/l9430.htm', 'BR', ['IRPJ', 'CSLL']],
+  ['LEI-9065-1995', 'Lei 9.065/1995 · prejuízos fiscais', planalto + 'leis/l9065.htm', 'BR', ['IRPJ', 'CSLL']],
+  ['LEI-8212-1991', 'Lei 8.212/1991 · contribuição previdenciária', planalto + 'leis/l8212cons.htm', 'BR', ['INSS']],
   ['LEI-9249-1995', 'Lei 9.249/1995 · IRPJ e CSLL', planalto + 'leis/l9249.htm', 'BR', ['IRPJ', 'CSLL']],
   ['LEI-7689-1988', 'Lei 7.689/1988 · CSLL', planalto + 'leis/l7689.htm', 'BR', ['CSLL']],
   ['LC-224-2025', 'LC 224/2025 · acréscimo na presunção', planalto + 'leis/lcp/lcp224.htm', 'BR', ['IRPJ', 'CSLL']],
@@ -26,6 +32,13 @@ export const LEGAL_SOURCES = [
   ['BA-LEI-7014-1996', 'Lei 7.014/1996 da Bahia · ICMS', bahia + 'leis/leis_estaduais/legest_1996_7014_icmscomnotas.pdf', 'BA', ['ICMS']],
   ['BA-RICMS-13780-2012', 'Decreto 13.780/2012 · RICMS da Bahia', bahia + 'normas_complementares/decretos/decreto_2012_13780_ricms_texto_2021.pdf', 'BA', ['ICMS']],
   ['BA-DEC-24942-2026', 'Decreto 24.942/2026 da Bahia · fim da substituição de produtos', bahia + 'normas_complementares/decretos/decreto_2026_24942.pdf', 'BA', ['ICMS']],
+  ['BA-SALVADOR-ISS-2024', 'Salvador · tabela de alíquotas do ISS (Lei 7.186/2006, anexo III)', 'https://www2.sefaz.salvador.ba.gov.br/storage/9732/3.-Anexo-III--Tabela-Receita-II---ISS---Alt-Lei-9.534-9.562-e-9.601-24,-9.767-23-E-9.823.2024.pdf', 'BA', ['ISS'], 'Salvador'],
+  ['BA-CAMACARI-CTM', 'Camaçari · Código Tributário consolidado até a Lei 1.704/2021', 'https://sefaz.camacari.ba.gov.br/wp-content/uploads/2022/10/Codigo-Tributario-Consolidado-Atualizado-pela-Lei-1704-2021-_versao-17.03.2023.pdf', 'BA', ['ISS'], 'Camaçari'],
+  ['BA-JUAZEIRO-LC-27-2017', 'Juazeiro · LC 27/2017 · ISS', 'https://www.juazeiro.ba.gov.br/wp-content/uploads/2024/09/0027-17-ALTERA-CTM.pdf', 'BA', ['ISS'], 'Juazeiro'],
+  ['BA-EUNAPOLIS-LEI-764-2010', 'Eunápolis · Lei 764/2010 · Código Tributário', 'https://sefaz.eunapolis.ba.gov.br/wp-content/uploads/arquivos/legis/leis/Lei7642010codigotributario.pdf', 'BA', ['ISS'], 'Eunápolis'],
+  ['BA-PORTO-SEGURO-ISS', 'Porto Seguro · tabela do ISS (anexo II do Código Tributário)', 'https://portoseguro.ba.gov.br/arquivos/pdf/legislacao-tributaria/anexo-ii-iss.pdf', 'BA', ['ISS'], 'Porto Seguro'],
+  ['SP-RC-40123-2026', 'Resposta à consulta 40.123/2026 da SEFAZ/SP · IBS e CBS na base do ICMS', saoPaulo + 'RC40123_2026.aspx', 'SP', ['ICMS', 'IBS', 'CBS']],
+  ['SP-RC-33961-2026', 'Resposta à consulta 33.961/2026 da SEFAZ/SP · DIFAL no Simples', saoPaulo + 'RC33961_2026.aspx', 'SP', ['ICMS', 'DIFAL', 'SIMPLES']],
   ['SP-RICMS-ART-52', 'RICMS/SP · alíquotas (arts. 52 a 56-C)', saoPaulo + 'art052.aspx', 'SP', ['ICMS']],
   ['SP-RICMS-ART-63', 'RICMS/SP · crédito (art. 63)', saoPaulo + 'art063.aspx', 'SP', ['ICMS']],
   ['SP-RICMS-ART-115', 'RICMS/SP · recolhimentos especiais (art. 115)', saoPaulo + 'art115.aspx', 'SP', ['ICMS', 'DIFAL']],
@@ -33,5 +46,5 @@ export const LEGAL_SOURCES = [
   ['SP-RICMS-ART-426A', 'RICMS/SP · antecipação (art. 426-A)', saoPaulo + 'art426a.aspx', 'SP', ['ICMS']],
   ['SP-SRE-59-2023', 'Portaria SRE 59/2023 · IVA-ST ajustado', saoPaulo + 'Portaria-SRE-59-de-2023.aspx', 'SP', ['ICMS']],
   ['SP-SRE-54-2026', 'Portaria SRE 54/2026 · fim da substituição de produtos', saoPaulo + 'Portaria-SRE-54-de-2026.aspx', 'SP', ['ICMS']],
-  ['SP-CAPITAL-LEI-13701-2003', 'Lei 13.701/2003 da capital de São Paulo · ISS', 'https://legislacao.prefeitura.sp.gov.br/leis/lei-13701-de-24-de-dezembro-de-2003/consolidado', 'SP', ['ISS']]
-].map(([code, title, url, jurisdiction, topics]) => ({code, title, url, jurisdiction, topics}));
+  ['SP-CAPITAL-LEI-13701-2003', 'Lei 13.701/2003 da capital de São Paulo · ISS', 'https://legislacao.prefeitura.sp.gov.br/leis/lei-13701-de-24-de-dezembro-de-2003/consolidado', 'SP', ['ISS'], 'São Paulo']
+].map(([code, title, url, jurisdiction, topics, city = null]) => ({code, title, url, jurisdiction, topics, city}));

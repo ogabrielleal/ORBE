@@ -311,7 +311,7 @@ export class BpoFinanceService extends ExpansionOperations {
     const items = rows.rows.map((row: any) => { const amount = BigInt(row.amount_cents) - BigInt(row.amount_paid_cents); if (amount <= 0n) throw new ConflictException('Uma das contas selecionadas não possui saldo.'); total += amount; return { id: row.id as string, amount }; });
     const code = `LOT-${new Date().getUTCFullYear()}-${randomUUID().slice(0, 8).toUpperCase()}`;
     const batch = await this.db.query(`INSERT INTO expansion.bpo_payment_batches(tenant_id,establishment_id,batch_code,total_cents,requested_by) VALUES($1,$2,$3,$4,$5) RETURNING id,batch_code AS "batchCode",status,total_cents::text AS "totalCents"`, [this.tenant(), input.establishmentId, code, total.toString(), userId]);
-    for (const item of items) await this.db.query(`INSERT INTO expansion.bpo_payment_batch_items(tenant_id,batch_id,payable_id,amount_cents) VALUES($1,$2,$3,$4)`, [this.tenant(), requiredRow(batch).id, item.id, item.amount.toString()]);
+    await this.db.query(`INSERT INTO expansion.bpo_payment_batch_items(tenant_id,batch_id,payable_id,amount_cents) SELECT $1,$2,* FROM unnest($3::uuid[],$4::bigint[])`, [this.tenant(), requiredRow(batch).id, items.map(item => item.id), items.map(item => item.amount.toString())]);
     await this.audit(userId, 'expansion.bpo.payment_batch.created', 'bpo_payment_batch', requiredRow(batch).id, { totalCents: total.toString(), itemCount: items.length });
     await this.emit('expansion.bpo.payment_batch.created', 'bpo_payment_batch', requiredRow(batch).id, { totalCents: total.toString(), itemCount: items.length });
     return batch.rows[0];
@@ -322,8 +322,9 @@ export class BpoFinanceService extends ExpansionOperations {
     if (!batch.rowCount) throw new NotFoundException('Lote de pagamentos não encontrado.');
     if (requiredRow(batch).status !== 'pending_approval') throw new ConflictException('Lote não está aguardando aprovação.');
     if (requiredRow(batch).requestedBy === userId) throw new ConflictException('Quem solicitou o lote não pode aprová-lo.');
-    const payables = await this.db.query(`SELECT p.id,p.status FROM expansion.bpo_payment_batch_items i JOIN expansion.bpo_payables p ON p.tenant_id=i.tenant_id AND p.id=i.payable_id WHERE i.tenant_id=$1 AND i.batch_id=$2 FOR UPDATE`, [this.tenant(), id]);
+    const payables = await this.db.query(`SELECT p.id,p.status,i.amount_cents AS amount,p.amount_cents-p.amount_paid_cents AS balance FROM expansion.bpo_payment_batch_items i JOIN expansion.bpo_payables p ON p.tenant_id=i.tenant_id AND p.id=i.payable_id WHERE i.tenant_id=$1 AND i.batch_id=$2 FOR UPDATE`, [this.tenant(), id]);
     if (payables.rows.some((p: any) => !['approved','overdue','partially_paid'].includes(p.status))) throw new ConflictException('O lote contém compromisso que deixou de estar aprovado.');
+    this.assertBatchBalance(payables.rows);
     await this.db.query(`UPDATE expansion.bpo_payment_batches SET status='approved',approved_by=$3,approved_at=now(),updated_at=now() WHERE tenant_id=$1 AND id=$2`, [this.tenant(), id, userId]);
     await this.db.query(`UPDATE expansion.bpo_payables p SET status='scheduled',updated_at=now() FROM expansion.bpo_payment_batch_items i WHERE i.tenant_id=$1 AND i.batch_id=$2 AND p.tenant_id=i.tenant_id AND p.id=i.payable_id`, [this.tenant(), id]);
     await this.audit(userId, 'expansion.bpo.payment_batch.approved', 'bpo_payment_batch', id, { itemCount: payables.rowCount ?? 0 });
@@ -331,11 +332,18 @@ export class BpoFinanceService extends ExpansionOperations {
     return { id, status: 'approved', itemCount: payables.rowCount ?? 0 };
   }
 
+  /** A payment recorded after the batch was created changes the balance. The file would then ask the bank for more than is owed. */
+  private assertBatchBalance(rows: Record<string, unknown>[]) {
+    if (rows.some(row => BigInt(String(row.amount)) !== BigInt(String(row.balance))))
+      throw new ConflictException('O saldo de um compromisso mudou depois da criação do lote. Registre os pagamentos individualmente.');
+  }
+
   async exportPaymentBatch(userId: string, id: string) {
     const batch = await this.db.query(`SELECT b.batch_code AS "batchCode",b.status,b.total_cents::text AS "totalCents",e.legal_name AS "establishmentName" FROM expansion.bpo_payment_batches b JOIN core.establishments e ON e.tenant_id=b.tenant_id AND e.id=b.establishment_id WHERE b.tenant_id=$1 AND b.id=$2 FOR UPDATE`, [this.tenant(), id]);
     if (!batch.rowCount) throw new NotFoundException('Lote não encontrado.');
     if (!['approved', 'exported'].includes(requiredRow(batch).status)) throw new ConflictException('Somente lotes aprovados podem gerar arquivo de instruções.');
-    const items = await this.db.query(`SELECT p.payable_code AS "payableCode",p.payee_name AS "payeeName",p.payee_tax_id_masked AS "payeeTaxIdMasked",p.description,p.due_date AS "dueDate",i.amount_cents::text AS "amountCents" FROM expansion.bpo_payment_batch_items i JOIN expansion.bpo_payables p ON p.tenant_id=i.tenant_id AND p.id=i.payable_id WHERE i.tenant_id=$1 AND i.batch_id=$2 ORDER BY p.due_date,p.payee_name`, [this.tenant(), id]);
+    const items = await this.db.query(`SELECT p.payable_code AS "payableCode",p.payee_name AS "payeeName",p.payee_tax_id_masked AS "payeeTaxIdMasked",p.description,p.due_date AS "dueDate",i.amount_cents::text AS "amountCents",i.amount_cents AS amount,p.amount_cents-p.amount_paid_cents AS balance FROM expansion.bpo_payment_batch_items i JOIN expansion.bpo_payables p ON p.tenant_id=i.tenant_id AND p.id=i.payable_id WHERE i.tenant_id=$1 AND i.batch_id=$2 ORDER BY p.due_date,p.payee_name`, [this.tenant(), id]);
+    this.assertBatchBalance(items.rows);
     const header = ['batch_code', 'establishment', 'payable_code', 'payee', 'payee_tax_id_masked', 'description', 'due_date', 'amount_cents'];
     const csv = [header, ...items.rows.map((x: any) => [requiredRow(batch).batchCode, requiredRow(batch).establishmentName, x.payableCode, x.payeeName, x.payeeTaxIdMasked ?? '', x.description, x.dueDate, x.amountCents])].map((line) => line.map(csvEscape).join(';')).join('\r\n');
     await this.db.query(`UPDATE expansion.bpo_payment_batches SET status='exported',exported_at=coalesce(exported_at,now()),updated_at=now() WHERE tenant_id=$1 AND id=$2`, [this.tenant(), id]);

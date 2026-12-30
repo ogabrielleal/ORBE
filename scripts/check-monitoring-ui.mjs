@@ -76,11 +76,12 @@ try{
   await page.setViewportSize({width:390,height:844});await narrow();await page.setViewportSize({width:1440,height:960});
 
   // How it will look after the approval, with a simulated answer.
-  const passage={id:'1',label:'Art. 8-A',content:'Art. 8o-A. A alíquota mínima do Imposto é de 2% (dois por cento).',title:'LC 116/2003 · ISS',url:'https://www.planalto.gov.br/',status:'approved',collectedAt:'2026-12-30T00:00:00Z',effectiveFrom:null,strong:true};
+  const passage={id:'1',label:'Art. 8-A',context:'LC 116/2003 · ISS\nDA ALÍQUOTA DE TESTE',content:'Art. 8o-A. A alíquota mínima do Imposto é de 2% (dois por cento).',title:'LC 116/2003 · ISS',url:'https://www.planalto.gov.br/',status:'approved',collectedAt:'2026-12-30T00:00:00Z',effectiveFrom:null,strong:true};
   await page.route(api+'/tenants/current/legal/search?*',route=>route.request().method()==='OPTIONS'?route.fallback():answer(route,{ai:true,results:[passage]}));
   let reply={status:'answered',answer:'A alíquota mínima do ISS é de 2%.',citations:[{label:passage.label,title:passage.title,url:passage.url,quote:'A alíquota mínima do Imposto é de 2%'}]};
   await page.route(api+'/legal/ask',route=>route.request().method()==='OPTIONS'?route.fallback():answer(route,reply));
   await ask('alíquota mínima do ISS');
+  await box.getByText('DA ALÍQUOTA DE TESTE').waitFor();
   await box.getByRole('button',{name:'Resumir com IA'}).click();
   await box.getByText('Resposta da IA, para conferência').waitFor();
   await shot('resposta-simulada');

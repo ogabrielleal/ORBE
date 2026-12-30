@@ -31,7 +31,7 @@ export function cacheKey(input: Question, passages: Pick<Found, 'id' | 'versionI
 export function prompt(input: Question, passages: Source[]): Message[] {
   const context = `Data: ${input.day}. UF: ${input.state ?? 'não informada'}. Regime: ${input.regime ?? 'não informado'}.`;
   return [{role: 'system', content: instructions}, {role: 'user', content: context + '\n\n' +
-    passages.map((p, i) => `[${i + 1}] ${p.title} · ${p.label}\n${p.context.split('\n')[1] ?? ''}\n${p.content}`).join('\n\n') + '\n\nPergunta: ' + input.question}];
+    passages.map((p, i) => `[${i + 1}] ${p.title} · ${p.label}\n${p.context.split('\n').slice(1).join(' · ')}\n${p.content}`).join('\n\n') + '\n\nPergunta: ' + input.question}];
 }
 
 @Injectable()
@@ -69,7 +69,7 @@ export class AiService {
     if (found.length) { await finish('blocked', 'personal_data'); return {status: 'refused', reason: 'personal_data', citations: [], sources: []}; }
 
     const state = await trace.step('retrieval', () => this.db.withTenantContext(user, tenant, async () => {
-      const passages = (await this.legal.search(text, {day: input.day, state: input.state, approvedOnly: true, limit: 8})).filter(supported).slice(0, 6);
+      const passages = await this.legal.withOpenings((await this.legal.search(text, {day: input.day, state: input.state, approvedOnly: true, limit: 8})).filter(supported).slice(0, 6));
       const key = cacheKey(input, passages, config.models[0]!);
       const saved = (await this.db.query<{answer: Answer}>('SELECT answer FROM ai.cache WHERE tenant_id=$1 AND key=$2 AND expires_at>now()', [tenant, key])).rows[0];
       const spent = (await this.db.query<{spent: number}>(`SELECT coalesce(sum(cost_micros),0)::float8/1000000 AS spent FROM ai.calls

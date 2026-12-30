@@ -33,28 +33,33 @@ As medições são guardadas por 30 dias, e os alertas encerrados, por 180.
 
 ## Base de leis
 
-São 31 normas federais, da Bahia e de São Paulo, lidas nas páginas oficiais.
+São 43 normas federais, da Bahia e de São Paulo, lidas nas páginas oficiais. Incluem as resoluções CGSN 140 e 190, as leis 8.212, 9.065 e 9.430, duas respostas da SEFAZ/SP e o ISS de Salvador, Camaçari, Juazeiro, Eunápolis, Porto Seguro e São Paulo capital.
 
 1. **Carregar:** `pnpm laws:load` lista as normas. `pnpm laws:load --apply` coleta os textos como rascunho.
 2. **Conferir:** em **Tecnologia → Legislação**, abra a norma, compare com a página oficial e aprove ou rejeite.
 3. **Buscar:** em **Fiscal → Catálogo fiscal → Legislação**, escreva a dúvida e informe estado e data. Rascunhos aparecem identificados.
 
+**Leis municipais:** para o ISS, escolha o estado e escreva o nome da cidade. Sem a cidade na pergunta, nenhuma lei municipal aparece, para não trocar a regra de uma pela de outra.
+
 Com o worker ligado, cada norma é conferida a cada 7 dias. Se o texto mudar, entra um novo rascunho e o anterior continua valendo até a aprovação.
 
-**Fora da base:** resoluções CGSN 140 e 190, leis municipais da Bahia, respostas da SEFAZ/SP, Lei 9.065 e a lei de ICMS de MS.
+A versão nova da CGSN 140 marcada para 01/01/2027 entra pela mesma conferência semanal, como rascunho.
+
+**Fora da base:** as demais cidades da Bahia, os outros estados e a lei de ICMS de MS.
 
 ### Qualidade da busca
 
-Medição de 30/12/2026 com os 31 textos:
+Medição de 30/12/2026 com os 43 textos:
 
 | Perguntas | Artigo certo em 1º | Entre os 3 primeiros | Sem relação, recusadas |
 |---|---|---|---|
-| 18 usadas para ajustar a busca | 78% | 100% | 4 de 4 |
-| 15 reservadas, não usadas no ajuste | 53% | 73% | 3 de 3 |
+| 57 usadas para ajustar a busca | 77% | 93% | 11 de 12 |
+| 23 novas, medidas antes do último ajuste | 70% | 87% | 4 de 5 |
+| 10 novas, em linguagem do dia a dia, medidas depois do último ajuste | 30% | 60% | 2 de 2 |
 
-A segunda linha é a melhor estimativa para perguntas novas: **em cerca de uma a cada quatro, o artigo certo não fica entre os três primeiros.** A busca não substitui a leitura da lei. O tempo típico no banco foi de cerca de 30 ms.
+As duas últimas linhas são a melhor estimativa para perguntas novas. Os conjuntos são pequenos e variam muito: **conte com erro em uma a cada cinco perguntas, e mais quando a pergunta não usa os termos da lei.** A busca não substitui a leitura da lei. O tempo típico no banco foi de cerca de 160 ms.
 
-Para repetir a medição, use `pnpm laws:evaluate`. As perguntas ficam em `scripts/test/rag`. Ao errar uma pergunta real, acrescente-a ao arquivo.
+Para repetir a medição, use `pnpm laws:evaluate`. As perguntas ficam em `scripts/test/rag`: `golden.json` serve para ajustar e `reserved.json` só para medir. Ao errar uma pergunta real, acrescente-a a `golden.json`.
 
 ## O que foi feito de cada tecnologia pedida
 
@@ -97,7 +102,31 @@ Só depois da validação de Segurança, Jurídico e Compliance, incluindo contr
 | `ORBE_AI_MONTHLY_USD` | Limite mensal por escritório |
 | `ORBE_OTEL_ENDPOINT`, `ORBE_OTEL_AUTHORIZATION` | Envio opcional do rastreio |
 
-Comece com perguntas fictícias e confira cada resposta. No Langfuse, o endereço termina em [`/api/public/otel/v1/traces`](https://langfuse.com/integrations/native/opentelemetry/migration-to-v4). O envio leva só códigos, números e o identificador do escritório; ainda não foi testado com um Langfuse real.
+Antes de ligar, faça o teste da próxima seção. No Langfuse, o endereço termina em [`/api/public/otel/v1/traces`](https://langfuse.com/integrations/native/opentelemetry/migration-to-v4). O envio leva só códigos, números e o identificador do escritório; ainda não foi testado com um Langfuse real.
+
+## Testar o Gemini com perguntas fictícias
+
+O teste faz 17 perguntas com resposta conhecida e 6 armadilhas, como um assunto fora da base ou um CNPJ fictício. Ele roda em uma cópia temporária do banco: não liga a IA no ORBE nem aprova leis no banco real.
+
+1. **Conferir o teste:** `pnpm ai:trial` usa um modelo simulado. Nada sai do computador.
+2. **Testar o modelo real:** depois da aprovação interna, defina `ORBE_AI_APPROVAL`, endereço, chave, modelo e preços. Mantenha `ORBE_AI_MODE=off` e rode `pnpm ai:trial --real`. Se faltar algo, ele diz o que falta e não envia nada.
+3. **Conferir as respostas:** o relatório sai em `var/ai-trial`, com resposta, citação e link de cada pergunta.
+
+O modelo recebe só essas perguntas e trechos de leis públicas. O gasto é limitado a US$ 1 por teste.
+
+| Variável | Valor para o Gemini |
+|---|---|
+| `ORBE_AI_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta/openai` ([documentação](https://ai.google.dev/gemini-api/docs/openai)) |
+| `ORBE_AI_MODEL` | `gemini-3.5-flash-lite`, como ponto de partida |
+| `ORBE_AI_PRICE_INPUT`, `ORBE_AI_PRICE_OUTPUT` | `0.30` e `2.50`; confirme na [página de preços](https://ai.google.dev/gemini-api/docs/pricing) |
+
+Use uma conta paga: no plano gratuito, o Google [usa os dados para melhorar os produtos](https://ai.google.dev/gemini-api/docs/pricing).
+
+**Última conferência, com modelo simulado:** 14 perguntas respondidas, 3 recusadas porque a busca não achou o trecho, nenhuma errada e as 6 armadilhas recusadas. Isso comprova o teste, não a qualidade do Gemini.
+
+## Automações
+
+`pnpm worker` inicia as automações em um processo separado: tarefas recorrentes, avisos, filas, cobranças e a conferência semanal das leis. SIEG, Pix e e-mail só funcionam depois de configurados. O processo precisa ficar ligado; se parar, o painel abre o alerta **Automações paradas**.
 
 ## Testes
 
@@ -105,4 +134,5 @@ Comece com perguntas fictícias e confira cada resposta. No Langfuse, o endereç
 |---|---|
 | `pnpm test:rag` | Busca, IA simulada, cache, custo, bloqueios e alertas, em banco temporário |
 | `pnpm test:monitoring:ui` | Painel, conferência de lei e busca, com o ORBE aberto |
+| `pnpm ai:trial` | Perguntas fictícias à IA, com modelo simulado, em banco temporário |
 | `pnpm laws:evaluate` | Busca sobre os textos do banco local, só leitura |

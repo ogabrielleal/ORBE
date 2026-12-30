@@ -192,7 +192,7 @@ Os testes de departamentos usam a API compilada. Os de interface usam o Chrome n
 | Usar as telas e os menus | [Interface](docs/INTERFACE_E_PAGINA_INICIAL.md) · [Menus e portal](docs/MENUS_E_PORTAL.md) |
 | Configurar empresas por lista, notas ou CNPJ | [Configuração das empresas](docs/CONFIGURACAO_EMPRESAS.md) |
 | Conferir os códigos das notas | [Análise fiscal por item](docs/ANALISE_FISCAL.md) |
-| Entender os cálculos | [Guia de cálculo](docs/GUIA_CALCULOS.md) · [Regras de 2027](docs/REGRAS_2027.md) · [Aprovação de 2027](docs/APROVACAO_2027.md) · [Auditoria dos motores](docs/AUDITORIA_MOTORES.md) · [Auditoria operacional](docs/AUDITORIA_OPERACIONAL.md) |
+| Entender os cálculos | [Guia de cálculo](docs/GUIA_CALCULOS.md) · [Regras de 2027](docs/REGRAS_2027.md) · [Aprovação de 2027](docs/APROVACAO_2027.md) · [Auditoria dos motores](docs/AUDITORIA_MOTORES.md) · [Auditoria operacional](docs/AUDITORIA_OPERACIONAL.md) · [Auditoria do código](docs/AUDITORIA_TECNICA.md) |
 | Acompanhar o desempenho, pesquisar leis ou preparar a IA | [Monitoramento, legislação e IA](docs/IA_E_MONITORAMENTO.md) |
 | Fechar uma competência | [Fechamentos](docs/FECHAMENTOS.md) · [Painéis departamentais](docs/PAINEIS_DEPARTAMENTAIS.md) |
 | Conhecer a arquitetura | [Visão geral](docs/architecture/overview.md) · [Decisões](docs/adr) |

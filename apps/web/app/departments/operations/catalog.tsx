@@ -1,4 +1,5 @@
 'use client';
+import {brDate as date} from '@/lib/dates';
 import {useEffect,useMemo,useState} from 'react';
 import {apiRequest} from '@/lib/api';
 import {useAuth} from '../../providers';
@@ -10,7 +11,6 @@ import {LocalRatesPanel} from './local-rates';
 import {LegalSearch} from './legal-search';
 import s from './catalog.module.css';
 
-const date=(day:string)=>day.split('-').reverse().join('/');
 const law='https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp214.htm';
 type Props={day:string;model?:string;initial?:string;apply?:(values:FormData,basis:string,url:string)=>void};
 export function CatalogSearch({day,model,initial='',apply}:Props){

@@ -99,7 +99,7 @@ export class SiegSync {
       if(String(company.rows[0]?.cnpj).replace(/\D/g,'')!==cnpj)throw new ForbiddenException();
       const scope=[tenant,office,key];
       const known=await this.db.query(`SELECT content_hash,document_type FROM tax.fiscal_documents WHERE tenant_id=$1 AND establishment_id=$2
-        AND document_key=$3`,scope);
+        AND (document_key=$3 OR content_hash=$4) ORDER BY (document_key=$3) DESC LIMIT 1`,[...scope,digest]);
       if(known.rowCount&&known.rows[0]?.document_type!==channel.model)return 'skipped';
       if(kind==='cancellation'&&channel.role!=='CnpjEmit'&&!known.rowCount){
         const original=await this.db.query(`SELECT 1 FROM integration.sieg_files WHERE tenant_id=$1 AND establishment_id=$2

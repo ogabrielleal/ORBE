@@ -1,4 +1,4 @@
-import { createCipheriv, createHmac, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 
 @Injectable()
@@ -10,6 +10,10 @@ export class PayrollPiiCryptoService {
   }
   encrypt(value:string):Buffer {
     const iv=randomBytes(12);const cipher=createCipheriv('aes-256-gcm',this.key(),iv);const encrypted=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);return Buffer.concat([iv,cipher.getAuthTag(),encrypted]);
+  }
+  decrypt(value:Buffer):string {
+    const decipher=createDecipheriv('aes-256-gcm',this.key(),value.subarray(0,12));decipher.setAuthTag(value.subarray(12,28));
+    return Buffer.concat([decipher.update(value.subarray(28)),decipher.final()]).toString('utf8');
   }
   fingerprint(value:string):string { return createHmac('sha256',this.key()).update(`payload:${value}`).digest('hex'); }
   blindIndex(value:string):string {

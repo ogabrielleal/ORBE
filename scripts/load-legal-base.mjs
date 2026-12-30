@@ -20,8 +20,8 @@ const pool=new pg.Pool({connectionString:process.env.DATABASE_URL,max:4}),db=new
 let failed=0;
 try{
   for(const s of sources){
-    const {rows}=await db.withUserContext(user,()=>db.query(`WITH added AS (INSERT INTO legal.sources(code,title,url,jurisdiction,topics) VALUES($1,$2,$3,$4,$5)
-      ON CONFLICT DO NOTHING RETURNING id) SELECT id FROM added UNION ALL SELECT id FROM legal.sources WHERE code=$1`,[s.code,s.title,s.url,s.jurisdiction,s.topics]));
+    const {rows}=await db.withUserContext(user,()=>db.query(`WITH added AS (INSERT INTO legal.sources(code,title,url,jurisdiction,topics,city) VALUES($1,$2,$3,$4,$5,$6)
+      ON CONFLICT DO NOTHING RETURNING id) SELECT id FROM added UNION ALL SELECT id FROM legal.sources WHERE code=$1`,[s.code,s.title,s.url,s.jurisdiction,s.topics,s.city]));
     try{const r=await legal.collect(user,rows[0].id);console.log(r.result.padEnd(8),s.code,r.passages+' trechos');}
     catch(error){failed++;console.log('falhou  ',s.code,error.message);}
   }

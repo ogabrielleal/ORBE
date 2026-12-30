@@ -254,7 +254,13 @@ export class ExpansionService extends ExpansionOperations {
     return r.rows[0];
   }
 
+  // The request body is not typed at run time: any other value would be written as the new status.
+  private assertDecision(decision: unknown) {
+    if (decision !== 'approved' && decision !== 'rejected') throw new BadRequestException('Decisão inválida.');
+  }
+
   async approveDeliverable(userId: string, id: string, decision: 'approved' | 'rejected', notes?: string) {
+    this.assertDecision(decision);
     const current = await this.db.query(`SELECT created_by AS "createdBy",document_id AS "documentId",engagement_id AS "engagementId" FROM expansion.deliverables WHERE tenant_id=$1 AND id=$2 AND status='submitted' FOR UPDATE`, [this.tenant(), id]);
     if (!current.rowCount) throw new NotFoundException('Entregável não está aguardando aprovação.');
     if (requiredRow(current).createdBy === userId) throw new ConflictException('O autor do entregável não pode aprová-lo.');
@@ -293,6 +299,7 @@ export class ExpansionService extends ExpansionOperations {
   }
 
   async approveTimeEntry(userId: string, id: string, decision: 'approved' | 'rejected') {
+    this.assertDecision(decision);
     const current = await this.db.query(`SELECT user_id AS "userId",engagement_id AS "engagementId",amount_cents::text AS "amountCents" FROM expansion.time_entries WHERE tenant_id=$1 AND id=$2 AND status='pending_approval' FOR UPDATE`, [this.tenant(), id]);
     if (!current.rowCount) throw new NotFoundException('Apontamento não está pendente de aprovação.');
     if (requiredRow(current).userId === userId) throw new ConflictException('O autor do apontamento não pode aprová-lo.');
@@ -329,6 +336,7 @@ export class ExpansionService extends ExpansionOperations {
   }
 
   async reviewAuditProcedure(userId: string, id: string, decision: 'approved' | 'rejected') {
+    this.assertDecision(decision);
     const current = await this.db.query(`SELECT performed_by AS "performedBy",engagement_id AS "engagementId" FROM expansion.audit_procedures WHERE tenant_id=$1 AND id=$2 AND status='ready_review' FOR UPDATE`, [this.tenant(), id]);
     if (!current.rowCount) throw new NotFoundException('Procedimento não está aguardando revisão.');
     if (requiredRow(current).performedBy === userId) throw new ConflictException('O executor não pode revisar o próprio procedimento.');

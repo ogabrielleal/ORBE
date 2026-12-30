@@ -17,12 +17,15 @@ export async function complete(messages: Message[], schema: object, config: Sett
     try {
       const response = await fetch(config.url + '/chat/completions', {method: 'POST', redirect: 'error', signal: AbortSignal.timeout(config.timeoutMs),
         headers: {'content-type': 'application/json', authorization: 'Bearer ' + config.key},
-        body: JSON.stringify({model, messages, temperature: 0, max_tokens: 1500,
+        // No temperature: the recent Gemini models dropped it. The limit leaves room for the reasoning, which is billed as output.
+        body: JSON.stringify({model, messages, max_tokens: 4000,
           response_format: {type: 'json_schema', json_schema: {name: 'resposta', strict: true, schema}}})});
       if (!response.ok) throw new ModelError(response.status === 429 || response.status >= 500);
-      const data = await response.json() as {choices?: {message?: {content?: unknown}}[]; usage?: {prompt_tokens?: number; completion_tokens?: number}};
-      input += data.usage?.prompt_tokens ?? 0;
-      output += data.usage?.completion_tokens ?? 0;
+      const data = await response.json() as {choices?: {message?: {content?: unknown}}[]; usage?: {prompt_tokens?: number; completion_tokens?: number; total_tokens?: number}};
+      const sent = data.usage?.prompt_tokens ?? 0;
+      input += sent;
+      // Some providers leave the reasoning out of completion_tokens and count it only in the total.
+      output += Math.max(data.usage?.completion_tokens ?? 0, (data.usage?.total_tokens ?? 0) - sent);
       const content = data.choices?.[0]?.message?.content;
       if (typeof content === 'string') return {content, model, inputTokens: input, outputTokens: output};
     } catch (error) {

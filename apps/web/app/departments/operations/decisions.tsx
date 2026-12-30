@@ -1,4 +1,5 @@
 'use client';
+import {brDate as day} from '@/lib/dates';
 import {useCallback,useEffect,useState} from 'react';
 import {apiRequest} from '@/lib/api';
 import {decisionActions,type FormData} from '@/lib/department-actions';
@@ -11,7 +12,6 @@ type Decision={id:string;description:string;conditions:Record<string,string>;bef
   basis:string;sourceUrl:string|null;validFrom:string;validTo:string;status:string;createdAt:string;reviewedAt:string|null;
   reviewNote:string|null;endReason:string|null;mine:boolean;number:string|null;model:string};
 const states:Record<string,string>={pending:'Aguardando aprovação',active:'Aprovada',rejected:'Rejeitada',replaced:'Substituída',revoked:'Encerrada'};
-const day=(value:string)=>value.slice(0,10).split('-').reverse().join('/');
 const summary=(codes:Record<string,string>)=>Object.entries(codes).map(([k,v])=>(codeLabels[k as Code]??k)+' '+v).join(' · ');
 const changed=(d:Decision)=>Object.entries(d.codes).filter(([k,v])=>d.before[k]!==v);
 

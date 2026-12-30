@@ -1,4 +1,5 @@
 'use client';
+import { thisMonth } from '@/lib/dates';
 import { RecordTable } from '@/components/record-list';
 import { PageHeading, ModuleTabs, useView } from '@/components/workspace';
 import { modules, views, viewLink } from '@/lib/navigation';
@@ -73,7 +74,7 @@ export default function OfficialIntegrationsPage() {
   const [sourceSystem,setSourceSystem]=useState(operation);
   const [establishmentId, setEstablishmentId] = useState('');
   const [sourceDocumentId, setSourceDocumentId] = useState('');
-  const [competence, setCompetence] = useState(()=>new Date().toISOString().slice(0,7));
+  const [competence, setCompetence] = useState(()=>thisMonth());
   const [xmlKind, setXmlKind] = useState('NFE');
   const [spedKind, setSpedKind] = useState('EFD_ICMS_IPI');
   const [eventCode, setEventCode] = useState('S-2200');
@@ -164,7 +165,7 @@ export default function OfficialIntegrationsPage() {
       </div>
       <p>Envie o arquivo em <Link href={viewLink('tasks','documents')}>Documentos</Link> e selecione-o acima. Se necessário, informe o ID. O ORBE verifica se o arquivo está ativo e íntegro.</p>
       <div className="engine-actions"><button disabled={busy || !tenant} onClick={() => void execute()}>{busy ? 'Processando...' : {xml:'Importar XML',sped:'Validar arquivo',ecd:'Validar ECD',esocial:'Preparar evento'}[operation]}</button>
-      <button className="secondary" disabled={busy} onClick={()=>{setEstablishmentId('');setSourceDocumentId('');setCompetence(new Date().toISOString().slice(0,7));setXmlKind('NFE');setSpedKind('EFD_ICMS_IPI');setEventCode('S-2200');setEnvironment('HOMOLOGATION');setError('');setResult(null);}}>Cancelar edição</button><button className="secondary" onClick={() => void refresh().catch(e => setError(e instanceof Error ? e.message : 'Falha ao atualizar histórico.'))}>Atualizar histórico</button><Link href="/departments" className="engine-link">Voltar aos departamentos</Link></div>
+      <button className="secondary" disabled={busy} onClick={()=>{setEstablishmentId('');setSourceDocumentId('');setCompetence(thisMonth());setXmlKind('NFE');setSpedKind('EFD_ICMS_IPI');setEventCode('S-2200');setEnvironment('HOMOLOGATION');setError('');setResult(null);}}>Cancelar edição</button><button className="secondary" onClick={() => void refresh().catch(e => setError(e instanceof Error ? e.message : 'Falha ao atualizar histórico.'))}>Atualizar histórico</button><Link href="/departments" className="engine-link">Voltar aos departamentos</Link></div>
       {error && <div className="engine-alert error">{error}</div>}
       {result !== null && <><h3>Resultado</h3><pre className="engine-result">{JSON.stringify(result, null, 2)}</pre></>}
     </section>}

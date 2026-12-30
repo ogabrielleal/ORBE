@@ -114,13 +114,14 @@ export default function FoundationAdminPage(){
  }
  async function submit(e:FormEvent){e.preventDefault();setError('');setMessage('');setBusy(true);const val=(k:string)=>form[k]||undefined;const when=(k:string)=>form[k]?new Date(form[k]).toISOString():undefined;const json=(k:string,fallback:unknown={})=>{try{return form[k]?JSON.parse(form[k]):fallback;}catch{throw new Error(`O campo ${k} precisa conter JSON válido.`);}};try{
   if(tab==='Parceiros'){
-   if(op==='create'){const r=await call<any>('/admin/platform/tenants','POST',{slug:val('slug'),legalName:val('legalName'),tradeName:val('tradeName'),cnpj:val('cnpj'),ownerUserId:val('ownerUserId'),deploymentMode:val('deploymentMode')||'shared',deploymentKey:val('deploymentKey')},true);setMessage(`Parceiro criado: ${r.slug}`);setTenantId(r.id);setMemberships(await call<Tenant[]>('/me','GET',undefined,true).then((x:any)=>x.memberships));}
-   if(op==='update')await call(`/admin/platform/tenants/${val('tenantId')}`,'PATCH',{legalName:val('legalName'),tradeName:val('tradeName'),cnpj:val('cnpj')},true);
+   let done='Administração do parceiro atualizada.';
+   if(op==='create'){const r=await call<any>('/admin/platform/tenants','POST',{slug:val('slug'),legalName:val('legalName'),tradeName:val('tradeName'),cnpj:val('cnpj'),ownerUserId:val('ownerUserId'),deploymentMode:val('deploymentMode')||'shared',deploymentKey:val('deploymentKey')},true);done=`Parceiro criado: ${r.slug}`;setTenantId(r.id);setMemberships(await call<Tenant[]>('/me','GET',undefined,true).then((x:any)=>x.memberships));}
+   if(op==='update')await call(`/admin/platform/tenants/${val('tenantId')}`,'PATCH',{legalName:val('legalName'),tradeName:form.tradeName,cnpj:val('cnpj')},true);
    if(op==='status')await call(`/admin/platform/tenants/${val('tenantId')}/status`,'PATCH',{status:val('status')},true);
    if(op==='limits')await call(`/admin/platform/tenants/${val('tenantId')}/limits`,'PATCH',{maxUsers:Number(val('maxUsers')),maxClientAccounts:Number(val('maxClientAccounts')),maxEstablishments:Number(val('maxEstablishments')),maxStorageBytes:Number(val('maxStorageBytes'))},true);
    if(op==='support')await call('/admin/platform/support-grants','POST',{tenantId:val('tenantId'),supportUserId:val('supportUserId'),reason:val('reason'),expiresAt:when('expiresAt')},true);
    if(op==='revokeSupport')await call(`/admin/platform/support-grants/${val('grantId')}/revoke`,'POST',{},true);
-   setPlatformTenants(partnerRows(await call<Row[]>('/admin/platform/tenants','GET',undefined,true)));if(!message)setMessage('Administração do parceiro atualizada.');
+   setPlatformTenants(partnerRows(await call<Row[]>('/admin/platform/tenants','GET',undefined,true)));setMessage(done);
   } else if(tab==='CRM'){
    if(op==='lead')await call('/tenants/current/crm/leads','POST',{companyName:val('companyName'),cnpj:val('cnpj'),website:val('website'),source:val('source')||'manual',notes:val('notes')},false);
    if(op==='opportunity')await call('/tenants/current/crm/opportunities','POST',{leadId:val('leadId'),title:val('title'),stage:val('stage')||'qualification',probability:Number(val('probability')||10),estimatedMonthlyValue:Number(val('estimatedMonthlyValue')||0),expectedCloseDate:val('expectedCloseDate')},false);
@@ -148,19 +149,20 @@ export default function FoundationAdminPage(){
   } else if(tab==='Carteira'){
    if(op==='account')await call('/tenants/current/client-accounts','POST',{legalName:val('legalName'),tradeName:val('tradeName'),externalCode:val('externalCode')},false);
    if(op==='establishment')await call('/tenants/current/establishments','POST',{clientAccountId:val('clientAccountId'),cnpj:val('cnpj'),legalName:val('legalName'),tradeName:val('tradeName'),taxRegimeCode:val('taxRegimeCode'),state:val('state'),municipalityCode:val('municipalityCode'),stateRegistration:val('stateRegistration'),municipalRegistration:val('municipalRegistration'),cnaes:form.cnaes?json('cnaes',[]):undefined},false);
-   if(op==='updateAccount')await call(`/tenants/current/client-accounts/${val('accountId')}`,'PATCH',{legalName:val('legalName'),tradeName:val('tradeName'),status:val('status')},false);
-   if(op==='updateEstablishment')await call(`/tenants/current/establishments/${val('establishmentId')}`,'PATCH',{cnpj:val('cnpj'),legalName:val('legalName'),tradeName:val('tradeName'),taxRegimeCode:val('taxRegimeCode'),state:val('state'),municipalityCode:val('municipalityCode'),stateRegistration:val('stateRegistration'),municipalRegistration:val('municipalRegistration'),status:val('status')},false);
+   if(op==='updateAccount')await call(`/tenants/current/client-accounts/${val('accountId')}`,'PATCH',{legalName:val('legalName'),tradeName:form.tradeName,status:val('status')},false);
+   if(op==='updateEstablishment')await call(`/tenants/current/establishments/${val('establishmentId')}`,'PATCH',{cnpj:val('cnpj'),legalName:val('legalName'),tradeName:form.tradeName,taxRegimeCode:val('taxRegimeCode'),state:val('state'),municipalityCode:val('municipalityCode'),stateRegistration:form.stateRegistration,municipalRegistration:form.municipalRegistration,status:val('status')},false);
    if(op==='tax')await call(`/tenants/current/establishments/${val('establishmentId')}/tax-profile`,'PUT',{taxRegimeCode:val('taxRegimeCode'),cnaes:json('cnaes',[]),stateRegistrations:json('stateRegistrations',[]),municipalRegistrations:json('municipalRegistrations',[]),effectiveFrom:val('effectiveFrom'),effectiveTo:val('effectiveTo')},false);
    if(op==='accounting')await call(`/tenants/current/establishments/${val('establishmentId')}/accounting-profile`,'PUT',{chartCode:val('chartCode'),costCenterConfig:json('costCenterConfig'),openingBalanceStatus:val('openingBalanceStatus'),settings:json('settings')},false);
    if(op==='payroll')await call(`/tenants/current/establishments/${val('establishmentId')}/payroll-profile`,'PUT',{payrollSystem:val('payrollSystem'),employeeCount:Number(val('employeeCount')||0),unionConfig:json('unionConfig',[]),payrollCalendar:json('payrollCalendar',{}),settings:json('settings',{})},false);
    setMessage('Carteira e perfil atualizados.');
   } else if(tab==='Usuários'){
-   if(op==='invite'){const r=await call<any>('/tenants/current/memberships/invitations','POST',{email:val('email'),fullName:val('fullName'),roleCode:val('roleCode')||'partner-operator',departmentCode:val('departmentCode')||'ALL'},false);setMessage(`Convite criado. Token de uso único: ${r.invitationToken}`);}
+   let done='Gestão de usuários atualizada.';
+   if(op==='invite'){const r=await call<any>('/tenants/current/memberships/invitations','POST',{email:val('email'),fullName:val('fullName'),roleCode:val('roleCode')||'partner-operator',departmentCode:val('departmentCode')||'ALL'},false);done=`Convite criado. Token de uso único: ${r.invitationToken}`;}
    if(op==='assign')await call('/tenants/current/memberships/roles','POST',{userId:val('userId'),roleCode:val('roleCode'),departmentCode:val('departmentCode')},false);
    if(op==='revokeRole')await call(`/tenants/current/memberships/${val('userId')}/roles/revoke`,'POST',{roleCode:val('roleCode'),departmentCode:val('departmentCode')},false);
    if(op==='status')await call(`/tenants/current/memberships/${val('userId')}/status`,'PATCH',{status:val('status')},false);
    if(op==='revokeInvite')await call(`/tenants/current/memberships/invitations/${val('invitationId')}/revoke`,'POST',{},false);
-   if(!message)setMessage('Gestão de usuários atualizada.');
+   setMessage(done);
   } else if(tab==='Configurações'){
    if(!rows[0])throw new Error('As configurações salvas ainda não foram carregadas. Atualize a página.');
    await call('/tenants/current/settings','PATCH',{settings:rows[0].settings??{},timezone:val('timezone')||'America/Sao_Paulo',locale:val('locale')||'pt-BR',whiteLabelEnabled:val('whiteLabelEnabled')==='true',portalName:val('portalName'),portalDomain:val('portalDomain'),displayName:val('displayName'),primaryColor:val('primaryColor')||'#001840',accentColor:val('accentColor')||'#00A0B0'},false);setMessage('Configurações e branding salvos.');

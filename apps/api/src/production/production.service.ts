@@ -41,6 +41,10 @@ export class ProductionService {
     await this.db.query(`INSERT INTO audit.events(tenant_id,actor_user_id,action_code,entity_type,entity_id,details)
       VALUES($1,core.current_user_id(),$2,$3,$4,$5::jsonb)`,[this.tenant(),action,type,id,JSON.stringify(details)]);
   }
+  /** Holds simultaneous requests for the same subject until this transaction ends. */
+  private async lock(subject: string) {
+    await this.db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[this.tenant()+':'+subject]);
+  }
   private code(prefix: string) { return `${prefix}-${new Date().toISOString().slice(0,10).replaceAll('-','')}-${randomUUID().slice(0,8).toUpperCase()}`; }
 
   async listProcesses() {
@@ -82,6 +86,7 @@ export class ProductionService {
     if (!input.idempotencyKey || input.idempotencyKey.length > 120) throw new BadRequestException('Idempotency-Key obrigatório (máximo 120 caracteres).');
     if (!['FISCAL','ACCOUNTING','PAYROLL','CORPORATE','GENERAL'].includes(input.departmentCode)) throw new BadRequestException('Departamento inválido.');
     if (input.competence && !/^\d{4}-(0[1-9]|1[0-2])$/.test(input.competence)) throw new BadRequestException('Competência inválida; use AAAA-MM.');
+    await this.lock('intake:'+input.idempotencyKey);
     const existing=await this.db.query(`SELECT id,request_code AS "requestCode",status FROM ops.intake_requests WHERE tenant_id=$1 AND idempotency_key=$2`,[tenantId,input.idempotencyKey]);
     if(existing.rowCount) return {...existing.rows[0], idempotent:true};
     const establishment=await this.db.query(`SELECT id FROM core.establishments WHERE tenant_id=$1 AND id=$2 AND status='active'`,[tenantId,input.establishmentId]);
@@ -163,13 +168,14 @@ export class ProductionService {
     if(!['GENERAL','FISCAL','ACCOUNTING','PAYROLL','CORPORATE'].includes(departmentCode)) throw new BadRequestException('Departamento documental inválido.');
     const scope=await this.db.query(`SELECT 1 FROM core.membership_roles WHERE tenant_id=$1 AND user_id=core.current_user_id() AND (department_code IN ('ALL','ADMIN') OR department_code=$2) LIMIT 1`,[tenantId,departmentCode]);
     if(!scope.rowCount) throw new ForbiddenException('Usuário sem acesso ao departamento documental selecionado.');
-    const limits=await this.db.query<{max_storage_bytes:string}>(`SELECT max_storage_bytes FROM core.tenant_limits WHERE tenant_id=$1`,[tenantId]);
+    const limits=await this.db.query<{max_storage_bytes:string}>(`SELECT max_storage_bytes FROM core.tenant_limits WHERE tenant_id=$1 FOR UPDATE`,[tenantId]);
     if(limits.rowCount) {
-      const used=await this.db.query<{bytes:string}>(`SELECT COALESCE(sum(byte_size),0)::bigint AS bytes FROM docs.documents WHERE tenant_id=$1 AND status IN ('active','archived')`,[tenantId]);
+      const used=await this.db.query<{bytes:string}>('SELECT core.storage_used() AS bytes');
       if(BigInt(requiredRow(used).bytes)+BigInt(bytes.length)>BigInt(requiredRow(limits).max_storage_bytes)) throw new ConflictException('Limite de armazenamento do parceiro atingido.');
     }
-    const duplicate=await this.db.query(`SELECT id,file_name AS "fileName",byte_size AS "byteSize",department_code AS "departmentCode" FROM docs.documents WHERE tenant_id=$1 AND sha256=$2 AND status='active' AND department_code IN ('GENERAL',$3) LIMIT 1`,[tenantId,hash,departmentCode]);
-    if(duplicate.rowCount) { if(requiredRow(duplicate).departmentCode!=='GENERAL' && requiredRow(duplicate).departmentCode!==departmentCode) throw new ConflictException('O mesmo arquivo já existe classificado em outro departamento.'); await this.ensureDocumentAccess(requiredRow(duplicate).id,departmentCode); return {...duplicate.rows[0],duplicate:true}; }
+    const duplicate=await this.db.query(`SELECT id,file_name AS "fileName",byte_size AS "byteSize",department_code AS "departmentCode" FROM docs.documents WHERE tenant_id=$1 AND sha256=$2 AND status='active' AND department_code IN ('GENERAL',$3)
+      AND ($4<>'clamav' OR scan_status='clean') LIMIT 1`,[tenantId,hash,departmentCode,env.ORBE_ANTIVIRUS_MODE]);
+    if(duplicate.rowCount) { if(requiredRow(duplicate).departmentCode!=='GENERAL' && requiredRow(duplicate).departmentCode!==departmentCode) throw new ConflictException('O mesmo arquivo já existe classificado em outro departamento.'); if(!(await this.db.query<{client:boolean}>('SELECT core.portal_restricted() AS client')).rows[0]?.client) await this.ensureDocumentAccess(requiredRow(duplicate).id,departmentCode); return {...duplicate.rows[0],duplicate:true}; }
     const classification=input.classification??'confidential';
     if(!['internal','confidential','sensitive'].includes(classification)) throw new BadRequestException('Classificação documental inválida.');
     if(classification==='sensitive') {
@@ -177,13 +183,12 @@ export class ProductionService {
       if(!sensitiveAccess.rowCount) throw new ForbiddenException('Perfil sem autorização para classificar documentos como sensíveis.');
     }
     const storageKey=await this.storage.put(tenantId,extension,bytes);
-    try {
-      const r=await this.db.query(`INSERT INTO docs.documents(tenant_id,storage_key,file_name,media_type,byte_size,sha256,classification,uploaded_by,retention_until,department_code,storage_driver,scan_status,scan_completed_at)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,CASE WHEN $12='clean' THEN now() ELSE NULL END) RETURNING id,file_name AS "fileName",media_type AS "mediaType",byte_size AS "byteSize",sha256,classification,uploaded_at AS "uploadedAt"`,
-        [tenantId,storageKey,input.fileName,input.mediaType,bytes.length,hash,classification,userId,input.retentionUntil??null,departmentCode,this.storage.driver,env.ORBE_ANTIVIRUS_MODE==='clamav'?'clean':'not_configured']);
-      await this.audit('documents.uploaded','document',requiredRow(r).id,{fileName:input.fileName,byteSize:bytes.length,sha256:hash});
-      return requiredRow(r);
-    } catch(error) { await this.storage.delete(storageKey); throw error; }
+    this.db.onRollback(()=>this.storage.delete(storageKey));
+    const r=await this.db.query(`INSERT INTO docs.documents(tenant_id,storage_key,file_name,media_type,byte_size,sha256,classification,uploaded_by,retention_until,department_code,storage_driver,scan_status,scan_completed_at)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,CASE WHEN $12='clean' THEN now() ELSE NULL END) RETURNING id,file_name AS "fileName",media_type AS "mediaType",byte_size AS "byteSize",sha256,classification,uploaded_at AS "uploadedAt"`,
+      [tenantId,storageKey,input.fileName,input.mediaType,bytes.length,hash,classification,userId,input.retentionUntil??null,departmentCode,this.storage.driver,env.ORBE_ANTIVIRUS_MODE==='clamav'?'clean':'not_configured']);
+    await this.audit('documents.uploaded','document',requiredRow(r).id,{fileName:input.fileName,byteSize:bytes.length,sha256:hash});
+    return requiredRow(r);
   }
 
   // The GED list may include archived records. Downloads and delivery items
@@ -384,6 +389,7 @@ export class ProductionService {
   }
   async addDependency(taskId:string,dependsOnId:string) {
     await this.ensureTaskDepartmentAccess(taskId); await this.ensureTaskDepartmentAccess(dependsOnId);
+    await this.lock('dependencies');
     const cycle=await this.db.query(`WITH RECURSIVE reach(id) AS (SELECT depends_on_work_item_id FROM ops.work_item_dependencies WHERE tenant_id=$1 AND work_item_id=$2 UNION SELECT d.depends_on_work_item_id FROM ops.work_item_dependencies d JOIN reach r ON d.work_item_id=r.id WHERE d.tenant_id=$1) SELECT 1 FROM reach WHERE id=$3 LIMIT 1`,[this.tenant(),dependsOnId,taskId]);
     if(taskId===dependsOnId||cycle.rowCount) throw new ConflictException('Dependência criaria ciclo no workflow.');
     const r=await this.db.query(`INSERT INTO ops.work_item_dependencies(tenant_id,work_item_id,depends_on_work_item_id) VALUES($1,$2,$3) RETURNING work_item_id AS "workItemId",depends_on_work_item_id AS "dependsOnWorkItemId"`,[this.tenant(),taskId,dependsOnId]);
@@ -422,26 +428,24 @@ export class ProductionService {
     const tenant=this.tenant(), id=randomUUID(), code=this.code('DEL');
     const establishment=await this.db.query(`SELECT 1 FROM core.establishments WHERE tenant_id=$1 AND id=$2 AND status='active'`,[tenant,input.establishmentId]);
     if(!establishment.rowCount) throw new NotFoundException('Estabelecimento não encontrado.');
-    for (const item of input.items) {
-      if(!item.workItemId) throw new BadRequestException('Cada documento de entrega deve estar vinculado a uma tarefa aprovada.');
+    if(input.items.some(item=>!item.workItemId)) throw new BadRequestException('Cada documento de entrega deve estar vinculado a uma tarefa aprovada.');
+    // Same order in every request, so two deliveries never wait for each other.
+    const items=[...input.items as {documentId:string;workItemId:string;label:string}[]].sort((a,b)=>a.workItemId.localeCompare(b.workItemId));
+    for (const item of items) {
       await this.ensureDocumentAccess(item.documentId,input.departmentCode);
-      if(item.workItemId) {
-        await this.ensureTaskDepartmentAccess(item.workItemId);
-        const task=await this.db.query(`SELECT w.status,w.establishment_id,p.department_code FROM ops.work_items w JOIN ops.process_versions v ON v.id=w.process_version_id JOIN ops.process_definitions p ON p.id=v.process_definition_id WHERE w.tenant_id=$1 AND w.id=$2`,[tenant,item.workItemId]);
-        if(!task.rowCount || requiredRow(task).establishment_id!==input.establishmentId || requiredRow(task).department_code!==input.departmentCode || !['approved','delivered','completed'].includes(requiredRow(task).status)) throw new ConflictException('A entrega só pode incluir documentos de tarefas aprovadas do mesmo CNPJ e departamento.');
-      }
+      await this.ensureTaskDepartmentAccess(item.workItemId);
+      const task=await this.db.query(`SELECT w.status,w.establishment_id,p.department_code FROM ops.work_items w JOIN ops.process_versions v ON v.id=w.process_version_id JOIN ops.process_definitions p ON p.id=v.process_definition_id WHERE w.tenant_id=$1 AND w.id=$2 FOR UPDATE OF w`,[tenant,item.workItemId]);
+      if(!task.rowCount || requiredRow(task).establishment_id!==input.establishmentId || requiredRow(task).department_code!==input.departmentCode || !['approved','delivered','completed'].includes(requiredRow(task).status)) throw new ConflictException('A entrega só pode incluir documentos de tarefas aprovadas do mesmo CNPJ e departamento.');
     }
     await this.db.query(`INSERT INTO ops.deliveries(tenant_id,id,delivery_code,establishment_id,competence,department_code,status,created_by) VALUES($1,$2,$3,$4,$5,$6,'ready',$7)`,[tenant,id,code,input.establishmentId,input.competence??null,input.departmentCode,userId]);
-    for(const item of input.items) {
-      await this.db.query(`INSERT INTO ops.delivery_items(tenant_id,delivery_id,document_id,work_item_id,item_label) VALUES($1,$2,$3,$4,$5)`,[tenant,id,item.documentId,item.workItemId??null,item.label]);
-      if(item.workItemId) {
-        await this.db.query(`UPDATE ops.work_item_checklist_items SET status='completed',completed_by=$3,completed_at=now(),notes='Concluído pela geração do pacote de entrega.' WHERE tenant_id=$1 AND work_item_id=$2 AND item_code='INTAKE.DELIVERY'`,[tenant,item.workItemId,userId]);
-        await this.db.query(`INSERT INTO docs.work_item_documents(tenant_id,work_item_id,document_id,relation_type) VALUES($1,$2,$3,'output') ON CONFLICT DO NOTHING`,[tenant,item.workItemId,item.documentId]);
-        const moved=await this.db.query<{id:string}>(`UPDATE ops.work_items SET status='delivered',delivered_at=now(),updated_at=now() WHERE tenant_id=$1 AND id=$2 AND status='approved' RETURNING id`,[tenant,item.workItemId]);
-        if(moved.rowCount) {
-          await this.db.query(`INSERT INTO ops.work_item_status_history(tenant_id,work_item_id,old_status,new_status,changed_by,reason) VALUES($1,$2,'approved','delivered',$3,'Incluída em pacote de entrega')`,[tenant,item.workItemId,userId]);
-          await this.db.query(`INSERT INTO ops.sla_events(tenant_id,work_item_id,event_type,reason,actor_user_id) VALUES($1,$2,'delivered','Entrega disponibilizada ao parceiro.',$3)`,[tenant,item.workItemId,userId]);
-        }
+    for(const item of items) {
+      await this.db.query(`INSERT INTO ops.delivery_items(tenant_id,delivery_id,document_id,work_item_id,item_label) VALUES($1,$2,$3,$4,$5)`,[tenant,id,item.documentId,item.workItemId,item.label]);
+      await this.db.query(`UPDATE ops.work_item_checklist_items SET status='completed',completed_by=$3,completed_at=now(),notes='Concluído pela geração do pacote de entrega.' WHERE tenant_id=$1 AND work_item_id=$2 AND item_code='INTAKE.DELIVERY'`,[tenant,item.workItemId,userId]);
+      await this.db.query(`INSERT INTO docs.work_item_documents(tenant_id,work_item_id,document_id,relation_type) VALUES($1,$2,$3,'output') ON CONFLICT DO NOTHING`,[tenant,item.workItemId,item.documentId]);
+      const moved=await this.db.query<{id:string}>(`UPDATE ops.work_items SET status='delivered',delivered_at=now(),updated_at=now() WHERE tenant_id=$1 AND id=$2 AND status='approved' RETURNING id`,[tenant,item.workItemId]);
+      if(moved.rowCount) {
+        await this.db.query(`INSERT INTO ops.work_item_status_history(tenant_id,work_item_id,old_status,new_status,changed_by,reason) VALUES($1,$2,'approved','delivered',$3,'Incluída em pacote de entrega')`,[tenant,item.workItemId,userId]);
+        await this.db.query(`INSERT INTO ops.sla_events(tenant_id,work_item_id,event_type,reason,actor_user_id) VALUES($1,$2,'delivered','Entrega disponibilizada ao parceiro.',$3)`,[tenant,item.workItemId,userId]);
       }
     }
     await this.audit('portal.delivery.created','delivery',id,{deliveryCode:code,itemCount:input.items.length});

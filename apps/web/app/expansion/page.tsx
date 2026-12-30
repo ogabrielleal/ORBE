@@ -1,4 +1,6 @@
 'use client';
+import { today } from '@/lib/dates';
+import { moneyCents } from '@/lib/money';
 import { Records } from '@/components/record-list';
 import { Picker, useLocalList } from '@/components/picker';
 import { documentChoices } from '@/lib/admin-lists';
@@ -89,7 +91,7 @@ function ExpansionWorkspace({tenant,selectedEstablishment}:{tenant:string;select
   const [selectedBatchId, setSelectedBatchId] = useState('');
   const [batchDetail, setBatchDetail] = useState<Row | null>(null);
   const [executionReference, setExecutionReference] = useState('');
-  const [executionDate, setExecutionDate] = useState(new Date().toISOString().slice(0, 10));
+  const [executionDate, setExecutionDate] = useState(today());
   const [executionProofDocumentId, setExecutionProofDocumentId] = useState('');
   const [selectedPayable, setSelectedPayable] = useState('');
   const [paymentAmount, setPaymentAmount] = useState('');
@@ -146,7 +148,7 @@ function ExpansionWorkspace({tenant,selectedEstablishment}:{tenant:string;select
   const [irpfDocumentId, setIrpfDocumentId] = useState('');
   const [irpfDocumentType, setIrpfDocumentType] = useState('informe_rendimentos');
   const [filingProtocol, setFilingProtocol] = useState('');
-  const [filingDate, setFilingDate] = useState(new Date().toISOString().slice(0, 10));
+  const [filingDate, setFilingDate] = useState(today());
   const [filingReceiptDocumentId, setFilingReceiptDocumentId] = useState('');
 
   const [serviceType, setServiceType] = useState('tax_consulting');
@@ -196,7 +198,7 @@ function ExpansionWorkspace({tenant,selectedEstablishment}:{tenant:string;select
         setPayables(p); setReceivables(r); setBankAccounts(accounts);
         setTransactions(tx); setBatches(batches); setForecasts(forecasts);
         setSelectedBatchId(id => id || batches[0]?.id || '');
-        setSelectedPayable(id => id || p[0]?.id || '');
+        setSelectedPayable(id => id || p.find(x => payable.includes(x.status))?.id || '');
         setSelectedReceivable(id => id || r.find(x => ['open','partially_received','overdue'].includes(x.status))?.id || '');
         setOfxAccount(id => id || accounts[0]?.id || '');
       } else if (tab === 'projects') {
@@ -245,6 +247,13 @@ function ExpansionWorkspace({tenant,selectedEstablishment}:{tenant:string;select
   const approved = payables.filter(p => batchable.includes(p.status));
   const inBatch = approved.filter(p => batchIds.includes(p.id)).map(p => p.id as string);
 
+  // What was typed for one record must not be sent to another.
+  useEffect(() => { setPaymentAmount(''); setPaymentReference(''); setPaymentProof(''); }, [selectedPayable]);
+  useEffect(() => { setReceiptAmount(''); setReceiptReference(''); setReceiptProof(''); }, [selectedReceivable]);
+  useEffect(() => { setExecutionReference(''); setExecutionProofDocumentId(''); }, [selectedBatchId]);
+  useEffect(() => { setIrpfDocumentId(''); setFilingProtocol(''); setFilingReceiptDocumentId(''); }, [selectedCase]);
+  useEffect(() => { setDeliverableDocumentId(''); }, [selectedEngagement]);
+
   async function action(fn: () => Promise<unknown>, success = 'Operação concluída.') {
     setBusy(true); setError(''); setMessage('');
     try { await fn(); setMessage(success); reload(n => n + 1); return true; }
@@ -253,86 +262,71 @@ function ExpansionWorkspace({tenant,selectedEstablishment}:{tenant:string;select
   }
 
   async function createPayable() {
-    await action(() => request('/tenants/current/expansion/bpo/payables', { method: 'POST', body: { establishmentId: selectedEstablishment, payeeName, description: payableDescription, categoryCode: payableCategory, dueDate: payableDue, amountCents: moneyCents(payableAmount) }, tenant: true }), 'Conta a pagar registrada e enviada para aprovação independente.');
-    setPayeeName(''); setPayableDescription(''); setPayableAmount('');
+    if (await action(() => request('/tenants/current/expansion/bpo/payables', { method: 'POST', body: { establishmentId: selectedEstablishment, payeeName, description: payableDescription, categoryCode: payableCategory, dueDate: payableDue, amountCents: moneyCents(payableAmount) }, tenant: true }), 'Conta a pagar registrada e enviada para aprovação independente.')) { setPayeeName(''); setPayableDescription(''); setPayableAmount(''); }
   }
   async function createReceivable() {
-    await action(() => request('/tenants/current/expansion/bpo/receivables', { method: 'POST', body: { establishmentId: selectedEstablishment, payerName, description: receivableDescription, categoryCode: 'sales', dueDate: receivableDue, amountCents: moneyCents(receivableAmount) }, tenant: true }), 'Conta a receber registrada.');
-    setPayerName(''); setReceivableDescription(''); setReceivableAmount('');
+    if (await action(() => request('/tenants/current/expansion/bpo/receivables', { method: 'POST', body: { establishmentId: selectedEstablishment, payerName, description: receivableDescription, categoryCode: 'sales', dueDate: receivableDue, amountCents: moneyCents(receivableAmount) }, tenant: true }), 'Conta a receber registrada.')) { setPayerName(''); setReceivableDescription(''); setReceivableAmount(''); }
   }
   async function createBankAccount() {
-    await action(() => request('/tenants/current/expansion/bpo/bank-accounts', { method: 'POST', body: { establishmentId: selectedEstablishment, accountName, bankName, bankCode: bankCode || undefined, accountMasked }, tenant: true }), 'Conta bancária mascarada cadastrada.');
-    setAccountName(''); setBankName(''); setBankCode('');
+    if (await action(() => request('/tenants/current/expansion/bpo/bank-accounts', { method: 'POST', body: { establishmentId: selectedEstablishment, accountName, bankName, bankCode: bankCode || undefined, accountMasked }, tenant: true }), 'Conta bancária mascarada cadastrada.')) { setAccountName(''); setBankName(''); setBankCode(''); }
   }
   async function importOfx() {
-    await action(() => request(`/tenants/current/expansion/bpo/bank-accounts/${ofxAccount}/import/ofx`, { method: 'POST', body: { content: ofxContent, fileName: 'extrato.ofx' }, tenant: true }), 'Extrato OFX importado com controle de duplicidade.');
-    setOfxContent('');
+    if (await action(() => request(`/tenants/current/expansion/bpo/bank-accounts/${ofxAccount}/import/ofx`, { method: 'POST', body: { content: ofxContent, fileName: 'extrato.ofx' }, tenant: true }), 'Extrato OFX importado com controle de duplicidade.')) { setOfxContent(''); }
   }
   async function importCsv() {
-    await action(() => request(`/tenants/current/expansion/bpo/bank-accounts/${ofxAccount}/import/csv`, { method: 'POST', body: { content: ofxContent, fileName: 'extrato.csv', delimiter: ';' }, tenant: true }), 'Extrato CSV importado com controle de duplicidade.');
-    setOfxContent('');
+    if (await action(() => request(`/tenants/current/expansion/bpo/bank-accounts/${ofxAccount}/import/csv`, { method: 'POST', body: { content: ofxContent, fileName: 'extrato.csv', delimiter: ';' }, tenant: true }), 'Extrato CSV importado com controle de duplicidade.')) { setOfxContent(''); }
   }
   async function approvePayable(id: string) { await action(() => request(`/tenants/current/expansion/bpo/payables/${id}/approve`, { method: 'POST', tenant: true }), 'Compromisso aprovado por usuário distinto do solicitante.'); }
   async function recordPayment() {
-    await action(() => request(`/tenants/current/expansion/bpo/payables/${selectedPayable}/payments`, { method: 'POST', body: { amountCents: moneyCents(paymentAmount), paidAt: new Date().toISOString().slice(0, 10), externalReference: paymentReference, proofDocumentId: paymentProof }, tenant: true }), 'Pagamento registrado com comprovante.');
-    setPaymentAmount(''); setPaymentReference(''); setPaymentProof('');
+    if (await action(() => request(`/tenants/current/expansion/bpo/payables/${selectedPayable}/payments`, { method: 'POST', body: { amountCents: moneyCents(paymentAmount), paidAt: today(), externalReference: paymentReference, proofDocumentId: paymentProof }, tenant: true }), 'Pagamento registrado com comprovante.')) { setPaymentAmount(''); setPaymentReference(''); setPaymentProof(''); }
   }
   async function recordReceipt() {
-    await action(() => request(`/tenants/current/expansion/bpo/receivables/${selectedReceivable}/receipts`, { method: 'POST', body: { amountCents: moneyCents(receiptAmount), receivedAt: new Date().toISOString().slice(0, 10), externalReference: receiptReference, proofDocumentId: receiptProof }, tenant: true }), 'Recebimento registrado com comprovante.');
-    setReceiptAmount(''); setReceiptReference(''); setReceiptProof('');
+    if (await action(() => request(`/tenants/current/expansion/bpo/receivables/${selectedReceivable}/receipts`, { method: 'POST', body: { amountCents: moneyCents(receiptAmount), receivedAt: today(), externalReference: receiptReference, proofDocumentId: receiptProof }, tenant: true }), 'Recebimento registrado com comprovante.')) { setReceiptAmount(''); setReceiptReference(''); setReceiptProof(''); }
   }
   async function createForecast() {
-    await action(() => request('/tenants/current/expansion/bpo/cash-forecasts', { method: 'POST', body: { establishmentId: selectedEstablishment, startDate: new Date().toISOString().slice(0, 10), days: Number(forecastDays), openingCashCents: moneyCents(forecastOpening) }, tenant: true }), 'Projeção de caixa calculada e arquivada.');
+    await action(() => request('/tenants/current/expansion/bpo/cash-forecasts', { method: 'POST', body: { establishmentId: selectedEstablishment, startDate: today(), days: Number(forecastDays), openingCashCents: moneyCents(forecastOpening, true) }, tenant: true }), 'Projeção de caixa calculada e arquivada.');
   }
   async function createBatch() {
-    await action(async () => { const row = await request<Row>('/tenants/current/expansion/bpo/payment-batches', { method: 'POST', body: { establishmentId: selectedEstablishment, payableIds: inBatch }, tenant: true }); setSelectedBatchId(row.id); }, 'Lote de pagamentos criado e enviado para aprovação.');
-    setBatchIds([]);
+    if (await action(async () => { const row = await request<Row>('/tenants/current/expansion/bpo/payment-batches', { method: 'POST', body: { establishmentId: selectedEstablishment, payableIds: inBatch }, tenant: true }); setSelectedBatchId(row.id); }, 'Lote de pagamentos criado e enviado para aprovação.')) { setBatchIds([]); }
   }
   async function approveBatch(id: string) {
     await action(() => request(`/tenants/current/expansion/bpo/payment-batches/${id}/approve`, { method: 'POST' }), 'Lote aprovado por usuário distinto.');
   }
   async function recordBatchExecution() {
     if (!batchDetail?.items?.length) return;
-    await action(() => request(`/tenants/current/expansion/bpo/payment-batches/${selectedBatchId}/execution`, { method: 'POST', body: { executionReference, executedAt: executionDate, proofDocumentId: executionProofDocumentId, payments: batchDetail.items.map((item: Row) => ({ payableId: item.payableId, amountCents: item.amountCents })) }, tenant: true }), 'Execução externa registrada e contas baixadas com comprovante.');
-    setExecutionReference(''); setExecutionProofDocumentId('');
+    if (await action(() => request(`/tenants/current/expansion/bpo/payment-batches/${selectedBatchId}/execution`, { method: 'POST', body: { executionReference, executedAt: executionDate, proofDocumentId: executionProofDocumentId, payments: batchDetail.items.map((item: Row) => ({ payableId: item.payableId, amountCents: item.amountCents })) }, tenant: true }), 'Execução externa registrada e contas baixadas com comprovante.')) { setExecutionReference(''); setExecutionProofDocumentId(''); }
   }
   async function createIrpfCase() {
-    await action(async () => {
+    if (await action(async () => {
       const row = await request<Row>('/tenants/current/expansion/irpf/cases', { method: 'POST', body: { taxYear: Number(taxYear), declarantName, cpf, establishmentId: selectedEstablishment || undefined }, tenant: true });
       setSelectedCase(row.id);
-    }, 'Caso IRPF criado. O CPF foi armazenado criptografado.');
-    setDeclarantName(''); setCpf('');
+    }, 'Caso IRPF criado. O CPF foi armazenado criptografado.')) { setDeclarantName(''); setCpf(''); }
   }
   async function addIrpfItem() {
-    await action(() => request(`/tenants/current/expansion/irpf/cases/${selectedCase}/items`, { method: 'POST', body: { itemType, categoryCode: itemCategory, description: itemDescription, amountCents: Math.round(Number(itemAmount) * 100), taxWithheldCents: Math.round(Number(itemWithheld) * 100), taxable: itemType === 'income' && itemTaxable, deductible: itemType === 'deduction' && itemDeductible }, tenant: true }), 'Item incluído no dossiê IRPF.');
-    setItemDescription(''); setItemAmount(''); setItemWithheld('0');
+    if (await action(() => request(`/tenants/current/expansion/irpf/cases/${selectedCase}/items`, { method: 'POST', body: { itemType, categoryCode: itemCategory, description: itemDescription, amountCents: Math.round(Number(itemAmount) * 100), taxWithheldCents: Math.round(Number(itemWithheld) * 100), taxable: itemType === 'income' && itemTaxable, deductible: itemType === 'deduction' && itemDeductible }, tenant: true }), 'Item incluído no dossiê IRPF.')) { setItemDescription(''); setItemAmount(''); setItemWithheld('0'); }
   }
   async function calculateIrpf() {
     await action(() => request(`/tenants/current/expansion/irpf/cases/${selectedCase}/calculate`, { method: 'POST', body: {}, tenant: true }), 'Cálculo IRPF concluído. Resultado aguardando revisão independente.');
   }
-  async function linkIrpfDocument() { await action(() => request(`/tenants/current/expansion/irpf/cases/${selectedCase}/documents`, { method: 'POST', body: { documentId: irpfDocumentId, documentType: irpfDocumentType }, tenant: true }), 'Documento vinculado ao dossiê IRPF.'); setIrpfDocumentId(''); }
+  async function linkIrpfDocument() { if (await action(() => request(`/tenants/current/expansion/irpf/cases/${selectedCase}/documents`, { method: 'POST', body: { documentId: irpfDocumentId, documentType: irpfDocumentType }, tenant: true }), 'Documento vinculado ao dossiê IRPF.')) { setIrpfDocumentId(''); } }
   async function approveIrpfCalculation(id: string) { await action(() => request(`/tenants/current/expansion/irpf/cases/${selectedCase}/calculations/${id}/approve`, { method: 'POST', body: { notes: 'Revisão técnica registrada na ORBE.' }, tenant: true }), 'Cálculo aprovado por revisor independente.'); }
-  async function recordIrpfFiling() { await action(() => request(`/tenants/current/expansion/irpf/cases/${selectedCase}/filing`, { method: 'POST', body: { filingProtocol, filedAt: filingDate, receiptDocumentId: filingReceiptDocumentId || undefined }, tenant: true }), 'Protocolo de transmissão externa registrado.'); setFilingProtocol(''); }
+  async function recordIrpfFiling() { if (await action(() => request(`/tenants/current/expansion/irpf/cases/${selectedCase}/filing`, { method: 'POST', body: { filingProtocol, filedAt: filingDate, receiptDocumentId: filingReceiptDocumentId || undefined }, tenant: true }), 'Protocolo de transmissão externa registrado.')) { setFilingProtocol(''); setFilingReceiptDocumentId(''); } }
   const ruleVersions = '/tenants/current/expansion/irpf/rule-versions';
   const createRule = (body: unknown) => action(() => request(ruleVersions, { method: 'POST', body, tenant: true }), 'Versão de regras criada em rascunho. Exige aprovação e ativação por usuários distintos.');
   async function createEngagement() {
-    await action(async () => {
+    if (await action(async () => {
       const row = await request<Row>('/tenants/current/expansion/engagements', { method: 'POST', body: { serviceType, title: engagementTitle, clientName: engagementClient || undefined, establishmentId: selectedEstablishment || undefined, dueDate: engagementDue || undefined, feeCents: moneyCents(engagementFee || '0'), budgetCents: Math.round(Number(engagementFee || 0) * 100) }, tenant: true });
       setSelectedEngagement(row.id);
-    }, 'Projeto especializado criado com checklist e trilha de eventos.');
-    setEngagementTitle(''); setEngagementClient(''); setEngagementFee('');
+    }, 'Projeto especializado criado com checklist e trilha de eventos.')) { setEngagementTitle(''); setEngagementClient(''); setEngagementFee(''); }
   }
   async function createWorkpaper() {
-    await action(() => request(`/tenants/current/expansion/engagements/${selectedEngagement}/workpapers`, { method: 'POST', body: { code: workpaperCode, title: workpaperTitle, type: 'analytical', objective: 'Documentar análise, metodologia, evidências e conclusão.' }, tenant: true }), 'Papel de trabalho criado.');
-    setWorkpaperTitle('');
+    if (await action(() => request(`/tenants/current/expansion/engagements/${selectedEngagement}/workpapers`, { method: 'POST', body: { code: workpaperCode, title: workpaperTitle, type: 'analytical', objective: 'Documentar análise, metodologia, evidências e conclusão.' }, tenant: true }), 'Papel de trabalho criado.')) { setWorkpaperTitle(''); }
   }
   async function createFinding() {
-    await action(() => request(`/tenants/current/expansion/engagements/${selectedEngagement}/findings`, { method: 'POST', body: { code: findingCode, title: findingTitle, severity: findingSeverity }, tenant: true }), 'Achado registrado.');
-    setFindingTitle('');
+    if (await action(() => request(`/tenants/current/expansion/engagements/${selectedEngagement}/findings`, { method: 'POST', body: { code: findingCode, title: findingTitle, severity: findingSeverity }, tenant: true }), 'Achado registrado.')) { setFindingTitle(''); }
   }
   async function createDeliverable() {
-    await action(() => request(`/tenants/current/expansion/engagements/${selectedEngagement}/deliverables`, { method: 'POST', body: { code: deliverableCode, type: engagementDetail?.serviceType === 'audit' ? 'audit_report' : engagementDetail?.serviceType === 'expert_accounting' ? 'expert_report' : 'report', title: deliverableTitle, documentId: deliverableDocumentId || undefined }, tenant: true }), 'Entregável criado. Para revisão, vincule um arquivo da área Documentos.');
-    setDeliverableTitle(''); setDeliverableDocumentId('');
+    if (await action(() => request(`/tenants/current/expansion/engagements/${selectedEngagement}/deliverables`, { method: 'POST', body: { code: deliverableCode, type: engagementDetail?.serviceType === 'audit' ? 'audit_report' : engagementDetail?.serviceType === 'expert_accounting' ? 'expert_report' : 'report', title: deliverableTitle, documentId: deliverableDocumentId || undefined }, tenant: true }), 'Entregável criado. Para revisão, vincule um arquivo da área Documentos.')) { setDeliverableTitle(''); setDeliverableDocumentId(''); }
   }
   async function downloadBatch(id: string) {
     let warning = '';
@@ -376,14 +370,14 @@ function ExpansionWorkspace({tenant,selectedEstablishment}:{tenant:string;select
       <section className="management-card"><h2>Lote de pagamento</h2><p className="management-muted">Marque as contas aprovadas que entram no lote. A aprovação exige outra pessoa. O arquivo gerado é uma instrução genérica, não um CNAB nem uma ordem bancária.</p><details className="form-card" id="batch-form"><summary>Criar lote</summary><div className="management-form"><BatchChoice rows={approved} chosen={inBatch} change={setBatchIds} disabled={busy}/><div className="work-actions"><button disabled={busy || !selectedEstablishment || !inBatch.length} onClick={() => void createBatch()}>Criar lote</button><button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setBatchIds([])}}>Cancelar edição</button></div></div></details><Rows name="lotes" rows={batches} empty="Nenhum lote criado." actions={b => <>
         {b.status === 'pending_approval' && <button type="button" disabled={busy} onClick={() => void approveBatch(b.id)}>Aprovar</button>}
         {['approved', 'exported'].includes(b.status) && <button type="button" disabled={busy} onClick={() => void downloadBatch(b.id)}>Exportar CSV</button>}
-        <button type="button" onClick={() => { setSelectedBatchId(b.id); reveal('batch-detail'); }}>Itens e execução</button></>}/>{batchDetail && <><h3 id="batch-detail">Itens do lote {batchDetail.batchCode}</h3><Rows name="itens do lote" rows={batchDetail.items ?? []} empty="Lote sem itens."/><div className="management-form"><label className="work-field"><span>Referência da operação no banco</span><input value={executionReference} onChange={e => setExecutionReference(e.target.value)} /></label><label className="work-field"><span>Data da execução</span><input type="date" value={executionDate} onChange={e => setExecutionDate(e.target.value)}/></label>{fileField('Comprovante', executionProofDocumentId, setExecutionProofDocumentId)}<div className="work-actions"><button disabled={busy || batchDetail.status !== 'exported' || !executionReference || !executionProofDocumentId} onClick={() => void recordBatchExecution()}>Registrar execução bancária externa</button><button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setExecutionReference('');setExecutionDate(new Date().toISOString().slice(0, 10));setExecutionProofDocumentId('')}}>Cancelar edição</button></div></div></>}</section>
+        <button type="button" onClick={() => { setSelectedBatchId(b.id); reveal('batch-detail'); }}>Itens e execução</button></>}/>{batchDetail && <><h3 id="batch-detail">Itens do lote {batchDetail.batchCode}</h3><Rows name="itens do lote" rows={batchDetail.items ?? []} empty="Lote sem itens."/><div className="management-form"><label className="work-field"><span>Referência da operação no banco</span><input value={executionReference} onChange={e => setExecutionReference(e.target.value)} /></label><label className="work-field"><span>Data da execução</span><input type="date" value={executionDate} onChange={e => setExecutionDate(e.target.value)}/></label>{fileField('Comprovante', executionProofDocumentId, setExecutionProofDocumentId)}<div className="work-actions"><button disabled={busy || batchDetail.status !== 'exported' || !executionReference || !executionProofDocumentId} onClick={() => void recordBatchExecution()}>Registrar execução bancária externa</button><button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setExecutionReference('');setExecutionDate(today());setExecutionProofDocumentId('')}}>Cancelar edição</button></div></div></>}</section>
     </>}
 
     {tab === 'irpf' && <>
       <section className="management-card"><details className="form-card"><summary>Abrir caso IRPF</summary><div className="management-form"><label className="work-field"><span>Nome do declarante</span><input value={declarantName} onChange={e => setDeclarantName(e.target.value)} /></label><label className="work-field"><span>CPF (criptografado no banco)</span><input value={cpf} onChange={e => setCpf(e.target.value)} /></label><label className="work-field"><span>Ano-calendário</span><input type="number" value={taxYear} onChange={e => setTaxYear(e.target.value)} /></label><div className="work-actions"><button disabled={busy} onClick={() => void createIrpfCase()}>Criar dossiê IRPF</button><button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setDeclarantName('');setCpf('')}}>Cancelar edição</button></div></div></details><p className="management-muted">O CPF não aparece nas consultas. O banco guarda ciphertext AES-256-GCM, índice cego HMAC e os quatro últimos dígitos.</p><Rows name="casos de IRPF" rows={irpfCases} empty="Nenhum caso IRPF cadastrado." actions={c => <button type="button" onClick={() => { setSelectedCase(c.id); reveal('case-detail'); }}>Abrir dossiê</button>}/></section>
       <section className="management-card"><h2 id="case-detail">Movimentações do dossiê</h2><div className="management-form"><label className="work-field"><span>Declaração</span><select value={selectedCase} onChange={e => setSelectedCase(e.target.value)}><option value="">Selecione um caso</option>{irpfCases.map(c => <option key={c.id} value={c.id}>{c.declarantName} · {c.taxYear} · ***{c.cpfLast4}</option>)}</select></label><label className="work-field"><span>Tipo de item</span><select value={itemType} onChange={e => {setItemType(e.target.value);setItemTaxable(e.target.value === 'income');setItemDeductible(e.target.value === 'deduction');}}><option value="income">Rendimento</option><option value="deduction">Dedução</option><option value="asset">Bem e direito</option><option value="debt">Dívida e ônus</option><option value="tax_paid">Imposto pago</option><option value="dependent">Dependente</option></select></label><label className="work-field"><span>Categoria / código</span><input value={itemCategory} onChange={e => setItemCategory(e.target.value)} /></label><label className="work-field"><span>Descrição</span><input value={itemDescription} onChange={e => setItemDescription(e.target.value)} /></label><label className="work-field"><span>Valor em R$</span><input type="number" min="0" step="0.01" value={itemAmount} onChange={e => setItemAmount(e.target.value)} /></label><label className="work-field"><span>IR retido em R$</span><input type="number" min="0" step="0.01" value={itemWithheld} onChange={e => setItemWithheld(e.target.value)} /></label><label className="expansion-check"><input type="checkbox" checked={itemTaxable} onChange={e => setItemTaxable(e.target.checked)}/> Tributável</label><label className="expansion-check"><input type="checkbox" checked={itemDeductible} onChange={e => setItemDeductible(e.target.checked)}/> Dedutível</label><div className="work-actions"><button disabled={busy || !selectedCase} onClick={() => void addIrpfItem()}>Adicionar item</button><button disabled={busy || !selectedCase} onClick={() => void calculateIrpf()}>Calcular com regras ativas</button><button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setItemType('income');setItemCategory('salary');setItemDescription('');setItemAmount('');setItemWithheld('0')}}>Cancelar edição</button></div></div>
         {caseDetail && <><div className="management-muted">Caso: {caseDetail.declarantName} · {caseDetail.taxYear} · ***{caseDetail.cpfLast4} · Status: {caseDetail.status}</div><Rows name="itens do caso" rows={caseDetail.items ?? []} empty="Nenhum item lançado."/><h3>Últimos cálculos</h3><Rows name="últimos cálculos" rows={caseDetail.calculations ?? []} empty="Ainda não calculado." actions={calc => calc.status === 'calculated' && ['calculated','in_review'].includes(caseDetail.status) &&
-          <button type="button" disabled={busy} onClick={() => void approveIrpfCalculation(calc.id)}>Aprovar cálculo</button>}/><h3>Documentos vinculados</h3><Rows name="documentos vinculados" rows={caseDetail.documents ?? []} empty="Nenhum documento vinculado."/><div className="management-form">{fileField('Documento', irpfDocumentId, setIrpfDocumentId)}<label className="work-field"><span>Tipo do documento</span><input value={irpfDocumentType} onChange={e => setIrpfDocumentType(e.target.value)} /></label><div className="work-actions"><button disabled={busy || !selectedCase || !irpfDocumentId} onClick={() => void linkIrpfDocument()}>Vincular documento</button><button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setIrpfDocumentId('');setIrpfDocumentType('informe_rendimentos')}}>Cancelar edição</button></div></div><h3>Registro de transmissão externa</h3><p className="management-muted">A declaração deve ser transmitida no canal oficial. A ORBE apenas registra o protocolo e o recibo depois da transmissão.</p><div className="management-form"><label className="work-field"><span>Protocolo oficial</span><input value={filingProtocol} onChange={e => setFilingProtocol(e.target.value)} /></label><label className="work-field"><span>Data da entrega</span><input type="date" value={filingDate} onChange={e => setFilingDate(e.target.value)}/></label>{fileField('Recibo (opcional)', filingReceiptDocumentId, setFilingReceiptDocumentId)}<div className="work-actions"><button disabled={busy || caseDetail.status !== 'approved' || !filingProtocol} onClick={() => void recordIrpfFiling()}>Registrar transmissão</button><button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setFilingProtocol('');setFilingDate(new Date().toISOString().slice(0, 10));setFilingReceiptDocumentId('')}}>Cancelar edição</button></div></div></>}
+          <button type="button" disabled={busy} onClick={() => void approveIrpfCalculation(calc.id)}>Aprovar cálculo</button>}/><h3>Documentos vinculados</h3><Rows name="documentos vinculados" rows={caseDetail.documents ?? []} empty="Nenhum documento vinculado."/><div className="management-form">{fileField('Documento', irpfDocumentId, setIrpfDocumentId)}<label className="work-field"><span>Tipo do documento</span><input value={irpfDocumentType} onChange={e => setIrpfDocumentType(e.target.value)} /></label><div className="work-actions"><button disabled={busy || !selectedCase || !irpfDocumentId} onClick={() => void linkIrpfDocument()}>Vincular documento</button><button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setIrpfDocumentId('');setIrpfDocumentType('informe_rendimentos')}}>Cancelar edição</button></div></div><h3>Registro de transmissão externa</h3><p className="management-muted">A declaração deve ser transmitida no canal oficial. A ORBE apenas registra o protocolo e o recibo depois da transmissão.</p><div className="management-form"><label className="work-field"><span>Protocolo oficial</span><input value={filingProtocol} onChange={e => setFilingProtocol(e.target.value)} /></label><label className="work-field"><span>Data da entrega</span><input type="date" value={filingDate} onChange={e => setFilingDate(e.target.value)}/></label>{fileField('Recibo (opcional)', filingReceiptDocumentId, setFilingReceiptDocumentId)}<div className="work-actions"><button disabled={busy || caseDetail.status !== 'approved' || !filingProtocol} onClick={() => void recordIrpfFiling()}>Registrar transmissão</button><button type="button" className="cancel-draft" disabled={busy} onClick={()=>{setFilingProtocol('');setFilingDate(today());setFilingReceiptDocumentId('')}}>Cancelar edição</button></div></div></>}
       </section>
     </>}
 
@@ -404,7 +398,6 @@ function ExpansionWorkspace({tenant,selectedEstablishment}:{tenant:string;select
 
 function kpi(label: string, value: unknown) { return <div key={label}><small>{label}</small><strong>{value == null ? '—' : String(value)}</strong></div>; }
 function money(cents: unknown) { if (cents == null) return '—'; const value = Number(cents) / 100; return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
-function moneyCents(value: string) { const raw = String(value ?? '').trim().replace(',', '.'); const match = raw.match(/^(\d+)(?:\.(\d{1,2}))?$/); if (!match) return '0'; return (BigInt(match[1] ?? '0') * 100n + BigInt((match[2] ?? '').padEnd(2, '0') || '0')).toString(); }
 function Feature({ title, text }: { title: string; text: string }) { return <article><strong>{title}</strong><p>{text}</p></article>; }
 function Rows({name,rows=[],empty,actions}:{name:string;rows:Row[];empty?:string;actions?:(row:Row)=>ReactNode}){
   return <Records name={name} rows={rows} empty={empty} actions={actions}/>;

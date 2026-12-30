@@ -29,7 +29,7 @@ const platform={'admin/platform/users':people,'admin/platform/tenants':[],'platf
   'platform/technology/bi/reports':[{id:id(80),code:'orbe.platform.summary',name:'Resumo cadastrado'}],'platform/technology/notifications/inbox':[],'platform/technology/dashboard':{},
   'admin/platform/integration-settings':[],'admin/platform/service-inquiries':[]};
 const sent=[],unknown=new Set(),errors=[];
-let blocked=false;
+let blocked=false,failing=false;
 page.on('pageerror',e=>errors.push(e.message));
 const button=name=>page.getByRole('button',{name,exact:true}),box=name=>page.getByRole('combobox',{name:new RegExp('^'+name)});
 async function choose(name,search,option){
@@ -49,7 +49,11 @@ try{
   await button('Sair').waitFor();
   await page.route(api+'**',async route=>{
     const req=route.request(),path=req.url().slice(api.length).split('?')[0],local=path.replace('tenants/current/','');
-    if(req.method()!=='GET'){sent.push({path:local,method:req.method(),body:req.postDataJSON()});return route.fulfill({json:{id:id(90)}});}
+    if(req.method()!=='GET'){
+      sent.push({path:local,method:req.method(),body:req.postDataJSON()});
+      if(failing)return route.fulfill({status:409,json:{message:'Recusado no teste.'}});
+      return route.fulfill({json:{id:id(90),...(local==='memberships/invitations'?{invitationToken:'convite-ficticio'}:{})}});
+    }
     if(blocked&&local==='documents')return route.fulfill({status:403,json:{message:'Sem permissão.'}});
     if(Object.hasOwn(platform,path))return route.fulfill({json:platform[path]});
     if(Object.hasOwn(saved,'GET '+local))return route.fulfill({json:saved['GET '+local]});
@@ -129,6 +133,15 @@ try{
   r=await save();
   assert.deepEqual([r.path,r.body],['memberships/'+id(1)+'/roles/revoke',{roleCode:'orbe-analyst',departmentCode:'FISCAL'}]);
 
+  await button('Convidar usuário').click();
+  await page.locator('.foundation-form [name=email]').fill('novo@example.invalid');
+  await page.locator('.foundation-form [name=fullName]').fill('Pessoa Nova');
+  await page.locator('.foundation-form [name=roleCode]').selectOption('orbe-analyst');
+  r=await save();
+  assert.equal(r.path,'memberships/invitations');
+  // The token is shown once: a general message must not take its place.
+  assert.match(await page.locator('.foundation-alert.success').innerText(),/convite-ficticio/);
+
   await visit('/admin/foundation?view=Configura%C3%A7%C3%B5es');
   await page.waitForFunction(()=>document.querySelector('.foundation-form [name=portalName]')?.value==='Portal atual');
   await page.locator('[name=portalName]').fill('Portal novo');
@@ -163,7 +176,14 @@ try{
   await page.locator('#pay-form summary').click();
   await page.locator('#pay-form').getByRole('combobox',{name:'Comprovante'}).fill('comprov');
   await page.getByRole('option',{name:/comprovante\.pdf/}).click();
-  console.log('Financeiro de clientes OK: banco, comprovante e lote');
+  await page.getByText('Registrar conta a pagar').click();
+  const payee=page.getByLabel('Fornecedor / favorecido'),add=button('Cadastrar e enviar para aprovação');
+  await payee.fill('Fornecedor digitado');
+  failing=true;await add.click();await page.getByText('Recusado no teste.').waitFor();
+  assert.equal(await payee.inputValue(),'Fornecedor digitado');
+  failing=false;await add.click();await page.getByText('Conta a pagar registrada',{exact:false}).waitFor();
+  assert.equal(await payee.inputValue(),'');
+  console.log('Financeiro de clientes OK: banco, comprovante, lote e texto mantido quando a gravação falha');
 
   blocked=true;
   await visit('/expansion?view=bpo');

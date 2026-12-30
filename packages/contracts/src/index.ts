@@ -12,6 +12,8 @@ export interface TenantMembership {
   slug: string;
   legalName: string;
   status: 'active' | 'invited' | 'suspended' | 'revoked';
+  /** Person of a client company, who sees only the portal. */
+  client: boolean;
 }
 
 export interface MeResponse {

@@ -3,8 +3,8 @@ import { describe, it } from 'node:test';
 import { cacheKey, prompt } from '../src/ai/ai.service.js';
 import { allowedCode, checkAnswer, injected, isCnpj, isCpf, mask } from '../src/ai/guard.js';
 import { Trace } from '../src/ai/telemetry.js';
-import { officialUrl, readDocument } from '../src/legal/fetch-source.js';
-import { contexts, differences, fingerprint, htmlText, passagesOf, pdfLines, readQuery } from '../src/legal/text.js';
+import { officialUrl, readDocument, revenueRules } from '../src/legal/fetch-source.js';
+import { contexts, differences, fingerprint, htmlText, passagesOf, pdfLines, readCities, readQuery } from '../src/legal/text.js';
 
 const filler = 'Texto da norma para completar o tamanho. ';
 describe('legal text', () => {
@@ -37,11 +37,38 @@ describe('legal text', () => {
       assert.throws(() => officialUrl(url));
   });
   it('understands articles and initials in the question', () => {
-    const {text, ...query} = readQuery('O que diz o art. 12-A sobre o DIFAL?');
+    const {text, subject, subjectTerms, subjectMeanings, ...query} = readQuery('O que diz o art. 12-A sobre o DIFAL?');
+    assert.deepEqual([subject, subjectTerms, subjectMeanings], [text, [], []]);
     assert.ok(!/12-A|DIFAL/.test(text), text);
     assert.deepEqual(query, {articles: ['Art. 12-A'], terms: ['DIFAL'], meanings: ['diferença alíquota interna interestadual'], taxes: ['DIFAL']});
     assert.deepEqual(readQuery('alíquota do Imposto sobre Serviços e do IBS').taxes, ['ISS', 'IBS']);
     assert.deepEqual(readQuery('impostos das empresas').terms, [], '"das" is not the DAS');
+    assert.deepEqual(readQuery('vencimento do ICMS na revenda').terms, ['vencimento', 'revenda']);
+    assert.ok(!/ICMS/.test(readQuery('fato gerador do ICMS').subject));
+  });
+  it('recognises the city and takes it out of the question', () => {
+    const cities = ['Camaçari', 'São Paulo', 'Porto Seguro'];
+    assert.deepEqual(readCities('alíquota do ISS em camacari', cities), {named: ['Camaçari'], rest: 'alíquota do ISS'});
+    assert.deepEqual(readCities('ISS na cidade de Porto Seguro para hotel', cities), {named: ['Porto Seguro'], rest: 'ISS para hotel'});
+    assert.deepEqual(readCities('alíquota do ISS', cities).named, []);
+  });
+  it('moves the chapter title to the articles below it', () => {
+    const list = passagesOf('Art. 1º Primeiro.\nCAPÍTULO II\nDO FATO GERADOR\nArt. 2º Segundo.');
+    assert.equal(list[0]!.content, 'Art. 1º Primeiro.');
+    assert.match(list[1]!.section ?? '', /DO FATO GERADOR/);
+    assert.ok(contexts('Lei X', list)[1]!.startsWith('Lei X\nDO FATO GERADOR'));
+  });
+  it('does not take the dash and the first word for a letter of the article', () => {
+    assert.deepEqual(passagesOf('Art.110 - O valor é.\nArt. 103-A. Base.\nArt. 107-A – Fica.').map(p => p.label), ['Art. 110', 'Art. 103-A', 'Art. 107-A']);
+  });
+  it('reads pages with the text as escaped HTML', () => {
+    assert.equal(htmlText('<!DOCTYPE html PUBLIC "x"><body>&lt;div&gt;Base de c&amp;#225;lculo&lt;/div&gt;</body>'), 'Base de cálculo');
+  });
+  it('ignores crossed-out and future wording of the federal revenue pages', () => {
+    const part = (textoIntegra: string, extra = {}) => ({textoIntegra, compilado: true, ...extra});
+    const page = {outrosSegmentos: [part('Art. 1º Vigente.'), part('Art. 2º Riscado.', {tachado: true}), part('Art. 2º Futuro.', {agendado: true}), part('Art. 2º Atual.'), part('Art. 3º Antigo.', {compilado: false})]};
+    assert.deepEqual(revenueRules(JSON.stringify(page)).map(p => p.content), ['Art. 1º Vigente.', 'Art. 2º Atual.']);
+    assert.throws(() => revenueRules('{}'), /mudou o formato/);
   });
 });
 
