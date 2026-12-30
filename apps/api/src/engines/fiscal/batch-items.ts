@@ -1,5 +1,7 @@
 import { type FiscalItemInput,type FiscalRulePack } from './fiscal.engine.js';
 import { dimensions,selectRule } from './select-rule.js';
+import { supplierRegime } from './supplier-regime.js';
+import type { SublimitStatus } from './das-composition.js';
 import { asCents,assertNonNegative,toBigIntCents,type Cents } from '../money.js';
 
 export interface BatchDocument {
@@ -8,7 +10,7 @@ export interface BatchDocument {
   status:string;
   payload:Record<string,unknown>;
 }
-type Inputs={taxCode?:string;rbt12Cents?:Cents;fs12Cents?:Cents};
+type Inputs={taxCode?:string;rbt12Cents?:Cents;fs12Cents?:Cents;sublimitStatus?:SublimitStatus};
 
 const bases:Record<string,string>={IBS:'reformBaseCents',CBS:'reformBaseCents',IS:'isBaseCents',
   ICMS:'icmsBaseCents',PIS:'pisBaseCents',COFINS:'cofinsBaseCents',IPI:'ipiBaseCents',ISS:'issBaseCents'};
@@ -54,6 +56,13 @@ export function batchItems(documents:BatchDocument[],inputs:Inputs,scope?:{pack:
         else delete metadata.taxClass;
       }
       if(metadata.operation===undefined)throw new Error('Informe a natureza da operação no documento normalizado.');
+      const purchase=(code==='IBS'||code==='CBS')&&part.direction!=='SAIDA';
+      const supplier=purchase?supplierRegime(payload,part,code):undefined;
+      if(supplier)metadata.supplierRegime=supplier;
+      if(!metadata.supplierRegime&&selectors?.some(r=>r.match?.supplierRegime&&r.match.operation===metadata.operation))
+        throw new Error('Informe o regime do fornecedor no item '+(index+1)+' do documento '+doc.id+'. O crédito de '+code+' depende dele.');
+      const limited=purchase&&['SIMPLES','MEI'].includes(metadata.supplierRegime??'');
+      const stated=limited?part[code==='IBS'?'ibsSimplesCents':'cbsSimplesCents']:undefined;
       const applies=(match:NonNullable<FiscalRulePack['rules'][number]['match']>)=>Object.entries(match)
         .every(([key,value])=>(key==='regimeCode'?scope?.regime:metadata[key])===value);
       const exempt=selectors?.some(r=>r.method==='NO_INCIDENCE'&&r.match&&applies(r.match));
@@ -72,9 +81,10 @@ export function batchItems(documents:BatchDocument[],inputs:Inputs,scope?:{pack:
           const rule=selectRule(selectors,{...metadata,regimeCode:scope.regime});
           unitOnly=rule.method==='SELECTIVE'&&rule.unitCents!==undefined&&rule.rateBps===undefined;
         }
-        if(!unitOnly&&!exempt)throw new Error('Informe a base específica de '+code+' no item '+(index+1)+' do documento '+doc.id+'.');
+        if(!unitOnly&&!exempt&&!limited)throw new Error('Informe a base específica de '+code+' no item '+(index+1)+' do documento '+doc.id+'.');
       }
       return {lineId:doc.id+'-'+(index+1),ruleCode:'',amountCents:asCents(unitOnly?0n:base),metadata,
+        ...(inputs.sublimitStatus?{sublimitStatus:inputs.sublimitStatus}:{}),...(stated!=null&&stated!==''?{documentTaxCents:stated}:{}),
         rbt12Cents:inputs.rbt12Cents,fs12Cents:inputs.fs12Cents,quantityMilli:part.quantityMilli,unit:part.unit};
     });
     if(sum!==gross)throw new Error('A soma dos itens diverge do valor bruto do documento '+doc.id);

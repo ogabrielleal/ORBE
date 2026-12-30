@@ -1,9 +1,10 @@
 import { reformTax, type ReformParameters } from './reform.js';
 import { selectRule, validateSelector, type FiscalMatch } from './select-rule.js';
+import { composeDas, splitByWeight, type LocalTaxes, type SublimitStatus } from './das-composition.js';
 import { assertNonNegative, asCents, mulBps, roundRatio, progressiveTax, toBigIntCents, type Cents, assertValidCompetence } from '../money.js';
 
 export type FiscalMethod = 'PERCENTAGE' | 'SIMPLES_PROGRESSIVE' | 'IBS' | 'CBS' | 'SELECTIVE' | 'ACTUAL_PROFIT' | 'PRESUMPTIVE' | 'MVA_ST' | 'DIFAL' | 'ANTICIPATION_PARTIAL' | 'ANTICIPATION_TOTAL' | 'WITHHOLDING' | 'CREDIT' | 'NO_INCIDENCE';
-type Band={upToCents:Cents|null;rateBps:number;deductionCents?:Cents;annex?:string;dasSharesBps?:Record<string,number>};
+type Band={upToCents:Cents|null;rateBps:number;deductionCents?:Cents;annex?:string;dasSharesBps?:Record<string,number>;localTaxes?:LocalTaxes};
 // Allocate the net line in cents, only when the approved band explicitly supplies its composition.
 // Taxes collected outside the DAS (e.g. ICMS under substitution) receive no share.
 export function dasBreakdown(amount:bigint,shares:Record<string,number>,excluded:string[]=[]){
@@ -12,16 +13,7 @@ export function dasBreakdown(amount:bigint,shares:Record<string,number>,excluded
   if(amount<0n||!rows.length||rows.some(([code,rate])=>!valid.has(code)||!Number.isInteger(rate)||rate<0||rate>10000)
     ||rows.reduce((sum,[,rate])=>sum+rate,0)!==10000)throw new Error('Revise a partilha da faixa do DAS. O total deve ser 100%.');
   const included=rows.filter(([code])=>!excluded.includes(code));
-  const weight=BigInt(included.reduce((sum,[,rate])=>sum+rate,0));
-  if(weight===0n){
-    if(amount)throw new Error('Revise os tributos excluídos do DAS. Não restou parcela a distribuir.');
-    return {};
-  }
-  const parts=included.map(([code,rate])=>({code,value:amount*BigInt(rate)/weight,remainder:amount*BigInt(rate)%weight}));
-  let difference=amount-parts.reduce((s,p)=>s+p.value,0n);
-  parts.sort((a,b)=>Number(b.remainder-a.remainder)||a.code.localeCompare(b.code));
-  for(const p of parts)if(difference>0n){p.value+=1n;difference-=1n;}
-  return Object.fromEntries(parts.map(p=>['das'+p.code+'Cents',asCents(p.value)]));
+  return splitByWeight(amount,included.map(([code,rate])=>[code,BigInt(rate)]));
 }
 export interface FiscalRule extends FiscalMatch, ReformParameters {
   classifications?:unknown;
@@ -34,6 +26,12 @@ export interface FiscalRule extends FiscalMatch, ReformParameters {
   excludedShareBps?:number;
   /** Taxes excluded from the DAS. The share comes from `dasSharesBps` of the applicable band. */
   excludedTaxes?:string[];
+  /** Simples only: ceiling of the ISS inside the DAS. The other taxes of the band share what exceeds it. */
+  issCapBps?:number;
+  /** Simples only: accumulated revenue above which the user must say whether ICMS, ISS and IBS still belong to the DAS. */
+  sublimitCents?:Cents;
+  /** Credit only: use the tax stated in the supplier's invoice. rateBps is the most it can reach. */
+  creditSource?:'DOCUMENT';
   /** Simples only: accumulated revenue above which the calculation must stop for review. */
   revenueLimitCents?:Cents;
   lossOffsetCapBps?:number;
@@ -42,7 +40,7 @@ export interface FiscalRule extends FiscalMatch, ReformParameters {
   baseMode?: 'GROSS' | 'MVA_ADJUSTED';
   destinationShareBps?: number; balanceTreatment?: 'LIABILITY' | 'CREDIT';
 }
-export interface FiscalItemInput { lineId: string; ruleCode: string; amountCents: Cents; rbt12Cents?: Cents;fs12Cents?:Cents;quantityMilli?:Cents;unit?:string;accountingLossCents?:Cents;additionsCents?:Cents;exclusionsCents?:Cents;lossCarryforwardCents?:Cents; metadata?: Record<string, unknown> }
+export interface FiscalItemInput { lineId: string; ruleCode: string; amountCents: Cents; rbt12Cents?: Cents;fs12Cents?:Cents;sublimitStatus?:SublimitStatus;documentTaxCents?:Cents;quantityMilli?:Cents;unit?:string;accountingLossCents?:Cents;additionsCents?:Cents;exclusionsCents?:Cents;lossCarryforwardCents?:Cents; metadata?: Record<string, unknown> }
 export interface FiscalRulePack { schemaVersion: 1; currency: 'BRL'; rules: FiscalRule[] }
 export interface FiscalInput { competence: string; regimeCode: string; jurisdiction: { type: 'FEDERAL'|'STATE'|'MUNICIPAL'; code: string }; items: FiscalItemInput[] }
 export interface FiscalLineResult { lineId: string; ruleCode: string; method: FiscalMethod; balanceTreatment: 'LIABILITY' | 'CREDIT'; baseCents: string; taxCents: string; components: Record<string,string|number>; formula: string }
@@ -56,6 +54,13 @@ function requiredRate(value: number | undefined, field: string): number {
 export function validateNoIncidence(rule:FiscalRule){
   if(!rule.taxCode?.trim()||!rule.match?.operation||!rule.description?.trim())
     throw new Error('Regra sem incidência '+rule.code+' exige tributo, natureza da operação e justificativa em description.');
+}
+
+/** The buyer in the regular regime gets what the supplier owes inside the DAS, never the full rate. LC 214/2025, art. 47, § 9º. */
+export function validateDocumentCredit(rule:FiscalRule){
+  if(rule.creditSource===undefined)return;
+  if(rule.creditSource!=='DOCUMENT'||rule.method!=='CREDIT'||!rule.taxCode?.trim()||!rule.match?.supplierRegime||rule.roundingScope==='PERIOD')
+    throw new Error('Crédito pelo valor da nota na regra '+rule.code+' exige método CREDIT, tributo, regime do fornecedor e arredondamento por documento.');
 }
 
 function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<string,bigint>,periodRevenue:bigint): FiscalLineResult {
@@ -81,7 +86,15 @@ function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<s
     case 'CREDIT': {
       const rate = requiredRate(rule.rateBps, 'rateBps');
       if (rule.method === 'WITHHOLDING' && !['LIABILITY','CREDIT'].includes(String(rule.balanceTreatment))) throw new Error('WITHHOLDING rules must explicitly declare balanceTreatment as LIABILITY or CREDIT.');
-      tax = rule.roundingScope==='PERIOD' ? allocate('percentage',base,n=>mulBps(n,rate)) : mulBps(base, rate);
+      if(rule.creditSource){
+        validateDocumentCredit(rule);
+        if(item.documentTaxCents==null||item.documentTaxCents==='')throw new Error('Informe o valor de '+rule.taxCode+' do Simples destacado na nota do fornecedor. Sem ele não há crédito a calcular.');
+        tax=toBigIntCents(item.documentTaxCents,'documentTaxCents');
+        assertNonNegative(tax,'documentTaxCents');
+        const most=mulBps(base,rate);
+        if(tax>most)throw new Error('Informe o valor correto de '+rule.taxCode+' do Simples. O destacado na nota passa da alíquota do regime regular.');
+        components.creditSource='DOCUMENT';components.maximumCreditCents=asCents(most);
+      }else tax = rule.roundingScope==='PERIOD' ? allocate('percentage',base,n=>mulBps(n,rate)) : mulBps(base, rate);
       components.rateBps = rate; components.baseCents = asCents(base);
       if (rule.method === 'WITHHOLDING') components.balanceTreatment = rule.balanceTreatment!;
       break;
@@ -113,9 +126,34 @@ function calculateItem(item: FiscalItemInput, rule: FiscalRule, cumulative:Map<s
       const band = progressiveTax(rbt12, bands);
       const numerator = BigInt(band.rateBps) * rbt12 - band.deduction * 10_000n;
       if (numerator < 0n) throw new Error('Effective rate cannot be negative; review the approved rule band.');
-      tax=allocate('simples',base,n=>roundRatio(n*numerator,rbt12*10000n));
       const selectedBand=bands[band.bandIndex]!;
       const excludedTaxes=rule.excludedTaxes??[];
+      const status=item.sublimitStatus||undefined;
+      if(status&&!['WITHIN','EXCEEDED'].includes(status))throw new Error('Informe se a empresa está impedida de recolher ICMS, ISS e IBS no DAS.');
+      if(!status&&rule.sublimitCents!==undefined&&rbt12>toBigIntCents(rule.sublimitCents,'sublimitCents'))
+        throw new Error('Informe se a empresa está impedida de recolher ICMS, ISS e IBS no DAS. A receita de 12 meses passa do sublimite.');
+      if(selectedBand.localTaxes||rule.issCapBps!==undefined||status==='EXCEEDED'){
+        const shares=selectedBand.dasSharesBps;
+        if(!shares||rule.excludedShareBps!==undefined)throw new Error('Informe a partilha da faixa para calcular o DAS por tributo.');
+        dasBreakdown(0n,shares);
+        const known={...shares,...selectedBand.localTaxes?.sharesBps};
+        if(excludedTaxes.some(code=>known[code]===undefined))throw new Error('Informe a partilha da faixa para cada tributo excluído do DAS.');
+        const das=composeDas({rbt12,numerator,shares,local:selectedBand.localTaxes,issCapBps:rule.issCapBps,status,excluded:excludedTaxes});
+        tax=allocate('simples',base,n=>roundRatio(n*das.due,das.denominator));
+        if(das.outside.length){
+          components.excludedTaxes=das.outside.join(', ');
+          components.excludedCents=asCents(allocate('excluded',base,n=>roundRatio(n*(das.total-das.due),das.denominator)));
+        }
+        if(status)components.sublimitStatus=status;
+        if(das.capped)components.issCapBps=rule.issCapBps!;
+        if(selectedBand.annex)components.annex=selectedBand.annex;
+        Object.assign(components,splitByWeight(tax,das.included));
+        components.rbt12Cents=asCents(rbt12);components.nominalRateBps=band.rateBps;components.deductionCents=asCents(band.deduction);
+        // Same unit as the other bands: basis points times RBT12, before the taxes collected outside.
+        components.effectiveRateNumerator=roundRatio(das.total*rbt12*10000n,das.denominator).toString();
+        break;
+      }
+      tax=allocate('simples',base,n=>roundRatio(n*numerator,rbt12*10000n));
       let excludedShare=rule.excludedShareBps;
       if(excludedTaxes.length){
         const shares=selectedBand.dasSharesBps;
@@ -274,7 +312,7 @@ export function calculateFiscal(input: FiscalInput, pack: FiscalRulePack, prior:
   pack.rules.forEach(validateSelector);
   const lineIds = new Set<string>();
   const cumulative = new Map<string,bigint>();
-  let revenue:bigint|undefined, payroll:bigint|undefined;
+  let revenue:bigint|undefined, payroll:bigint|undefined, sublimit:string|undefined;
   const additive = new Map<string,string>();
   const taxes = new Set<string>();
   const resolved=[...prior,...input.items].map(item=>({item,rule:selectRule(pack.rules,{...item.metadata,regimeCode:input.regimeCode},item.ruleCode)}));
@@ -296,6 +334,8 @@ export function calculateFiscal(input: FiscalInput, pack: FiscalRulePack, prior:
       const current=toBigIntCents(item.rbt12Cents!,'RBT12');
       if(revenue!==undefined && current!==revenue) throw new Error('RBT12 divergente na mesma apuração.');
       revenue=current;
+      if(sublimit!==undefined&&sublimit!==(item.sublimitStatus||''))throw new Error('Situação do sublimite divergente na mesma apuração.');
+      sublimit=item.sublimitStatus||'';
       if(rule.factorR){
         const fs=toBigIntCents(item.fs12Cents!,'FS12');
         if(payroll!==undefined && fs!==payroll)throw new Error('FS12 divergente na mesma apuração.');

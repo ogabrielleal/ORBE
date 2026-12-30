@@ -5,11 +5,11 @@ export const formats={
   ncm:/^\d{8}$/,cfop:/^[123567]\d{3}$/,cest:/^\d{7}$/,cst:/^\d{2,3}$/,csosn:/^\d{3}$/,
   serviceCode:/^[\d.]{2,15}$/,taxClass:/^\d{6}$/,reformCst:/^\d{3}$/,isClass:/^\d{6}$/
 };
-const bases=['icmsBaseCents','ipiBaseCents','pisBaseCents','cofinsBaseCents','issBaseCents','reformBaseCents','isBaseCents'] as const;
+const bases=['icmsBaseCents','ipiBaseCents','pisBaseCents','cofinsBaseCents','issBaseCents','reformBaseCents','isBaseCents','ibsSimplesCents','cbsSimplesCents'] as const;
 type Base=typeof bases[number];
 const isBase=(field:string):field is Base=>bases.some(key=>key===field);
 const schema=z.array(z.object({
-  index:z.number().int().min(1),field:z.enum(['ncm','cfop','cest','cst','csosn','serviceCode','taxClass','reformCst','isClass',...bases]),
+  index:z.number().int().min(1),field:z.enum(['ncm','cfop','cest','cst','csosn','serviceCode','taxClass','reformCst','isClass','supplierRegime',...bases]),
   before:z.string().max(220),after:z.string().max(15)
 }).strict()).min(1).max(10000);
 export function applyCorrections(raw:unknown,input:unknown,reason?:string){
@@ -22,12 +22,12 @@ export function applyCorrections(raw:unknown,input:unknown,reason?:string){
   for(const {index,field,before,after} of parsed.data){
     const row=payload.items![index-1];
     if(!row||!row.metadata||Array.isArray(row.metadata)||typeof row.metadata!=='object'||seen.has(index+field)||
-      after===before||(!isBase(field)&&after&&!formats[field].test(after)))
+      after===before||(!isBase(field)&&after&&!(field==='supplierRegime'?/^(NORMAL|SIMPLES|MEI)$/:formats[field]).test(after)))
       throw new BadRequestException('Código ou item inválido na linha '+index+'.');
     seen.add(index+field);
     if(isBase(field)){
       if(before!==''||row[field]!=null||!/^\d{1,15}$/.test(after))
-        throw new BadRequestException('Só é permitido completar uma base ausente com valor em centavos.');
+        throw new BadRequestException('Só é permitido completar uma base ou um valor ausente, em centavos.');
       row[field]=after;
       continue;
     }

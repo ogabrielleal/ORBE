@@ -21,6 +21,21 @@ test('CT-e reconhece o tomador e o remetente e mantém centavos e competência d
   assert.throws(()=>scan(freight,{role:'CnpjTom'},issuer));
   assert.equal(scan(freight.replace('51.90','51.901')).invoice,undefined);
 });
+test('NF-e e NFS-e preservam o regime do fornecedor e a CBS do Simples',()=>{
+  const id='352703'+issuer+'55'+'1'.repeat(22);
+  const nfe='<NFe><infNFe Id="NFe'+id+'"><ide><tpAmb>1</tpAmb><mod>55</mod><nNF>1</nNF><dhEmi>2027-03-10</dhEmi><natOp>COMPRA</natOp></ide>'+
+    '<emit><CNPJ>'+issuer+'</CNPJ><CRT>1</CRT></emit><dest><CNPJ>'+buyer+'</CNPJ></dest><det><prod><xProd>Caneta</xProd><vProd>100.00</vProd></prod>'+
+    '<imposto><IBSCBS><gTribSN><gIBSSN><pIBSSN>0.02</pIBSSN><vIBSSN>0.02</vIBSSN></gIBSSN><gCBSSN><pCBSSN>1.75</pCBSSN><vCBSSN>1.75</vCBSSN></gCBSSN></gTribSN></IBSCBS></imposto></det>'+
+    '<total><ICMSTot><vNF>100.00</vNF></ICMSTot></total></infNFe></NFe>';
+  const read=(xml:string,model:'NFE'|'NFSE')=>scan(xml,{model,role:'CnpjDest'},buyer).invoice!.normalizedPayload as any;
+  const goods=read(nfe,'NFE');
+  assert.deepEqual([goods.crt,goods.items[0].direction,goods.items[0].ibsSimplesCents,goods.items[0].cbsSimplesCents],['1','ENTRADA','2','175']);
+  assert.equal(read(nfe.replace('</CRT>','</CRT><tpRegimeIBSCBS>1</tpRegimeIBSCBS>'),'NFE').reformRegime,'1');
+  const service='<NFSe><infNFSe Id="NFS00000001"><nNFSe>1</nNFSe><dhProc>2027-03-10</dhProc><emit><CNPJ>'+issuer+'</CNPJ></emit>'+
+    '<DPS><infDPS><prest><regTrib><opSimpNac>3</opSimpNac></regTrib></prest><toma><CNPJ>'+buyer+'</CNPJ></toma><serv><xDescServ>Limpeza</xDescServ></serv>'+
+    '<valores><vServ>100.00</vServ></valores></infDPS></DPS></infNFSe></NFSe>';
+  assert.equal(read(service,'NFSE').simplesOption,'3');
+});
 test('Rejeita XML ambíguo, ambiente de teste, protocolo ausente ou de outra chave',()=>{
   for(const xml of [freight.replace('tpAmb>1','tpAmb>2'),freight.replace('</CTe>','<infCFe/></CTe>'),
     '<cteProc>'+freight+'</cteProc>','<!DOCTYPE CTe>'+freight,

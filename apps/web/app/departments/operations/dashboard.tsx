@@ -15,7 +15,7 @@ import { Advance, ExamplePay, ExampleFinance, cents } from './pay-tools';
 import {SiegQueue} from './sieg-queue';
 import { CatalogPanel } from './catalog';
 import { PeriodWorkflow } from './period-workflow';
-import { type ActionKey } from '../../../lib/department-actions';
+import {revenueWindow, type ActionKey } from '../../../lib/department-actions';
 import s from './dashboard.module.css';
 
 function LeaveCalendar({data,month}:{data:Records;month:string}){
@@ -90,9 +90,9 @@ function ReviewPanel({data,section,open,go}:{data:Records;section:string;open:(i
 }
 
 export const departments={fiscal:modules.fiscal.title,accounting:modules.accounting.title,payroll:modules.payroll.title};
-type Fiscal={taxes:Tax[];regime?:string;pack?:string;jurisdictionType?:string;jurisdictionCode?:string;version?:number;notices:string[];closed:boolean;documents:number;gross:string;batches:number;validated:number;needsRevenue?:boolean;needsPayroll?:boolean};
+type Fiscal={taxes:Tax[];regime?:string;pack?:string;jurisdictionType?:string;jurisdictionCode?:string;version?:number;notices:string[];closed:boolean;documents:number;gross:string;batches:number;validated:number;needsRevenue?:boolean;needsPayroll?:boolean;needsSublimit?:boolean};
 type Data=Records & {fiscal?:Fiscal;defaults?:Office};
-type History={rbt12Cents?:string;fs12Cents?:string};
+type History={rbt12Cents?:string;fs12Cents?:string;sublimitStatus?:string};
 export type Scope={demo:boolean;intent:Intent;records:Data;tenant:string;office:Office;month:string;key:ActionKey;department:Department;history:History;line?:Tax;cancel:()=>void;next:(id:string)=>void;setBusy:(busy:boolean)=>void};
 const endpoint='/tenants/current/department-dashboard/';
 const titles:Record<string,string>={preview:'Prévia',approved:'Aprovado',closed:'Fechado',requires_review:'Em revisão',transmitted:'Transmitido',MONTHLY:'Mensal',ADVANCE:'Adiantamento',VACATION:'Férias',THIRTEENTH:'13º salário',PRO_LABORE:'Pró-labore',TERMINATION:'Rescisão',COMPLEMENTARY:'Complementar'};
@@ -269,10 +269,11 @@ export function Dashboard({department,render}:{department:Department;render:(sco
   const [scope,setScope]=useState<Scope>();
   const [revenue,setRevenue]=useState('');
   const [salary,setSalary]=useState('');
-  const history={rbt12Cents:cents(revenue),fs12Cents:cents(salary)};
+  const [sublimit,setSublimit]=useState('');
+  const history={rbt12Cents:cents(revenue),fs12Cents:cents(salary),sublimitStatus:sublimit||undefined};
   const invalid=Boolean((revenue&&!history.rbt12Cents)||(salary&&!history.fs12Cents));
   function reset(initial=false){
-    setExample(undefined);if(!initial&&section==='settings')setSection('overview');setView('overview');setData(undefined);setScope(undefined);setError('');setSalary('');setRevenue('');setLoading(true);
+    setExample(undefined);if(!initial&&section==='settings')setSection('overview');setView('overview');setData(undefined);setScope(undefined);setError('');setSalary('');setRevenue('');setSublimit('');setLoading(true);
   }
   function switchTenant(id:string,initial=false){
     reset(initial);setTenant(id);localStorage.setItem('orbe.activeTenant',id);
@@ -349,7 +350,7 @@ export function Dashboard({department,render}:{department:Department;render:(sco
       }finally{if(alive)setLoading(false);}
     },revenue||salary?320:0);
     return ()=>{alive=false;clearTimeout(timer);};
-  },[tenant,company,month,department,view,revision,auth.getAccessToken,revenue,salary]);
+  },[tenant,company,month,department,view,revision,auth.getAccessToken,revenue,salary,sublimit]);
   function overview(){
     setLoading(true);setScope(undefined);setView('overview');refresh(n=>n+1);
   }
@@ -478,6 +479,9 @@ export function Dashboard({department,render}:{department:Department;render:(sco
           {f?.needsRevenue&&<div className={s.controls}>
             <label>Receita de 12 meses (RBT12 em R$)<input inputMode="decimal" placeholder="Informe a receita" value={revenue} onChange={e=>setRevenue(e.target.value)}/></label>
             {f.needsPayroll&&<label>Folha de 12 meses (FS12 em R$)<input inputMode="decimal" placeholder="Informe a folha" value={salary} onChange={e=>setSalary(e.target.value)}/></label>}
+            {f.needsSublimit&&<label>ICMS, ISS e IBS<select value={sublimit} onChange={e=>setSublimit(e.target.value)}>
+              <option value="">Não informado</option><option value="WITHIN">Recolhidos no DAS</option><option value="EXCEEDED">Fora do DAS (empresa impedida)</option></select></label>}
+            <small>Some de {revenueWindow(month)}.{f.needsSublimit?' Acima de R$ 3,6 milhões, informe se ICMS, ISS e IBS ainda são recolhidos no DAS.':''}</small>
             <small>{invalid?'Use reais com até duas casas decimais, sem milhar.':'Usado só nesta competência. O cálculo é automático.'}</small>
           </div>}
           {shown?.unavailable?.includes('statements')&&section==='statements'&&<p role="status">Não foi possível consultar os demonstrativos aprovados.</p>}

@@ -55,6 +55,7 @@ function item(det:any,model:Model,operation:string,origin?:string,destination?:s
     cofinsBaseCents:number(field(tax?.COFINS,'vBC')),cofinsCents:number(field(tax?.COFINS,'vCOFINS')),
     ipiBaseCents:number(field(tax?.IPI,'vBC')),ipiCents:number(field(tax?.IPI,'vIPI')),
     reformBaseCents:number(group?.vBC),ibsCents:number(group?.vIBS),cbsCents:number(group?.gCBS?.vCBS),
+    ibsSimplesCents:number(field(reform?.gTribSN,'vIBSSN')),cbsSimplesCents:number(field(reform?.gTribSN,'vCBSSN')),
     isBaseCents:number(tax?.IS?.vBCIS),isCents:number(tax?.IS?.vIS),
     metadata:{operation,origin,destination,cfop:cte?det.ide?.CFOP:p?.CFOP,ncm:p?.NCM,cest:p?.CEST,cst:field(icms,'CST'),
       csosn:field(icms,'CSOSN'),reformCst:reform?.CST,taxClass:reform?.cClassTrib,isClass:tax?.IS?.cClassTribIS}};
@@ -141,7 +142,7 @@ export function readSiegXml(bytes:Buffer,channel:Channel,cnpj:string):ReadXml{
       series:ide.serie??ide.nserieSAT,issuerCnpj:issuer||undefined,
       recipientCnpj:(role==='CnpjEmit'?partiesByRole.CnpjDest:cnpj)||undefined,issuedAt:date,competence:date.slice(0,7),
       grossAmountCents:gross,taxAmountCents:number(field(root.total,'vTotTrib'))??'0',
-      normalizedPayload:{xmlOrigin:true,provider:'SIEG',role,environment:ide.tpAmb,crt:root.emit?.CRT,idDest:ide.idDest,items:items.map((row:object)=>({...row,direction:issuer===cnpj?'SAIDA':'ENTRADA'}))}};
+      normalizedPayload:{xmlOrigin:true,provider:'SIEG',role,environment:ide.tpAmb,crt:root.emit?.CRT,reformRegime:root.emit?.tpRegimeIBSCBS??ide.tpRegimeIBSCBS,simplesOption:service?field(root,'opSimpNac')||undefined:undefined,idDest:ide.idDest,items:items.map((row:object)=>({...row,direction:issuer===cnpj?'SAIDA':'ENTRADA'}))}};
   }catch{/* Keep the source for manual correction when values cannot be normalized safely. */}
   return result;
 }

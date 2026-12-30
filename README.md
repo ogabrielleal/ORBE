@@ -190,7 +190,7 @@ Os testes de departamentos usam a API compilada. Os de interface usam o Chrome n
 | Usar as telas e os menus | [Interface](docs/INTERFACE_E_PAGINA_INICIAL.md) · [Menus e portal](docs/MENUS_E_PORTAL.md) |
 | Configurar empresas por lista, notas ou CNPJ | [Configuração das empresas](docs/CONFIGURACAO_EMPRESAS.md) |
 | Conferir os códigos das notas | [Análise fiscal por item](docs/ANALISE_FISCAL.md) |
-| Entender os cálculos | [Guia de cálculo](docs/GUIA_CALCULOS.md) · [Auditoria dos motores](docs/AUDITORIA_MOTORES.md) · [Auditoria operacional](docs/AUDITORIA_OPERACIONAL.md) |
+| Entender os cálculos | [Guia de cálculo](docs/GUIA_CALCULOS.md) · [Regras de 2027](docs/REGRAS_2027.md) · [Auditoria dos motores](docs/AUDITORIA_MOTORES.md) · [Auditoria operacional](docs/AUDITORIA_OPERACIONAL.md) |
 | Fechar uma competência | [Fechamentos](docs/FECHAMENTOS.md) · [Painéis departamentais](docs/PAINEIS_DEPARTAMENTAIS.md) |
 | Conhecer a arquitetura | [Visão geral](docs/architecture/overview.md) · [Decisões](docs/adr) |
 | Revisar acesso e isolamento | [Acesso e carga](docs/ACESSO_E_CARGA.md) · [Matriz das 501 rotas](docs/PERMISSOES_API.tsv) · [Isolamento](docs/security/tenant-isolation.md) |

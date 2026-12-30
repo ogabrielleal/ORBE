@@ -17,11 +17,11 @@ export const specialEmployee = {
   noticeDays:0, averageVariableCents:'0', terminationCode:''
 };
 
-export const fiscalMetadata={operation:'',cfop:'',ncm:'',cest:'',cst:'',csosn:'',origin:'',destination:'',serviceCode:'',customerType:'',taxClass:'',reformCst:'',isClass:'',cnae:''};
+export const fiscalMetadata={operation:'',cfop:'',ncm:'',cest:'',cst:'',csosn:'',origin:'',destination:'',serviceCode:'',customerType:'',taxClass:'',reformCst:'',isClass:'',cnae:'',supplierRegime:''};
 export const newTaxItem=():FormData=>({
   description:'',sku:'',direction:'',grossCents:'0',quantityMilli:'',unit:'',metadata:{...fiscalMetadata},
   accumulator:'',purpose:'',municipalityCode:'',openingStockMilli:'',
-  reformBaseCents:'',isBaseCents:'',ibsCents:'',cbsCents:'',isCents:'',
+  reformBaseCents:'',isBaseCents:'',ibsCents:'',cbsCents:'',isCents:'',ibsSimplesCents:'',cbsSimplesCents:'',
   icmsBaseCents:'',ipiBaseCents:'',pisBaseCents:'',cofinsBaseCents:'',issBaseCents:'',
   taxableBaseCents:'',icmsCents:'',ipiCents:'',pisCents:'',cofinsCents:'',issCents:'',issWithheldCents:''
 });
@@ -29,6 +29,13 @@ export const newFiscalDocument=():FormData=>({
   sourceDocumentId:'',documentType:'NFE',documentKey:'',documentNumber:'',series:'',issuerCnpj:'',recipientCnpj:'',
   issuedAt:'',competence:'',grossAmountCents:'0',taxAmountCents:'0',contentHash:'',normalizedPayload:{items:[newTaxItem()]}
 });
+
+/** The 12 months counted in the revenue of the Simples. From 2027 on they end two months before (CGSN 190/2026, art. 21, II, a). */
+export function revenueWindow(month:string){
+  const [year=0,number=0]=month.split('-').map(Number),shift=month>='2027-01'?2:1;
+  const at=(back:number)=>{const n=year*12+number-1-back;return String(n%12+1).padStart(2,'0')+'/'+Math.floor(n/12);};
+  return at(shift+11)+' a '+at(shift);
+}
 
 export const actions = {
   comparePeriod: operation('Contábil · Comparar competência fechada dos três módulos', 'POST', 'accounting/periods/compare', {establishmentId:'UUID-ESTABELECIMENTO',competence:'2026-12'}),
@@ -100,7 +107,7 @@ export const actions = {
   payrollRunApprove: operation('DP · Aprovar folha', 'POST', 'payroll/runs/:id/approve'),
   terminationClose: operation('DP · Fechar rescisão aprovada e encerrar vínculos', 'POST', 'payroll/runs/:id/close-termination',{confirmTermination:false}),
   payrollRunClose: operation('DP · Fechar folha aprovada', 'POST', 'payroll/runs/:id/close'),
-  fiscalFromBatch: operation('Fiscal · Apurar tributo pelo lote validado','POST','fiscal/calculate',{establishmentId:'',rulePackCode:'',competence:'2026-12',regimeCode:'',jurisdiction:{type:'FEDERAL',code:'BR'},documentBatchId:'',taxCode:'',rbt12Cents:'0',fs12Cents:'0',useBatchItems:true}),
+  fiscalFromBatch: operation('Fiscal · Apurar tributo pelo lote validado','POST','fiscal/calculate',{establishmentId:'',rulePackCode:'',competence:'2026-12',regimeCode:'',jurisdiction:{type:'FEDERAL',code:'BR'},documentBatchId:'',taxCode:'',rbt12Cents:'0',fs12Cents:'0',sublimitStatus:'',useBatchItems:true}),
   fiscalCalculate: operation('Fiscal · Calcular apuração', 'POST', 'fiscal/calculate', {establishmentId:'UUID-ESTABELECIMENTO',rulePackCode:'FISCAL-2026',competence:'2026-12',regimeCode:'GENERAL',jurisdiction:{type:'FEDERAL',code:'BR'},items:[{lineId:'',ruleCode:'',amountCents:'0',rbt12Cents:'0',fs12Cents:'0',quantityMilli:'0',unit:'',accountingLossCents:'0',additionsCents:'0',exclusionsCents:'0',lossCarryforwardCents:'0',metadata:fiscalMetadata}]}),
   fiscalBatch: operation('Fiscal · Receber lote de documentos', 'POST', 'fiscal/documents/batches', {establishmentId:'UUID-ESTABELECIMENTO',competence:'2026-12',sourceCode:'PORTAL',documents:[newFiscalDocument()]}),
   fiscalReview: operation('Fiscal · Validar/rejeitar documento', 'POST', 'fiscal/documents/:id/review', {decision:'validated',message:''}),
@@ -191,7 +198,7 @@ export function departmentRequest(key: ActionKey, target: string, document: stri
     }
     body[key === 'comparePeriod' ? 'reference' : key === 'rulesVersion' ? 'rules' : 'payload'] = content;
   }
-  for (const field of ['replacesExecutionId','documentBatchId','preparedDocumentId','receiptDocumentId','sourceDocumentId','externalProtocol','validTo']) {
+  for (const field of ['replacesExecutionId','documentBatchId','preparedDocumentId','receiptDocumentId','sourceDocumentId','externalProtocol','validTo','sublimitStatus']) {
     if (body[field] === '') delete body[field];
   }
   if(key==='fiscalReview'&&(body.decision!=='validated'||!Array.isArray(body.corrections)||!body.corrections.length))delete body.corrections;

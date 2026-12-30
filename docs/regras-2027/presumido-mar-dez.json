@@ -1,0 +1,367 @@
+{
+  "packCode": "TESTE26-PRESUMIDO",
+  "versionNumber": 4,
+  "validFrom": "2027-03-01",
+  "validTo": "2027-12-31",
+  "pending": [
+    "Crédito de fornecedor do Simples usa o valor da nota (vIBSSN e vCBSSN). O texto oficial da NT 2026.005 ainda precisa ser conferido.",
+    "Fornecedor com opção pendente pelo Simples fica bloqueado para conferência.",
+    "CSLL de 9%: bancos, seguradoras e outras instituições financeiras têm alíquota maior, sem regra no pacote.",
+    "O limite de R$ 5 milhões do acréscimo na presunção é aplicado por trimestre (R$ 1,25 milhão). O ajuste entre trimestres não é calculado. Há discussão judicial sobre o acréscimo.",
+    "1º trimestre: o acréscimo da CSLL é de 10% até fevereiro e 20% desde março. O pacote usa 20% no trimestre inteiro. Confira se a receita passar de R$ 1,25 milhão.",
+    "ICMS, IPI, ISS e Imposto Seletivo continuam sem regra.",
+    "O Plenário do STF ainda precisa confirmar o acordo que adiou a cobrança para 1º/03/2027."
+  ],
+  "sourceReferences": [
+    {
+      "title": "LC 214/2025, arts. 344 e 347",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp214.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Resolução do Senado 61/2026: CBS de referência em 10,5%",
+      "url": "https://www2.camara.leg.br/legin/fed/ressen/2026/resolucao-61-10-dezembro-2026-800467-publicacaooriginal-182479-pl.html",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Comunicado RFB e CGIBS de 23/12/2026",
+      "url": "https://www.gov.br/fazenda/pt-br/canais_atendimento/imprensa/notas-conjuntas/comite-gestor-do-IBS-e-receita-federal-emitem-comunicado-conjunto-sobre-adiamento-da-reforma-tributaria",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Resolução CGSN 196/2026: crédito do comprador (CGSN 140, art. 58, §§ 7º e 8º)",
+      "url": "https://www.in.gov.br/web/dou/-/resolucao-cgsn-n-196-de-16-de-novembro-de-2026-745832719",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Lei 9.249/1995: IRPJ",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/l9249.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Lei 7.689/1988, art. 3º: CSLL de 9%",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/l7689.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Lei 9.249/1995, art. 20: base da CSLL de 12% e 32%",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/l9249.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "LC 224/2025, art. 4º, §§ 4º e 5º: acréscimo na presunção",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp224.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "LC 239/2026, arts. 4º e 15: acréscimo de 20%",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp239.htm",
+      "checkedAt": "2026-12-29"
+    }
+  ],
+  "rules": {
+    "schemaVersion": 1,
+    "currency": "BRL",
+    "rules": [
+      {
+        "method": "PRESUMPTIVE",
+        "code": "BASE_REVENDA",
+        "presumptionRateBps": 800,
+        "match": {
+          "operation": "REVENDA"
+        },
+        "higherPresumption": {
+          "revenueLimitCents": "125000000",
+          "increaseBps": 2000
+        },
+        "taxCode": "IRPJ",
+        "rateBps": 1500,
+        "additionalThresholdCents": "6000000",
+        "additionalRateBps": 1000
+      },
+      {
+        "method": "PRESUMPTIVE",
+        "code": "BASE_INDUSTRIALIZACAO",
+        "presumptionRateBps": 800,
+        "match": {
+          "operation": "INDUSTRIALIZACAO"
+        },
+        "higherPresumption": {
+          "revenueLimitCents": "125000000",
+          "increaseBps": 2000
+        },
+        "taxCode": "IRPJ",
+        "rateBps": 1500,
+        "additionalThresholdCents": "6000000",
+        "additionalRateBps": 1000
+      },
+      {
+        "method": "PRESUMPTIVE",
+        "code": "BASE_SERVICO_PRESTADO",
+        "presumptionRateBps": 3200,
+        "match": {
+          "operation": "SERVICO_PRESTADO"
+        },
+        "higherPresumption": {
+          "revenueLimitCents": "125000000",
+          "increaseBps": 2000
+        },
+        "taxCode": "IRPJ",
+        "rateBps": 1500,
+        "additionalThresholdCents": "6000000",
+        "additionalRateBps": 1000
+      },
+      {
+        "method": "PRESUMPTIVE",
+        "code": "CSLL_BASE_REVENDA",
+        "presumptionRateBps": 1200,
+        "match": {
+          "operation": "REVENDA"
+        },
+        "higherPresumption": {
+          "revenueLimitCents": "125000000",
+          "increaseBps": 2000
+        },
+        "taxCode": "CSLL",
+        "rateBps": 900
+      },
+      {
+        "method": "PRESUMPTIVE",
+        "code": "CSLL_BASE_INDUSTRIALIZACAO",
+        "presumptionRateBps": 1200,
+        "match": {
+          "operation": "INDUSTRIALIZACAO"
+        },
+        "higherPresumption": {
+          "revenueLimitCents": "125000000",
+          "increaseBps": 2000
+        },
+        "taxCode": "CSLL",
+        "rateBps": 900
+      },
+      {
+        "method": "PRESUMPTIVE",
+        "code": "CSLL_BASE_SERVICO_PRESTADO",
+        "presumptionRateBps": 3200,
+        "match": {
+          "operation": "SERVICO_PRESTADO"
+        },
+        "higherPresumption": {
+          "revenueLimitCents": "125000000",
+          "increaseBps": 2000
+        },
+        "taxCode": "CSLL",
+        "rateBps": 900
+      },
+      {
+        "method": "IBS",
+        "taxCode": "IBS",
+        "code": "IBS_REVENDA",
+        "match": {
+          "operation": "REVENDA",
+          "taxClass": "000001",
+          "reformCst": "000"
+        },
+        "stateRateBps": 5,
+        "municipalRateBps": 5
+      },
+      {
+        "method": "CBS",
+        "taxCode": "CBS",
+        "code": "CBS_REVENDA",
+        "match": {
+          "operation": "REVENDA",
+          "taxClass": "000001",
+          "reformCst": "000"
+        },
+        "rateBps": 1040
+      },
+      {
+        "method": "IBS",
+        "taxCode": "IBS",
+        "code": "IBS_INDUSTRIALIZACAO",
+        "match": {
+          "operation": "INDUSTRIALIZACAO",
+          "taxClass": "000001",
+          "reformCst": "000"
+        },
+        "stateRateBps": 5,
+        "municipalRateBps": 5
+      },
+      {
+        "method": "CBS",
+        "taxCode": "CBS",
+        "code": "CBS_INDUSTRIALIZACAO",
+        "match": {
+          "operation": "INDUSTRIALIZACAO",
+          "taxClass": "000001",
+          "reformCst": "000"
+        },
+        "rateBps": 1040
+      },
+      {
+        "method": "IBS",
+        "taxCode": "IBS",
+        "code": "IBS_SERVICO_PRESTADO",
+        "match": {
+          "operation": "SERVICO_PRESTADO",
+          "taxClass": "000001",
+          "reformCst": "000"
+        },
+        "stateRateBps": 5,
+        "municipalRateBps": 5
+      },
+      {
+        "method": "CBS",
+        "taxCode": "CBS",
+        "code": "CBS_SERVICO_PRESTADO",
+        "match": {
+          "operation": "SERVICO_PRESTADO",
+          "taxClass": "000001",
+          "reformCst": "000"
+        },
+        "rateBps": 1040
+      },
+      {
+        "method": "CREDIT",
+        "taxCode": "IBS",
+        "code": "CREDITO_IBS_COMPRA",
+        "match": {
+          "operation": "COMPRA",
+          "taxClass": "000001",
+          "reformCst": "000",
+          "supplierRegime": "NORMAL"
+        },
+        "rateBps": 10,
+        "description": "Crédito integral de fornecedor do regime regular"
+      },
+      {
+        "method": "CREDIT",
+        "taxCode": "IBS",
+        "code": "CREDITO_IBS_COMPRA_SIMPLES",
+        "match": {
+          "operation": "COMPRA",
+          "supplierRegime": "SIMPLES"
+        },
+        "rateBps": 10,
+        "creditSource": "DOCUMENT",
+        "description": "Crédito igual ao devido pelo fornecedor no DAS, conforme a nota (LC 214, art. 47, § 9º)"
+      },
+      {
+        "method": "NO_INCIDENCE",
+        "taxCode": "IBS",
+        "code": "IBS_COMPRA_MEI",
+        "match": {
+          "operation": "COMPRA",
+          "supplierRegime": "MEI"
+        },
+        "description": "Compra de MEI não gera crédito (CGSN 140, art. 58, § 8º)"
+      },
+      {
+        "method": "CREDIT",
+        "taxCode": "CBS",
+        "code": "CREDITO_CBS_COMPRA",
+        "match": {
+          "operation": "COMPRA",
+          "taxClass": "000001",
+          "reformCst": "000",
+          "supplierRegime": "NORMAL"
+        },
+        "rateBps": 1040,
+        "description": "Crédito integral de fornecedor do regime regular"
+      },
+      {
+        "method": "CREDIT",
+        "taxCode": "CBS",
+        "code": "CREDITO_CBS_COMPRA_SIMPLES",
+        "match": {
+          "operation": "COMPRA",
+          "supplierRegime": "SIMPLES"
+        },
+        "rateBps": 1040,
+        "creditSource": "DOCUMENT",
+        "description": "Crédito igual ao devido pelo fornecedor no DAS, conforme a nota (LC 214, art. 47, § 9º)"
+      },
+      {
+        "method": "NO_INCIDENCE",
+        "taxCode": "CBS",
+        "code": "CBS_COMPRA_MEI",
+        "match": {
+          "operation": "COMPRA",
+          "supplierRegime": "MEI"
+        },
+        "description": "Compra de MEI não gera crédito (CGSN 140, art. 58, § 8º)"
+      },
+      {
+        "method": "CREDIT",
+        "taxCode": "IBS",
+        "code": "CREDITO_IBS_SERVICO_TOMADO",
+        "match": {
+          "operation": "SERVICO_TOMADO",
+          "taxClass": "000001",
+          "reformCst": "000",
+          "supplierRegime": "NORMAL"
+        },
+        "rateBps": 10,
+        "description": "Crédito integral de fornecedor do regime regular"
+      },
+      {
+        "method": "CREDIT",
+        "taxCode": "IBS",
+        "code": "CREDITO_IBS_SERVICO_TOMADO_SIMPLES",
+        "match": {
+          "operation": "SERVICO_TOMADO",
+          "supplierRegime": "SIMPLES"
+        },
+        "rateBps": 10,
+        "creditSource": "DOCUMENT",
+        "description": "Crédito igual ao devido pelo fornecedor no DAS, conforme a nota (LC 214, art. 47, § 9º)"
+      },
+      {
+        "method": "NO_INCIDENCE",
+        "taxCode": "IBS",
+        "code": "IBS_SERVICO_TOMADO_MEI",
+        "match": {
+          "operation": "SERVICO_TOMADO",
+          "supplierRegime": "MEI"
+        },
+        "description": "Compra de MEI não gera crédito (CGSN 140, art. 58, § 8º)"
+      },
+      {
+        "method": "CREDIT",
+        "taxCode": "CBS",
+        "code": "CREDITO_CBS_SERVICO_TOMADO",
+        "match": {
+          "operation": "SERVICO_TOMADO",
+          "taxClass": "000001",
+          "reformCst": "000",
+          "supplierRegime": "NORMAL"
+        },
+        "rateBps": 1040,
+        "description": "Crédito integral de fornecedor do regime regular"
+      },
+      {
+        "method": "CREDIT",
+        "taxCode": "CBS",
+        "code": "CREDITO_CBS_SERVICO_TOMADO_SIMPLES",
+        "match": {
+          "operation": "SERVICO_TOMADO",
+          "supplierRegime": "SIMPLES"
+        },
+        "rateBps": 1040,
+        "creditSource": "DOCUMENT",
+        "description": "Crédito igual ao devido pelo fornecedor no DAS, conforme a nota (LC 214, art. 47, § 9º)"
+      },
+      {
+        "method": "NO_INCIDENCE",
+        "taxCode": "CBS",
+        "code": "CBS_SERVICO_TOMADO_MEI",
+        "match": {
+          "operation": "SERVICO_TOMADO",
+          "supplierRegime": "MEI"
+        },
+        "description": "Compra de MEI não gera crédito (CGSN 140, art. 58, § 8º)"
+      }
+    ]
+  }
+}

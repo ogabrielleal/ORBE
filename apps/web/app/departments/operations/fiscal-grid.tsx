@@ -9,7 +9,11 @@ import {brl} from './reports';
 import s from './workflow.module.css';
 
 const bases={icmsBaseCents:'ICMS',issBaseCents:'ISS',ipiBaseCents:'IPI',pisBaseCents:'PIS',
-  cofinsBaseCents:'COFINS',reformBaseCents:'IBS/CBS',isBaseCents:'IS'};
+  cofinsBaseCents:'COFINS',reformBaseCents:'IBS/CBS',isBaseCents:'IS',ibsSimplesCents:'IBS do Simples',cbsSimplesCents:'CBS do Simples'};
+/** Values stated by a supplier in the Simples. They are amounts, not bases. */
+const stated=['ibsSimplesCents','cbsSimplesCents'];
+const nameOf=(field:string)=>(stated.includes(field)?'Valor de ':'Base de ')+bases[field as Base];
+const regimes={NORMAL:'Regime regular',SIMPLES:'Simples Nacional',MEI:'MEI'};
 type Base=keyof typeof bases;
 const fields=Object.keys(bases) as Base[];
 type Props={analysis?:SiegAnalysis;docs:FormData[];change:(docs:FormData[])=>void;period:string;guide?:Guidance;
@@ -27,12 +31,12 @@ export function SavedReview({doc,changes,update,guide,period,amount,reasons,expl
   if(!doc.explicit||!doc.items?.length)return <p>Documento sem itens individualizados. Confira a origem antes de validar.</p>;
   const lines:FormData[]=doc.items.map(row=>{
     const metadata:FormData={operation:row.operation,origin:row.origin??'',destination:row.destination??'',
-      cnae:row.cnae??'',customerType:row.customerType??''};
+      cnae:row.cnae??'',customerType:row.customerType??'',supplierRegime:row.supplierRegime??''};
     for(const key of codes)metadata[key]=key==='cst'?row.icmsCst??row.cst:row[key]??'';
     return {metadata,description:row.description,sku:row.sku,grossCents:row.gross??'',reformBaseCents:row.reformBase??'',
       icmsBaseCents:row.icmsBase??'',issBaseCents:row.issBase??'',ipiBaseCents:row.ipiBase??'',
       pisBaseCents:row.pisBase??'',cofinsBaseCents:row.cofinsBase??'',
-      isBaseCents:row.isBase??'',ibsCents:row.ibs??'',cbsCents:row.cbs??'',isCents:row.is??''};
+      isBaseCents:row.isBase??'',ibsCents:row.ibs??'',cbsCents:row.cbs??'',isCents:row.is??'',ibsSimplesCents:row.ibsSimples??'',cbsSimplesCents:row.cbsSimples??''};
   });
   const edited=structuredClone(lines);
   for(const c of changes){
@@ -43,7 +47,7 @@ export function SavedReview({doc,changes,update,guide,period,amount,reasons,expl
   const entry:FormData={documentKey:doc.key,documentType:doc.type,documentNumber:doc.number??'',issuedAt:doc.date,
     grossAmountCents:doc.gross,normalizedPayload:{items:edited,xmlOrigin:!!doc.xmlOrigin}};
   function save(docs:FormData[]){
-    update(items(docs[0]!).flatMap((item,i)=>[...codes,...fields].flatMap(field=>{
+    update(items(docs[0]!).flatMap((item,i)=>[...codes,'supplierRegime',...fields].flatMap(field=>{
       const read=(row:FormData)=>(Object.hasOwn(bases,field)?row:row.metadata as FormData)[field]??'';
       const before=read(lines[i]!),after=read(item);
       return before===after?[]:[{index:i+1,field,before,after}];
@@ -57,7 +61,9 @@ export function SavedReview({doc,changes,update,guide,period,amount,reasons,expl
       info.evidence.some(hit=>Object.entries(hit.proposed).some(([k,v])=>meta[k]!==v))));
   }
   function fill(i:number,item:FormData){
-    const missing=fields.filter(k=>!lines[i]![k]);
+    const purchase=doc.items![i]!.direction!=='SAIDA';
+    const missing=fields.filter(k=>!lines[i]![k]&&(purchase||!stated.includes(k)));
+    const supplier=String((item.metadata as FormData).supplierRegime??'');
     const info=analysis?.items[i],manual=needsReason(i,item);
     return <>
       {info&&<div className={s.suggestion}>
@@ -78,9 +84,13 @@ export function SavedReview({doc,changes,update,guide,period,amount,reasons,expl
         {!doc.recheck&&!info.evidence.some(e=>e.memory)&&<label className={s.keep}><input type="checkbox" checked={remember.includes(i+1)} onChange={e=>keep(i+1,e.target.checked)}/>
           Lembrar nos próximos documentos, após aprovação de outra pessoa</label>}
       </div>}
-      {!!missing.length&&<details><summary>Completar bases ausentes</summary>
-      <p>Informe apenas bases confirmadas. O zero é um valor informado. Justifique a origem na validação.</p>
-      <div className={s.codes}>{missing.map(k=><div key={k}>{amount('Base de '+bases[k],String(item[k]??''),value=>{
+      {!!missing.length&&<details><summary>Completar bases e valores ausentes</summary>
+      <p>Informe apenas valores confirmados. O zero é um valor informado. Justifique a origem na validação.</p>
+      {purchase&&<label>Regime do fornecedor<select value={supplier} onChange={e=>save([replace(entry,edited.map((row,j)=>i===j?
+        {...row,metadata:{...row.metadata as FormData,supplierRegime:e.target.value}}:row))])}>
+        <option value="">Conferir pela nota</option>{Object.entries(regimes).map(([id,text])=><option key={id} value={id}>{text}</option>)}</select>
+        <small>Usado só quando a nota não informa o regime. Fornecedor do Simples exige o valor de CBS e IBS.</small></label>}
+      <div className={s.codes}>{missing.map(k=><div key={k}>{amount(nameOf(k),String(item[k]??''),value=>{
         const rows=edited.map((row,j)=>i===j?{...row,[k]:value}:row);
         save([replace(entry,rows)]);
       })}</div>)}</div>
@@ -97,8 +107,8 @@ export function SavedReview({doc,changes,update,guide,period,amount,reasons,expl
     {!!changes.length&&<div className={s.warn}>
       <strong>Justifique as correções no campo de mensagem e informe a base legal antes de validar.</strong>
       {changes.map(c=><p key={String(c.index)+c.field}>Item {String(c.index)} · {Object.hasOwn(bases,String(c.field))
-        ?'Base de '+bases[c.field as Base]+' · ausente → '+brl(String(c.after))
-        :codeLabels[c.field as Code]+' · '+(String(c.before)||'—')+' → '+(String(c.after)||'—')}</p>)}
+        ?nameOf(String(c.field))+' · ausente → '+brl(String(c.after))
+        :(c.field==='supplierRegime'?'Regime do fornecedor':codeLabels[c.field as Code])+' · '+(String(c.before)||'—')+' → '+(String(c.after)||'—')}</p>)}
       {doc.analysis?.items.some(x=>x.evidence.some(e=>e.memory)&&x.changes.length)&&<p>As correções de decisões aprovadas foram preenchidas automaticamente. Confira antes de validar.</p>}
       <button type="button" className="secondary" onClick={()=>update([])}>Desfazer correções</button>
     </div>}
@@ -125,7 +135,7 @@ export function FiscalGrid({docs,change,period,guide,details,fill,analysis,pendi
     if(guide?.rules.length&&!taxes.size)issues.push('Operação sem enquadramento no pacote');
     if(!item.description)issues.unshift('Descrição ausente');
     const xml=(doc.normalizedPayload as FormData).xmlOrigin===true;
-    if((meta.taxClass||meta.reformCst||(xml&&(taxes.has('IBS')||taxes.has('CBS'))))&&!item.reformBaseCents)issues.push('Base de IBS/CBS ausente');
+    if((meta.taxClass||meta.reformCst||(xml&&(taxes.has('IBS')||taxes.has('CBS'))))&&!item.reformBaseCents&&!item.cbsSimplesCents)issues.push('Base de IBS/CBS ausente');
     const selective=guide?.rules.filter(r=>r.tax==='IS'&&r.match.taxClass===meta.isClass);
     const perUnit=selective?.length&&selective.every(r=>r.unitOnly);
     if(!perUnit&&(meta.isClass||(xml&&taxes.has('IS')))&&!item.isBaseCents)issues.push('Base do IS ausente');

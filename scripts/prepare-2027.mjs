@@ -1,0 +1,117 @@
+// Drafts of the 2027 packs, from docs/regras-2027. Local development only.
+// Without --apply: approves and activates in a transaction that is always rolled back, to prove the rules.
+// With --apply: records the drafts and nothing else. Approval and activation stay with the team.
+import assert from 'node:assert/strict';
+import {readdirSync,readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {createRequire} from 'node:module';
+
+const root=resolve(import.meta.dirname,'..'),apply=process.argv.includes('--apply'),folder=resolve(root,'docs/regras-2027');
+process.chdir(resolve(root,'apps/api'));
+process.loadEnvFile(resolve(root,'.env'));
+const local=new URL(process.env.DATABASE_URL);
+assert.ok(['localhost','127.0.0.1'].includes(local.hostname)&&local.pathname==='/orbe'&&['development','test',undefined].includes(process.env.NODE_ENV),'Use apenas o ambiente local.');
+const pg=createRequire(new URL('../apps/api/package.json',import.meta.url))('pg');
+const load=path=>import('../apps/api/dist/'+path+'.js');
+const {TenantDatabaseService}=await load('database/tenant-database.service');
+const {signRequestContext}=await load('database/request-context-signature');
+const {EnginesService}=await load('engines/engines.service');
+const {PayrollPiiCryptoService}=await load('engines/payroll/pii-crypto.service');
+const {calculateFiscal}=await load('engines/fiscal/fiscal.engine');
+const types=new pg.TypeOverrides();
+types.setTypeParser(pg.types.builtins.DATE,'text',v=>v);
+const db=new TenantDatabaseService(new pg.Pool({connectionString:local.href,types})),engine=new EnginesService(db,new PayrollPiiCryptoService());
+const user=process.env.ORBE_AUTOMATION_USER_ID,tenant='00000000-0000-4000-8000-000000000001',rollback=new Error('rollback');
+const rows=async(sql,args=[])=>(await db.query(sql,args)).rows;
+async function as(actor){
+  const [{issued}]=await rows("SELECT current_setting('app.context_issued_at') AS issued");
+  const ctx=signRequestContext(actor,tenant,issued,process.env.ORBE_CONTEXT_HMAC_SECRET);
+  await db.query("SELECT set_config('app.user_id',$1,true),set_config('app.context_issued_at',$2,true),set_config('app.context_signature',$3,true)",
+    [ctx.userId,ctx.issuedAt,ctx.signature]);
+}
+const drafts=readdirSync(folder).filter(f=>f.endsWith('.json')).map(f=>({file:f,...JSON.parse(readFileSync(resolve(folder,f),'utf8'))}))
+  .sort((a,b)=>a.packCode.localeCompare(b.packCode)||a.versionNumber-b.versionNumber);
+
+async function record(){
+  assert.equal(drafts.length,8);
+  for(const d of drafts){
+    const [pack]=await rows(`SELECT p.id,max(v.version_number)::int AS last FROM engine.rule_packs p JOIN engine.rule_versions v ON v.tenant_id=p.tenant_id AND v.rule_pack_id=p.id
+      WHERE p.tenant_id=$1 AND p.code=$2 GROUP BY p.id`,[tenant,d.packCode]);
+    assert.equal(pack?.last,d.versionNumber-1,d.packCode+' não está na versão esperada. Nada foi alterado.');
+    d.id=(await engine.createRuleVersion(user,pack.id,d)).id;
+  }
+}
+async function prove(){
+  const [{id:reviewer}]=await rows("SELECT id FROM core.users WHERE email='revisor@orbe.local'");
+  for(const d of drafts){
+    await db.query('SAVEPOINT version');
+    await as(reviewer);
+    if(d.packCode.includes('FOLHA')){
+      // The social security table of 2027 is missing, so nobody can approve it by mistake.
+      await assert.rejects(()=>engine.approveRuleVersion(reviewer,d.id),e=>{console.log(d.file,'aprovação recusada:',e.message);return e.status===409;});
+      await db.query('ROLLBACK TO SAVEPOINT version');
+      continue;
+    }
+    await engine.approveRuleVersion(reviewer,d.id);
+    await as(user);
+    await engine.activateRuleVersion(user,d.id);
+  }
+  const run=async(regime,competence,taxCode,operation,amountCents,extra={})=>{
+    const {pack}=await engine.fiscalPack({rulePackCode:'TESTE26-'+regime,competence,regimeCode:regime,jurisdictionType:'FEDERAL',jurisdictionCode:'BR'});
+    return calculateFiscal({competence,regimeCode:regime,jurisdiction:{type:'FEDERAL',code:'BR'},items:[{lineId:'1',ruleCode:'',amountCents,...extra,
+      metadata:{operation,taxClass:'000001',reformCst:'000',...extra.metadata}}]},{...pack,rules:pack.rules.filter(r=>r.taxCode===taxCode)});
+  };
+  const tax=async(...args)=>(await run(...args)).totalTaxCents,credit=async(...args)=>(await run(...args)).totalCreditsCents;
+  // R$ 1.000,00 in each case.
+  for(const [regime,pis,cofins] of [['PRESUMIDO','650','3000'],['REAL','1650','7600']]){
+    assert.deepEqual([await tax(regime,'2027-02','PIS','REVENDA','100000'),await tax(regime,'2027-02','COFINS','REVENDA','100000')],[pis,cofins]);
+    assert.deepEqual([await tax(regime,'2027-03','CBS','REVENDA','100000'),await tax(regime,'2027-12','IBS','REVENDA','100000')],['10400','100']);
+    // Credit depends on how the supplier pays: full, the amount in the invoice, or none.
+    const from=supplierRegime=>({metadata:{supplierRegime}});
+    assert.equal(await credit(regime,'2027-03','CBS','COMPRA','100000',from('NORMAL')),'10400');
+    assert.equal(await credit(regime,'2027-03','CBS','COMPRA','100000',{...from('SIMPLES'),documentTaxCents:'1746'}),'1746');
+    assert.equal(await credit(regime,'2027-03','IBS','SERVICO_TOMADO','100000',from('MEI')),'0');
+    await assert.rejects(()=>run(regime,'2027-03','CBS','COMPRA','100000',from('SIMPLES')),/Informe o valor/);
+    await assert.rejects(()=>run(regime,'2027-03','CBS','COMPRA','100000'));
+    // Taxes that ended or have not started have no rule in the period.
+    await assert.rejects(()=>run(regime,'2027-03','PIS','REVENDA','100000'));
+    await assert.rejects(()=>run(regime,'2027-02','CBS','REVENDA','100000'));
+    // December 2026 keeps the test rates.
+    assert.equal(await tax(regime,'2026-12','CBS','REVENDA','100000'),'900');
+  }
+  assert.equal(await credit('REAL','2027-01','COFINS','COMPRA','100000'),'7600');
+  // CSLL over R$ 100.000,00: 12% and 32% of revenue at 9%, or profit less 30% of the negative base.
+  assert.deepEqual([await tax('PRESUMIDO','2027-06','CSLL','REVENDA','10000000'),await tax('PRESUMIDO','2027-06','CSLL','SERVICO_PRESTADO','10000000')],['108000','288000']);
+  const result={ruleCode:'CSLL_RESULTADO',accountingLossCents:'0',additionsCents:'0',exclusionsCents:'0',lossCarryforwardCents:'5000000'};
+  assert.equal(await tax('REAL','2027-06','CSLL','RESULTADO','10000000',result),'630000');
+  assert.equal(await tax('REAL','2027-06','IRPJ','RESULTADO','10000000',{...result,ruleCode:'RESULTADO'}),'1150000');
+  // R$ 2 million in the quarter: R$ 750,000 above the limit carries a higher presumption.
+  assert.deepEqual([await tax('PRESUMIDO','2027-06','IRPJ','REVENDA','200000000'),await tax('PRESUMIDO','2027-06','CSLL','REVENDA','200000000'),
+    await tax('PRESUMIDO','2027-02','CSLL','REVENDA','200000000')],['3700000','2322000','2241000']);
+  assert.equal(await credit('PRESUMIDO','2027-01','COFINS','COMPRA','100000'),'0');
+  await assert.rejects(()=>run('REAL','2027-01','PIS','SERVICO_TOMADO','100000'));
+  // (350.000 x 7,30% - 5.940) / 350.000 over R$ 10.000,00. The total is the same in both periods.
+  const before=await run('SIMPLES','2027-02','DAS','REVENDA','1000000',{rbt12Cents:'35000000'}),after=await run('SIMPLES','2027-03','DAS','REVENDA','1000000',{rbt12Cents:'35000000'});
+  assert.deepEqual([before.totalTaxCents,after.totalTaxCents],['56029','56029']);
+  assert.equal(before.lines[0].components.dasCBSCents,undefined);
+  assert.equal(after.lines[0].components.dasCBSCents,'8589');
+  // R$ 4 million: the user says whether ICMS, ISS and IBS are still in the DAS.
+  const high=(competence,operation,extra={})=>run('SIMPLES',competence,'DAS',operation,'10000000',{rbt12Cents:'400000000',...extra});
+  const inside=await high('2027-03','INDUSTRIALIZACAO',{sublimitStatus:'WITHIN'}),outside=await high('2027-03','REVENDA',{sublimitStatus:'EXCEEDED'});
+  assert.deepEqual([inside.totalTaxCents,inside.lines[0].components.annex,outside.totalTaxCents,outside.lines[0].components.excludedTaxes],['1352996','Anexo I','945000',undefined]);
+  assert.equal((await high('2027-03','SERVICO_PRESTADO',{sublimitStatus:'WITHIN'})).lines[0].components.dasISSCents,'500000');
+  await assert.rejects(()=>high('2027-03','REVENDA'),/impedida/);
+  await assert.rejects(()=>high('2027-02','REVENDA',{sublimitStatus:'WITHIN'}),/acima do limite/);
+  await assert.rejects(()=>high('2027-03','REVENDA',{rbt12Cents:'480000001',sublimitStatus:'WITHIN'}),/acima do limite/);
+  await assert.rejects(()=>run('SIMPLES','2027-02','DAS','INDUSTRIALIZACAO','1000000',{rbt12Cents:'35000000'}));
+  console.log('Cálculos de 2027 OK: janeiro e fevereiro com PIS/Cofins, março em diante com CBS e IBS, dezembro de 2026 preservado');
+}
+try{
+  await db.withTenantContext(user,tenant,async()=>{
+    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[tenant+':orbe-demo-2026']);
+    await record();
+    if(!apply){await prove();throw rollback;}
+  });
+  console.log(drafts.length,'rascunhos gravados. Nenhum foi aprovado ou ativado.');
+}catch(error){if(error!==rollback)throw error;console.log('Simulação concluída. Nada foi gravado.');}
+finally{await db.onModuleDestroy();}

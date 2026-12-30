@@ -1,0 +1,143 @@
+{
+  "packCode": "TESTE26-SIMPLES",
+  "versionNumber": 3,
+  "validFrom": "2027-01-01",
+  "validTo": "2027-02-28",
+  "pending": [
+    "Falta ato do CGSN sobre a partilha do DAS em janeiro e fevereiro. A divisão por tributo não é calculada.",
+    "Venda de produção própria está sem regra: a CGSN 190/2026 manda usar o Anexo I desde janeiro, mas o IPI só zera em março. A equipe fiscal precisa definir o anexo.",
+    "Receita acima de R$ 3,6 milhões fica bloqueada: a alíquota depende da partilha.",
+    "A receita e a folha de 12 meses terminam dois meses antes da competência (CGSN 190/2026). Em março de 2027, some de 02/2026 a 01/2027.",
+    "O Plenário do STF ainda precisa confirmar o acordo que adiou a cobrança para 1º/03/2027."
+  ],
+  "sourceReferences": [
+    {
+      "title": "Resolução CGSN 196/2026: anexos de 2027 e 2028",
+      "url": "https://www.in.gov.br/web/dou/-/resolucao-cgsn-n-196-de-16-de-novembro-de-2026-745832719",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Resolução CGSN 190/2026: sublimite, receita de 12 meses e anexos por atividade",
+      "url": "https://normasinternet2.receita.fazenda.gov.br/#/consulta/externa/152832",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "LC 123/2006: anexos I a III",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp123.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Comunicado RFB e CGIBS de 23/12/2026",
+      "url": "https://www.gov.br/fazenda/pt-br/canais_atendimento/imprensa/notas-conjuntas/comite-gestor-do-IBS-e-receita-federal-emitem-comunicado-conjunto-sobre-adiamento-da-reforma-tributaria",
+      "checkedAt": "2026-12-29"
+    }
+  ],
+  "rules": {
+    "schemaVersion": 1,
+    "currency": "BRL",
+    "rules": [
+      {
+        "code": "DAS_COMPRA",
+        "taxCode": "DAS",
+        "method": "NO_INCIDENCE",
+        "match": {
+          "operation": "COMPRA"
+        },
+        "description": "Entradas não compõem a receita bruta do Simples Nacional"
+      },
+      {
+        "code": "DAS_SERVICO_TOMADO",
+        "taxCode": "DAS",
+        "method": "NO_INCIDENCE",
+        "match": {
+          "operation": "SERVICO_TOMADO"
+        },
+        "description": "Entradas não compõem a receita bruta do Simples Nacional"
+      },
+      {
+        "code": "DAS_REVENDA",
+        "taxCode": "DAS",
+        "method": "SIMPLES_PROGRESSIVE",
+        "match": {
+          "operation": "REVENDA"
+        },
+        "roundingScope": "BATCH",
+        "revenueLimitCents": "360000000",
+        "bands": [
+          {
+            "upToCents": "18000000",
+            "rateBps": 400,
+            "deductionCents": "0",
+            "annex": "Anexo I"
+          },
+          {
+            "upToCents": "36000000",
+            "rateBps": 730,
+            "deductionCents": "594000",
+            "annex": "Anexo I"
+          },
+          {
+            "upToCents": "72000000",
+            "rateBps": 950,
+            "deductionCents": "1386000",
+            "annex": "Anexo I"
+          },
+          {
+            "upToCents": "180000000",
+            "rateBps": 1070,
+            "deductionCents": "2250000",
+            "annex": "Anexo I"
+          },
+          {
+            "upToCents": null,
+            "rateBps": 1430,
+            "deductionCents": "8730000",
+            "annex": "Anexo I"
+          }
+        ]
+      },
+      {
+        "code": "DAS_SERVICO_PRESTADO",
+        "taxCode": "DAS",
+        "method": "SIMPLES_PROGRESSIVE",
+        "match": {
+          "operation": "SERVICO_PRESTADO"
+        },
+        "roundingScope": "BATCH",
+        "revenueLimitCents": "360000000",
+        "bands": [
+          {
+            "upToCents": "18000000",
+            "rateBps": 600,
+            "deductionCents": "0",
+            "annex": "Anexo III"
+          },
+          {
+            "upToCents": "36000000",
+            "rateBps": 1120,
+            "deductionCents": "936000",
+            "annex": "Anexo III"
+          },
+          {
+            "upToCents": "72000000",
+            "rateBps": 1350,
+            "deductionCents": "1764000",
+            "annex": "Anexo III"
+          },
+          {
+            "upToCents": "180000000",
+            "rateBps": 1600,
+            "deductionCents": "3564000",
+            "annex": "Anexo III"
+          },
+          {
+            "upToCents": null,
+            "rateBps": 2100,
+            "deductionCents": "12564000",
+            "annex": "Anexo III"
+          }
+        ]
+      }
+    ]
+  }
+}

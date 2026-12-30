@@ -50,7 +50,9 @@ async function exercise(){
 
   // The new version starts after the current one. September and earlier keep version 1.
   for(const regime of new Set(companies.map(c=>c.regime))){
-    const [pack]=await rows("SELECT id FROM engine.rule_packs WHERE tenant_id=$1 AND code=$2",[tenant,'TESTE26-'+regime]);
+    const [pack]=await rows(`SELECT p.id,max(v.version_number)::int AS version FROM engine.rule_packs p JOIN engine.rule_versions v ON v.tenant_id=p.tenant_id AND v.rule_pack_id=p.id
+      WHERE p.tenant_id=$1 AND p.code=$2 GROUP BY p.id`,[tenant,'TESTE26-'+regime]);
+    if(pack.version>1)continue;
     const version=await engine.createRuleVersion(user,pack.id,{versionNumber:2,validFrom:'2026-10-01',validTo:'2026-12-31',
       rules:{schemaVersion:1,currency:'BRL',rules:fiscalRules(regime)},sourceReferences:[{title:'Simulação',url:'https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp214.htm',checkedAt:'2026-12-29'}]});
     await review(()=>engine.approveRuleVersion(reviewer,version.id));

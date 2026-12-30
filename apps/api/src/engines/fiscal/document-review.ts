@@ -21,6 +21,8 @@ export function documentItems(raw:unknown,gross:string){
       csosn:field('csosn'),icmsCst:field('cst'),taxClass:field('taxClass'),reformCst:field('reformCst'),isClass:field('isClass'),
       cest:field('cest'),origin:field('origin'),destination:field('destination'),cnae:field('cnae'),customerType:field('customerType'),
       ibs:amount(row.ibsCents),cbs:amount(row.cbsCents),is:amount(row.isCents),
+      ...(field('supplierRegime')?{supplierRegime:field('supplierRegime')}:{}),
+      ...(row.ibsSimplesCents!=null||row.cbsSimplesCents!=null?{ibsSimples:amount(row.ibsSimplesCents),cbsSimples:amount(row.cbsSimplesCents)}:{}),
       icmsBase:amount(row.icmsBaseCents),issBase:amount(row.issBaseCents),ipiBase:amount(row.ipiBaseCents),
       pisBase:amount(row.pisBaseCents),cofinsBase:amount(row.cofinsBaseCents),
       reformBase:amount(row.reformBaseCents),isBase:amount(row.isBaseCents),

@@ -14,10 +14,11 @@ const money=(root:Element|undefined,tag:string)=>decimal(field(root,tag));
 const digits=(s:string)=>s.replace(/[^a-z0-9]/gi,'').toUpperCase();
 function reform(tax:Element|undefined){
   const group=first(tax,'IBSCBS'),is=first(tax,'IS');
-  const values=first(group,'gIBSCBS');
+  const values=first(group,'gIBSCBS'),simples=first(group,'gTribSN');
   return {
     codes:{taxClass:field(group,'cClassTrib'),reformCst:field(group,'CST'),isClass:field(is,'cClassTribIS')},
     amounts:{reformBaseCents:money(values,'vBC'),ibsCents:money(values,'vIBS'),cbsCents:money(first(values,'gCBS'),'vCBS'),
+      ...(simples?{ibsSimplesCents:money(simples,'vIBSSN'),cbsSimplesCents:money(simples,'vCBSSN')}:{}),
       isBaseCents:money(is,'vBCIS'),isCents:money(is,'vIS')}
   };
 }
@@ -104,7 +105,7 @@ export function xmlDraft(xml:string,period:string,cnpj:string){
     if(!items.length||items.length>990||!money(total,'vNF')||items.some(i=>!i.grossCents))throw new Error('Confira os itens e o total do XML.');
     draft.grossAmountCents=money(total,'vNF');
     draft.taxAmountCents=money(total,'vTotTrib')||'0';
-    draft.normalizedPayload={items,xmlOrigin:true,crt:field(issuer,'CRT'),idDest:field(ide,'idDest')};
+    draft.normalizedPayload={items,xmlOrigin:true,crt:field(issuer,'CRT'),...(field(issuer,'tpRegimeIBSCBS')?{reformRegime:field(issuer,'tpRegimeIBSCBS')}:{}),idDest:field(ide,'idDest')};
   }else{
     const line=newTaxItem(),amount=money(root,national?'vServ':'ValorServicos');
     if(!amount)throw new Error('Valor do serviço ausente no XML.');
@@ -119,7 +120,7 @@ export function xmlDraft(xml:string,period:string,cnpj:string){
       issBaseCents:money(national?first(root,'valores'):root,national?'vBC':'BaseCalculo'),issCents:money(root,national?'vISSQN':'ValorIss'),
       issWithheldCents:money(root,national?'vISSQNRet':'ValorIssRetido')});
     draft.grossAmountCents=amount;
-    draft.normalizedPayload={items:[line],xmlOrigin:true};
+    draft.normalizedPayload={items:[line],xmlOrigin:true,...(field(root,'opSimpNac')?{simplesOption:field(root,'opSimpNac')}:{})};
   }
   const payload=draft.normalizedPayload as FormData;
   for(const item of payload.items as FormData[]){

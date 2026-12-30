@@ -1,0 +1,366 @@
+{
+  "packCode": "TESTE26-SIMPLES",
+  "versionNumber": 4,
+  "validFrom": "2027-03-01",
+  "validTo": "2027-12-31",
+  "pending": [
+    "Produto industrializado na Zona Franca de Manaus com IPI mantido usa o Anexo II, sem regra no pacote.",
+    "Anexo III acima de R$ 3,6 milhões: o excesso do ISS sobre 5% vai para os outros tributos da 6ª faixa. O total não muda, mas a equipe fiscal precisa confirmar essa divisão.",
+    "Receita acima de R$ 4,8 milhões fica bloqueada para revisão da permanência no Simples.",
+    "A receita e a folha de 12 meses terminam dois meses antes da competência (CGSN 190/2026). Em março de 2027, some de 02/2026 a 01/2027.",
+    "O Plenário do STF ainda precisa confirmar o acordo que adiou a cobrança para 1º/03/2027."
+  ],
+  "sourceReferences": [
+    {
+      "title": "Resolução CGSN 196/2026: anexos de 2027 e 2028",
+      "url": "https://www.in.gov.br/web/dou/-/resolucao-cgsn-n-196-de-16-de-novembro-de-2026-745832719",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Resolução CGSN 190/2026: sublimite, receita de 12 meses e anexos por atividade",
+      "url": "https://normasinternet2.receita.fazenda.gov.br/#/consulta/externa/152832",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "LC 214/2025, arts. 344 e 347",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp214.htm",
+      "checkedAt": "2026-12-29"
+    }
+  ],
+  "rules": {
+    "schemaVersion": 1,
+    "currency": "BRL",
+    "rules": [
+      {
+        "code": "DAS_COMPRA",
+        "taxCode": "DAS",
+        "method": "NO_INCIDENCE",
+        "match": {
+          "operation": "COMPRA"
+        },
+        "description": "Entradas não compõem a receita bruta do Simples Nacional"
+      },
+      {
+        "code": "DAS_SERVICO_TOMADO",
+        "taxCode": "DAS",
+        "method": "NO_INCIDENCE",
+        "match": {
+          "operation": "SERVICO_TOMADO"
+        },
+        "description": "Entradas não compõem a receita bruta do Simples Nacional"
+      },
+      {
+        "code": "DAS_REVENDA",
+        "taxCode": "DAS",
+        "method": "SIMPLES_PROGRESSIVE",
+        "match": {
+          "operation": "REVENDA"
+        },
+        "roundingScope": "BATCH",
+        "revenueLimitCents": "480000000",
+        "sublimitCents": "360000000",
+        "issCapBps": 500,
+        "bands": [
+          {
+            "upToCents": "18000000",
+            "rateBps": 400,
+            "deductionCents": "0",
+            "annex": "Anexo I",
+            "dasSharesBps": {
+              "IRPJ": 550,
+              "CSLL": 350,
+              "CBS": 1533,
+              "CPP": 4150,
+              "ICMS": 3400,
+              "IBS": 17
+            }
+          },
+          {
+            "upToCents": "36000000",
+            "rateBps": 730,
+            "deductionCents": "594000",
+            "annex": "Anexo I",
+            "dasSharesBps": {
+              "IRPJ": 550,
+              "CSLL": 350,
+              "CBS": 1533,
+              "CPP": 4150,
+              "ICMS": 3400,
+              "IBS": 17
+            }
+          },
+          {
+            "upToCents": "72000000",
+            "rateBps": 950,
+            "deductionCents": "1386000",
+            "annex": "Anexo I",
+            "dasSharesBps": {
+              "IRPJ": 550,
+              "CSLL": 350,
+              "CBS": 1533,
+              "CPP": 4200,
+              "ICMS": 3350,
+              "IBS": 17
+            }
+          },
+          {
+            "upToCents": "180000000",
+            "rateBps": 1070,
+            "deductionCents": "2250000",
+            "annex": "Anexo I",
+            "dasSharesBps": {
+              "IRPJ": 550,
+              "CSLL": 350,
+              "CBS": 1533,
+              "CPP": 4200,
+              "ICMS": 3350,
+              "IBS": 17
+            }
+          },
+          {
+            "upToCents": "360000000",
+            "rateBps": 1430,
+            "deductionCents": "8730000",
+            "annex": "Anexo I",
+            "dasSharesBps": {
+              "IRPJ": 550,
+              "CSLL": 350,
+              "CBS": 1533,
+              "CPP": 4200,
+              "ICMS": 3350,
+              "IBS": 17
+            }
+          },
+          {
+            "upToCents": null,
+            "rateBps": 1890,
+            "deductionCents": "37800000",
+            "annex": "Anexo I",
+            "dasSharesBps": {
+              "IRPJ": 1358,
+              "CSLL": 1006,
+              "CBS": 3402,
+              "CPP": 4234
+            },
+            "localTaxes": {
+              "rateBps": 1430,
+              "deductionCents": "8730000",
+              "sharesBps": {
+                "ICMS": 3350,
+                "IBS": 17
+              }
+            }
+          }
+        ]
+      },
+      {
+        "code": "DAS_INDUSTRIALIZACAO",
+        "taxCode": "DAS",
+        "method": "SIMPLES_PROGRESSIVE",
+        "match": {
+          "operation": "INDUSTRIALIZACAO"
+        },
+        "roundingScope": "BATCH",
+        "revenueLimitCents": "480000000",
+        "sublimitCents": "360000000",
+        "issCapBps": 500,
+        "bands": [
+          {
+            "upToCents": "18000000",
+            "rateBps": 400,
+            "deductionCents": "0",
+            "annex": "Anexo I",
+            "dasSharesBps": {
+              "IRPJ": 550,
+              "CSLL": 350,
+              "CBS": 1533,
+              "CPP": 4150,
+              "ICMS": 3400,
+              "IBS": 17
+            }
+          },
+          {
+            "upToCents": "36000000",
+            "rateBps": 730,
+            "deductionCents": "594000",
+            "annex": "Anexo I",
+            "dasSharesBps": {
+              "IRPJ": 550,
+              "CSLL": 350,
+              "CBS": 1533,
+              "CPP": 4150,
+              "ICMS": 3400,
+              "IBS": 17
+            }
+          },
+          {
+            "upToCents": "72000000",
+            "rateBps": 950,
+            "deductionCents": "1386000",
+            "annex": "Anexo I",
+            "dasSharesBps": {
+              "IRPJ": 550,
+              "CSLL": 350,
+              "CBS": 1533,
+              "CPP": 4200,
+              "ICMS": 3350,
+              "IBS": 17
+            }
+          },
+          {
+            "upToCents": "180000000",
+            "rateBps": 1070,
+            "deductionCents": "2250000",
+            "annex": "Anexo I",
+            "dasSharesBps": {
+              "IRPJ": 550,
+              "CSLL": 350,
+              "CBS": 1533,
+              "CPP": 4200,
+              "ICMS": 3350,
+              "IBS": 17
+            }
+          },
+          {
+            "upToCents": "360000000",
+            "rateBps": 1430,
+            "deductionCents": "8730000",
+            "annex": "Anexo I",
+            "dasSharesBps": {
+              "IRPJ": 550,
+              "CSLL": 350,
+              "CBS": 1533,
+              "CPP": 4200,
+              "ICMS": 3350,
+              "IBS": 17
+            }
+          },
+          {
+            "upToCents": null,
+            "rateBps": 1890,
+            "deductionCents": "37800000",
+            "annex": "Anexo I",
+            "dasSharesBps": {
+              "IRPJ": 1358,
+              "CSLL": 1006,
+              "CBS": 3402,
+              "CPP": 4234
+            },
+            "localTaxes": {
+              "rateBps": 1430,
+              "deductionCents": "8730000",
+              "sharesBps": {
+                "ICMS": 3350,
+                "IBS": 17
+              }
+            }
+          }
+        ]
+      },
+      {
+        "code": "DAS_SERVICO_PRESTADO",
+        "taxCode": "DAS",
+        "method": "SIMPLES_PROGRESSIVE",
+        "match": {
+          "operation": "SERVICO_PRESTADO"
+        },
+        "roundingScope": "BATCH",
+        "revenueLimitCents": "480000000",
+        "sublimitCents": "360000000",
+        "issCapBps": 500,
+        "bands": [
+          {
+            "upToCents": "18000000",
+            "rateBps": 600,
+            "deductionCents": "0",
+            "annex": "Anexo III",
+            "dasSharesBps": {
+              "IRPJ": 400,
+              "CSLL": 350,
+              "CBS": 1543,
+              "CPP": 4340,
+              "ISS": 3350,
+              "IBS": 17
+            }
+          },
+          {
+            "upToCents": "36000000",
+            "rateBps": 1120,
+            "deductionCents": "936000",
+            "annex": "Anexo III",
+            "dasSharesBps": {
+              "IRPJ": 400,
+              "CSLL": 350,
+              "CBS": 1691,
+              "CPP": 4340,
+              "ISS": 3200,
+              "IBS": 19
+            }
+          },
+          {
+            "upToCents": "72000000",
+            "rateBps": 1350,
+            "deductionCents": "1764000",
+            "annex": "Anexo III",
+            "dasSharesBps": {
+              "IRPJ": 400,
+              "CSLL": 350,
+              "CBS": 1641,
+              "CPP": 4340,
+              "ISS": 3250,
+              "IBS": 19
+            }
+          },
+          {
+            "upToCents": "180000000",
+            "rateBps": 1600,
+            "deductionCents": "3564000",
+            "annex": "Anexo III",
+            "dasSharesBps": {
+              "IRPJ": 400,
+              "CSLL": 350,
+              "CBS": 1641,
+              "CPP": 4340,
+              "ISS": 3250,
+              "IBS": 19
+            }
+          },
+          {
+            "upToCents": "360000000",
+            "rateBps": 2100,
+            "deductionCents": "12564000",
+            "annex": "Anexo III",
+            "dasSharesBps": {
+              "IRPJ": 400,
+              "CSLL": 350,
+              "CBS": 1543,
+              "CPP": 4340,
+              "ISS": 3350,
+              "IBS": 17
+            }
+          },
+          {
+            "upToCents": null,
+            "rateBps": 3290,
+            "deductionCents": "64800000",
+            "annex": "Anexo III",
+            "dasSharesBps": {
+              "IRPJ": 3509,
+              "CSLL": 1504,
+              "CBS": 1929,
+              "CPP": 3058
+            },
+            "localTaxes": {
+              "rateBps": 2100,
+              "deductionCents": "12564000",
+              "sharesBps": {
+                "ISS": 3350,
+                "IBS": 17
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

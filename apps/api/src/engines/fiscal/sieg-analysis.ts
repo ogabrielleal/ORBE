@@ -106,7 +106,7 @@ export function siegClassifier(context?:Context){
       if((!row.ncm||row.ncm==='00000000')&&!expected.ncm)issues.push('Confira a NCM');
       if(!row.icmsCst&&!row.csosn&&!expected.cst&&!expected.csosn)issues.push('CST ou CSOSN ausente');
     }
-    if((row.taxClass||row.reformCst||expected.taxClass||expected.reformCst)&&(!cls||!cst||row.reformBase===null))
+    if((row.taxClass||row.reformCst||expected.taxClass||expected.reformCst)&&(!cls||!cst||(row.reformBase===null&&!row.cbsSimples)))
       issues.push('Confira o enquadramento e a base de IBS/CBS');
     if(row.direction==='ENTRADA'&&/^[567]/.test(expected.cfop||row.cfop))issues.push('Confira o CFOP de entrada do adquirente');
     for(const k of codes)if(value(row,k)&&!formats[k].test(value(row,k))&&!expected[k])issues.push('Formato inválido em '+k);

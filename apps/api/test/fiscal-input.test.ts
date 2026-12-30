@@ -85,7 +85,10 @@ test('Transição de 2026 separa Simples, regime regular e início do IS',()=>{
   for(const tax of ['IBS','CBS']){
     assert.match(transitionIssue('2026-12','Simples Nacional',tax)!,/348/);
     assert.equal(transitionIssue('2026-12','REAL',tax),undefined);
-    assert.equal(transitionIssue('2027-01','SIMPLES',tax),undefined);
+    assert.match(transitionIssue('2027-01','SIMPLES',tax)!,/março de 2027/);
+  assert.match(transitionIssue('2027-02','REAL',tax)!,/teste/);
+  assert.equal(transitionIssue('2027-03','SIMPLES',tax),undefined);
+  assert.equal(transitionIssue('2027-03','REAL',tax),undefined);
   }
   assert.match(transitionIssue('2026-12','REAL','IS')!,/2027/);
   assert.match(transitionIssue('2027-02','REAL','IS')!,/março de 2027/);

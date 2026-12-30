@@ -13,6 +13,8 @@ export function transitionIssue(month:string,regime:string,code:string){
   if(month<'2027-03'&&tax==='IS')return 'IS com cobrança a partir de março de 2027. ADCT, art. 126, I, b, e ADIs 8.053 e 8.071. Confira se o Plenário do STF manteve a data.';
   if(!['IBS','CBS'].includes(tax))return;
   if(month<'2026-01')return 'Confira o início da transição de IBS e CBS em 2026.';
+  // Same agreement: the rates only appear on invoices, as a test, until 28 Feb. Nothing is due.
+  if(month==='2027-01'||month==='2027-02')return tax+' com cobrança a partir de março de 2027. Em janeiro e fevereiro o destaque na nota é só teste. ADIs 8.053 e 8.071. Confira se o Plenário do STF manteve a data.';
   if(month.startsWith('2026-')&&isSimple(regime))
     return 'As alíquotas de transição de IBS e CBS de 2026 não se aplicam ao Simples Nacional. LC 214/2025, art. 348, III, c.';
 }

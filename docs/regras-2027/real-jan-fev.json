@@ -1,0 +1,140 @@
+{
+  "packCode": "TESTE26-REAL",
+  "versionNumber": 3,
+  "validFrom": "2027-01-01",
+  "validTo": "2027-02-28",
+  "pending": [
+    "Serviço tomado não tem regra de PIS e Cofins: a equipe fiscal precisa definir o que é insumo.",
+    "CSLL de 9%: bancos, seguradoras e outras instituições financeiras têm alíquota maior, sem regra no pacote.",
+    "ICMS, IPI e ISS continuam sem regra.",
+    "O Plenário do STF ainda precisa confirmar o acordo que adiou a cobrança para 1º/03/2027."
+  ],
+  "sourceReferences": [
+    {
+      "title": "Comunicado RFB e CGIBS de 23/12/2026",
+      "url": "https://www.gov.br/fazenda/pt-br/canais_atendimento/imprensa/notas-conjuntas/comite-gestor-do-IBS-e-receita-federal-emitem-comunicado-conjunto-sobre-adiamento-da-reforma-tributaria",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Lei 10.637/2002: PIS de 1,65%",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/2002/l10637.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Lei 10.833/2003: Cofins de 7,6%",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/2003/l10.833.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Lei 9.249/1995: IRPJ",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/l9249.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Lei 7.689/1988, art. 3º: CSLL de 9%",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/l7689.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Lei 9.065/1995, art. 16: limite de 30% na base negativa",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/l9065.htm",
+      "checkedAt": "2026-12-29"
+    }
+  ],
+  "rules": {
+    "schemaVersion": 1,
+    "currency": "BRL",
+    "rules": [
+      {
+        "method": "ACTUAL_PROFIT",
+        "code": "RESULTADO",
+        "lossOffsetCapBps": 3000,
+        "taxCode": "IRPJ",
+        "rateBps": 1500,
+        "additionalThresholdCents": "6000000",
+        "additionalRateBps": 1000
+      },
+      {
+        "method": "ACTUAL_PROFIT",
+        "code": "CSLL_RESULTADO",
+        "lossOffsetCapBps": 3000,
+        "taxCode": "CSLL",
+        "rateBps": 900
+      },
+      {
+        "code": "PIS_REVENDA",
+        "taxCode": "PIS",
+        "method": "PERCENTAGE",
+        "rateBps": 165,
+        "match": {
+          "operation": "REVENDA"
+        }
+      },
+      {
+        "code": "PIS_INDUSTRIALIZACAO",
+        "taxCode": "PIS",
+        "method": "PERCENTAGE",
+        "rateBps": 165,
+        "match": {
+          "operation": "INDUSTRIALIZACAO"
+        }
+      },
+      {
+        "code": "PIS_SERVICO_PRESTADO",
+        "taxCode": "PIS",
+        "method": "PERCENTAGE",
+        "rateBps": 165,
+        "match": {
+          "operation": "SERVICO_PRESTADO"
+        }
+      },
+      {
+        "code": "CREDITO_PIS_COMPRA",
+        "taxCode": "PIS",
+        "method": "CREDIT",
+        "rateBps": 165,
+        "match": {
+          "operation": "COMPRA"
+        },
+        "description": "Bens para revenda ou insumos. Uso e consumo não gera crédito"
+      },
+      {
+        "code": "COFINS_REVENDA",
+        "taxCode": "COFINS",
+        "method": "PERCENTAGE",
+        "rateBps": 760,
+        "match": {
+          "operation": "REVENDA"
+        }
+      },
+      {
+        "code": "COFINS_INDUSTRIALIZACAO",
+        "taxCode": "COFINS",
+        "method": "PERCENTAGE",
+        "rateBps": 760,
+        "match": {
+          "operation": "INDUSTRIALIZACAO"
+        }
+      },
+      {
+        "code": "COFINS_SERVICO_PRESTADO",
+        "taxCode": "COFINS",
+        "method": "PERCENTAGE",
+        "rateBps": 760,
+        "match": {
+          "operation": "SERVICO_PRESTADO"
+        }
+      },
+      {
+        "code": "CREDITO_COFINS_COMPRA",
+        "taxCode": "COFINS",
+        "method": "CREDIT",
+        "rateBps": 760,
+        "match": {
+          "operation": "COMPRA"
+        },
+        "description": "Bens para revenda ou insumos. Uso e consumo não gera crédito"
+      }
+    ]
+  }
+}

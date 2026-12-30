@@ -28,7 +28,7 @@ const fieldLabels: Record<string,string> = {
   icmsBaseCents:'Base ICMS',pisBaseCents:'Base PIS',cofinsBaseCents:'Base Cofins',issBaseCents:'Base ISS',ipiBaseCents:'Base IPI',
   reformBaseCents:'Base IBS/CBS',isBaseCents:'Base do IS',ibsCents:'IBS informado',cbsCents:'CBS informada',isCents:'IS informado',
   reformCst:'CST IBS/CBS',isClass:'cClassTrib IS',
-  jurisdiction:'Jurisdição',type:'Tipo',lineId:'Identificação da operação de origem',ruleCode:'Código da regra (vazio para automático)',rbt12Cents:'Receita bruta dos 12 meses (R$)',metadata:'Enquadramento automático',operation:'Natureza da operação',origin:'Origem',destination:'Destino',customerType:'Tipo de destinatário',serviceCode:'Código de serviço',
+  jurisdiction:'Jurisdição',type:'Tipo',lineId:'Identificação da operação de origem',ruleCode:'Código da regra (vazio para automático)',rbt12Cents:'Receita bruta dos 12 meses (R$)',sublimitStatus:'ICMS, ISS e IBS no DAS',supplierRegime:'Regime do fornecedor',ibsSimplesCents:'IBS do Simples na nota',cbsSimplesCents:'CBS do Simples na nota',metadata:'Enquadramento automático',operation:'Natureza da operação',origin:'Origem',destination:'Destino',customerType:'Tipo de destinatário',serviceCode:'Código de serviço',
   requirementCode:'Código da exigência', documentId:'ID do documento',
   documentBatchId:'Lote fiscal validado (UUID, opcional)', receiptDocumentId:'ID do recibo (UUID)',
   absencePeriods:'Períodos considerados',treatment:'Tratamento',activeDays:'Dias de vínculo',remainingDays:'Dias remunerados na mensal',unpaidDays:'Dias sem remuneração',
@@ -142,7 +142,7 @@ function FormEditor({label,value,onChange,path,actionKey}:{label:string;value:Js
   if(actionKey==='fiscalReview'&&path==='corrections')return null;
   if(month&&(path==='establishmentId'||path==='competence'||path.endsWith('.competence')))return null;
   if(actionKey==='fiscalBatch'&&/\.items\.\d+$/.test(path)&&value&&typeof value==='object'&&!Array.isArray(value)){
-    const extra=['reformBaseCents','isBaseCents','ibsCents','cbsCents','isCents','icmsBaseCents','pisBaseCents','cofinsBaseCents','issBaseCents','ipiBaseCents','openingStockMilli','taxableBaseCents','icmsCents','ipiCents','pisCents','cofinsCents','issCents','issWithheldCents'];
+    const extra=['reformBaseCents','isBaseCents','ibsCents','cbsCents','isCents','ibsSimplesCents','cbsSimplesCents','icmsBaseCents','pisBaseCents','cofinsBaseCents','issBaseCents','ipiBaseCents','openingStockMilli','taxableBaseCents','icmsCents','ipiCents','pisCents','cofinsCents','issCents','issWithheldCents'];
     const labels:Record<string,string>={unit:'Unidade',grossCents:'Valor do item',quantityMilli:'Quantidade em milésimos (1 un. = 1000)',municipalityCode:'Município do ISS (IBGE)'};
     const fields=(secondary:boolean)=>Object.entries(value).filter(([k])=>extra.includes(k)===secondary).map(([k,v])=>
       <FormEditor key={k} label={labels[k]??humanize(k)} value={v} path={path+'.'+k} actionKey={actionKey} onChange={next=>onChange({...value,[k]:next})}/>);
@@ -174,6 +174,10 @@ function FormEditor({label,value,onChange,path,actionKey}:{label:string;value:Js
       <option value="">Conferir pelas partes</option><option value="ENTRADA">Entrada ou serviço tomado</option>
       <option value="SAIDA">Saída ou serviço prestado</option>
     </select></label>;
+  const optional:Record<string,[string,string][]>={
+    sublimitStatus:[['','Não informado'],['WITHIN','Recolhidos no DAS'],['EXCEEDED','Fora do DAS (empresa impedida)']],
+    supplierRegime:[['','Conferir pela nota'],['NORMAL','Regime regular'],['SIMPLES','Simples Nacional, IBS e CBS no DAS'],['MEI','MEI']]};
+  if(optional[leaf])return <label className="engine-label">{label}<select value={stringValue} onChange={e=>onChange(e.target.value)}>{optional[leaf].map(([id,text])=><option key={id} value={id}>{text}</option>)}</select></label>;
   const options:Record<string,string[]>={
     ...(path==='jurisdiction.type'?{type:['FEDERAL','STATE','MUNICIPAL']}:{}),
     installment:['FINAL','ADVANCE'],
@@ -304,6 +308,7 @@ function scopedForm(key:ActionKey,office?:Office,scope?:Scope){
     if(scope.line){form.documentBatchId=scope.line.batch;form.taxCode=scope.line.code;}
     if(scope.history.rbt12Cents)form.rbt12Cents=scope.history.rbt12Cents;
     if(scope.history.fs12Cents)form.fs12Cents=scope.history.fs12Cents;
+    if(scope.history.sublimitStatus)form.sublimitStatus=scope.history.sublimitStatus;
   }
   return form;
 }

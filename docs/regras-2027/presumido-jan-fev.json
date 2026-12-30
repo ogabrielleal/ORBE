@@ -1,0 +1,240 @@
+{
+  "packCode": "TESTE26-PRESUMIDO",
+  "versionNumber": 3,
+  "validFrom": "2027-01-01",
+  "validTo": "2027-02-28",
+  "pending": [
+    "CSLL de 9%: bancos, seguradoras e outras instituições financeiras têm alíquota maior, sem regra no pacote.",
+    "O limite de R$ 5 milhões do acréscimo na presunção é aplicado por trimestre (R$ 1,25 milhão). O ajuste entre trimestres não é calculado. Há discussão judicial sobre o acréscimo.",
+    "ICMS, IPI e ISS continuam sem regra.",
+    "O Plenário do STF ainda precisa confirmar o acordo que adiou a cobrança para 1º/03/2027."
+  ],
+  "sourceReferences": [
+    {
+      "title": "Comunicado RFB e CGIBS de 23/12/2026",
+      "url": "https://www.gov.br/fazenda/pt-br/canais_atendimento/imprensa/notas-conjuntas/comite-gestor-do-IBS-e-receita-federal-emitem-comunicado-conjunto-sobre-adiamento-da-reforma-tributaria",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Lei 9.715/1998, art. 8º: PIS de 0,65%",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/l9715.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Lei 9.718/1998, art. 8º: Cofins de 3%",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/l9718.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Lei 9.249/1995: IRPJ",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/l9249.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Lei 7.689/1988, art. 3º: CSLL de 9%",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/l7689.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Lei 9.249/1995, art. 20: base da CSLL de 12% e 32%",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/l9249.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "LC 224/2025, art. 4º, §§ 4º e 5º: acréscimo na presunção",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp224.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "LC 239/2026, arts. 4º e 15: acréscimo de 20%",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp239.htm",
+      "checkedAt": "2026-12-29"
+    }
+  ],
+  "rules": {
+    "schemaVersion": 1,
+    "currency": "BRL",
+    "rules": [
+      {
+        "method": "PRESUMPTIVE",
+        "code": "BASE_REVENDA",
+        "presumptionRateBps": 800,
+        "match": {
+          "operation": "REVENDA"
+        },
+        "higherPresumption": {
+          "revenueLimitCents": "125000000",
+          "increaseBps": 2000
+        },
+        "taxCode": "IRPJ",
+        "rateBps": 1500,
+        "additionalThresholdCents": "6000000",
+        "additionalRateBps": 1000
+      },
+      {
+        "method": "PRESUMPTIVE",
+        "code": "BASE_INDUSTRIALIZACAO",
+        "presumptionRateBps": 800,
+        "match": {
+          "operation": "INDUSTRIALIZACAO"
+        },
+        "higherPresumption": {
+          "revenueLimitCents": "125000000",
+          "increaseBps": 2000
+        },
+        "taxCode": "IRPJ",
+        "rateBps": 1500,
+        "additionalThresholdCents": "6000000",
+        "additionalRateBps": 1000
+      },
+      {
+        "method": "PRESUMPTIVE",
+        "code": "BASE_SERVICO_PRESTADO",
+        "presumptionRateBps": 3200,
+        "match": {
+          "operation": "SERVICO_PRESTADO"
+        },
+        "higherPresumption": {
+          "revenueLimitCents": "125000000",
+          "increaseBps": 2000
+        },
+        "taxCode": "IRPJ",
+        "rateBps": 1500,
+        "additionalThresholdCents": "6000000",
+        "additionalRateBps": 1000
+      },
+      {
+        "method": "PRESUMPTIVE",
+        "code": "CSLL_BASE_REVENDA",
+        "presumptionRateBps": 1200,
+        "match": {
+          "operation": "REVENDA"
+        },
+        "higherPresumption": {
+          "revenueLimitCents": "125000000",
+          "increaseBps": 1000
+        },
+        "taxCode": "CSLL",
+        "rateBps": 900
+      },
+      {
+        "method": "PRESUMPTIVE",
+        "code": "CSLL_BASE_INDUSTRIALIZACAO",
+        "presumptionRateBps": 1200,
+        "match": {
+          "operation": "INDUSTRIALIZACAO"
+        },
+        "higherPresumption": {
+          "revenueLimitCents": "125000000",
+          "increaseBps": 1000
+        },
+        "taxCode": "CSLL",
+        "rateBps": 900
+      },
+      {
+        "method": "PRESUMPTIVE",
+        "code": "CSLL_BASE_SERVICO_PRESTADO",
+        "presumptionRateBps": 3200,
+        "match": {
+          "operation": "SERVICO_PRESTADO"
+        },
+        "higherPresumption": {
+          "revenueLimitCents": "125000000",
+          "increaseBps": 1000
+        },
+        "taxCode": "CSLL",
+        "rateBps": 900
+      },
+      {
+        "code": "PIS_REVENDA",
+        "taxCode": "PIS",
+        "method": "PERCENTAGE",
+        "rateBps": 65,
+        "match": {
+          "operation": "REVENDA"
+        }
+      },
+      {
+        "code": "PIS_INDUSTRIALIZACAO",
+        "taxCode": "PIS",
+        "method": "PERCENTAGE",
+        "rateBps": 65,
+        "match": {
+          "operation": "INDUSTRIALIZACAO"
+        }
+      },
+      {
+        "code": "PIS_SERVICO_PRESTADO",
+        "taxCode": "PIS",
+        "method": "PERCENTAGE",
+        "rateBps": 65,
+        "match": {
+          "operation": "SERVICO_PRESTADO"
+        }
+      },
+      {
+        "code": "PIS_COMPRA",
+        "taxCode": "PIS",
+        "method": "NO_INCIDENCE",
+        "match": {
+          "operation": "COMPRA"
+        },
+        "description": "Regime cumulativo: entradas não geram débito nem crédito"
+      },
+      {
+        "code": "PIS_SERVICO_TOMADO",
+        "taxCode": "PIS",
+        "method": "NO_INCIDENCE",
+        "match": {
+          "operation": "SERVICO_TOMADO"
+        },
+        "description": "Regime cumulativo: entradas não geram débito nem crédito"
+      },
+      {
+        "code": "COFINS_REVENDA",
+        "taxCode": "COFINS",
+        "method": "PERCENTAGE",
+        "rateBps": 300,
+        "match": {
+          "operation": "REVENDA"
+        }
+      },
+      {
+        "code": "COFINS_INDUSTRIALIZACAO",
+        "taxCode": "COFINS",
+        "method": "PERCENTAGE",
+        "rateBps": 300,
+        "match": {
+          "operation": "INDUSTRIALIZACAO"
+        }
+      },
+      {
+        "code": "COFINS_SERVICO_PRESTADO",
+        "taxCode": "COFINS",
+        "method": "PERCENTAGE",
+        "rateBps": 300,
+        "match": {
+          "operation": "SERVICO_PRESTADO"
+        }
+      },
+      {
+        "code": "COFINS_COMPRA",
+        "taxCode": "COFINS",
+        "method": "NO_INCIDENCE",
+        "match": {
+          "operation": "COMPRA"
+        },
+        "description": "Regime cumulativo: entradas não geram débito nem crédito"
+      },
+      {
+        "code": "COFINS_SERVICO_TOMADO",
+        "taxCode": "COFINS",
+        "method": "NO_INCIDENCE",
+        "match": {
+          "operation": "SERVICO_TOMADO"
+        },
+        "description": "Regime cumulativo: entradas não geram débito nem crédito"
+      }
+    ]
+  }
+}

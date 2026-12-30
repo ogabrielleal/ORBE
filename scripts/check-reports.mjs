@@ -51,7 +51,7 @@ const decision={description:'CANETA ESF AZUL',conditions:{operation:'venda',regi
   codes:{ncm:'96081000',cfop:'5102'},alerts:[],basis:'Conferido com o cadastro do produto',sourceUrl:'https://example.invalid/',validFrom:'2026-01-01',validTo:'2026-12-31',
   status:'pending',createdAt:'2026-01-05T12:00:00Z',reviewedAt:null,reviewNote:null,endReason:null,mine:false,number:'31',model:'NFE'};
 const decisions=[{...decision,id:'d1'},{...decision,id:'d2',description:'BORRACHA ESC',mine:true}],decided=[];
-const uploads=[],stored=[],reviews=[],proposals=[];
+const selections=[],uploads=[],stored=[],reviews=[],proposals=[];
 const pendingId='00000000-0000-4000-8000-000000002010';
 const guidance={pack:'TESTE',version:1,regime:'SIMPLES',sources:[{title:'Fonte sintética',url:'https://example.invalid'}],
   rules:[{code:'TESTE',tax:'ICMS',description:'Café torrado moído',legalBasis:'Artigo de teste',sourceUrl:'https://example.invalid',match:{operation:'VENDA',ncm:'01020304'}}]};
@@ -69,8 +69,9 @@ await page.route(api+'**',async route=>{
    return json({id});
  }
  if(path==='engines/rules/catalog'){proposals.push(req.postDataJSON());return json({versionNumber:2});}
+ if(path==='department-dashboard/fiscal')selections.push({...(req.method()==='POST'?req.postDataJSON():Object.fromEntries(new URL(req.url()).searchParams))});
  if(path==='department-dashboard/fiscal')return json({...header,guidance,documents:docs,bookSettings:{state:'SP',city:'3550308',code:'TESTE'},
-   fiscal:{gross:'23000',regime:'SIMPLES',taxes,notices:[],closed:false,batches:1,validated:1,documents:4}});
+   fiscal:{gross:'23000',regime:'SIMPLES',taxes,notices:[],closed:false,batches:1,validated:1,documents:4,needsRevenue:true,needsSublimit:true}});
  if(path==='department-dashboard/payroll')return json({...header,runs:[run,{...run,id:'draft2',status:'requires_review'}],
    staff:run.items.map(i=>({category:'CLT',id:i.employeeId,code:i.code,employer:'A',salary:'100000',admission:'2022-01-02'}))});
  if(path==='calculation-defaults/options')return json({packs:[],accounts:[],obligations:[],categories:[]});
@@ -182,6 +183,13 @@ await page.getByText('Resultado da operação',{exact:true}).waitFor();
 assert.equal(uploads.length,1);assert.equal(uploads[0].documents.length,2);
 assert.equal(uploads[0].documents[0].normalizedPayload.items[0].quantityMilli,'2000');
 assert.equal(uploads[0].documents[1].normalizedPayload.items[0].issCents,'1500');
+await open('fiscal','overview');
+await page.getByLabel(/^Receita de 12 meses/).fill('4000000,00');
+await page.getByText(/Some de 01\/2025 a 12\/2025/).waitFor();
+await page.getByRole('combobox',{name:'ICMS, ISS e IBS'}).selectOption('EXCEEDED');
+for(let i=0;i<50&&selections.at(-1)?.sublimitStatus!=='EXCEEDED';i++)await page.waitForTimeout(100);
+assert.equal(selections.at(-1).rbt12Cents,'400000000');assert.equal(selections.at(-1).sublimitStatus,'EXCEEDED');
+await checkWidth();
 await open('fiscal','docs');
 await button('Importar documentos').click();
 const nfe=xml.replace('Produto para revenda','Café torrado moído').replace('</prod>', '</prod><imposto><ICMS><ICMS00><CST>00</CST><vBC>90.00</vBC></ICMS00></ICMS>'+
@@ -213,14 +221,17 @@ assert.equal(loaded.icmsBaseCents,'9000');assert.equal(loaded.reformBaseCents,'1
 assert.equal(loaded.cbsCents,'102');assert.equal(loaded.metadata.taxClass,'000001');
 assert.equal(loaded.metadata.ncm,'01020304');
 docs.push({...doc,id:pendingId,key:'PENDENTE-001',xmlOrigin:true,status:'received',gross:item.gross,eligible:false,
-  items:[{...item,description:'Café torrado moído',icmsBase:null}]});
+  items:[{...item,description:'Café torrado moído',icmsBase:null,direction:'ENTRADA'}]});
 await button('Conferir documentos recebidos →').click();
 await button('Corrigir e validar').click();
 await page.locator('.engine-fields').getByRole('combobox',{name:'Registro'}).selectOption(pendingId);
 await button('Conferir nota 1 item 1').click();
 await button('Aplicar sugestão ao item').click();
-await page.getByText('Completar bases ausentes',{exact:true}).click();
+await page.getByText('Completar bases e valores ausentes',{exact:true}).click();
 await page.getByLabel(/Base de ICMS/).fill('67,89');
+await page.getByLabel(/^Regime do fornecedor/).selectOption('SIMPLES');
+await page.getByLabel(/Valor de CBS do Simples/).fill('1,75');
+await page.getByLabel(/Valor de CBS do Simples/).blur();
 await closePopup();
 const reason=page.getByLabel('Justificativa / observação');
 await reason.focus();
@@ -233,7 +244,9 @@ await button('Conferir apurações →').click();
 await page.waitForURL(/routine=assess/);
 assert.deepEqual(reviews[0].corrections,[
  {index:1,field:'ncm',before:'12345678',after:'01020304'},
- {index:1,field:'icmsBaseCents',before:'',after:'6789'}
+ {index:1,field:'supplierRegime',before:'',after:'SIMPLES'},
+ {index:1,field:'icmsBaseCents',before:'',after:'6789'},
+ {index:1,field:'cbsSimplesCents',before:'',after:'175'}
 ]);
 docs.pop();
 const automated={...doc,id:pendingId,key:'SIEG-CLASS',number:'31',status:'received',synced:true,eligible:false,analysis:{

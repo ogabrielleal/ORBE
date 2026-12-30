@@ -9,7 +9,7 @@ Revisão de 29/12/2026, feita sobre uma auditoria anterior do mesmo dia. Cada ac
 | Faturamento R$ 673.280,00 menor em outubro e novembro | O relatório ignorava `INDUSTRIALIZACAO` | A operação entra no faturamento quando o CFOP é de venda de produção ou de serviço para terceiros. Remessas, como a 5.901, ficam fora |
 | IRPJ do Lucro Real recusado | As regras de IBS e CBS escondiam a regra do resultado | A regra pedida disputa só com as do mesmo tributo |
 | Lucro Presumido sem fechamento possível | O fechamento pedia por lote um tributo que só aceita apuração consolidada | A exigência passou para o último mês do trimestre, sobre a apuração consolidada |
-| Entradas sem enquadramento | Os pacotes de teste não tinham regra para compra e serviço tomado, e o motor não representava operação sem incidência | Novo método `NO_INCIDENCE`, com justificativa obrigatória. A carga de demonstração ganhou regras de entrada |
+| Entradas sem enquadramento | Os pacotes de teste não tinham regra para compra e serviço tomado, e o motor não representava operação sem incidência | Novo método `NO_INCIDENCE`, com justificativa obrigatória. A carga de demonstração ganhou regras de entrada, e o banco local recebeu a versão 2 dos três pacotes, com vigência de outubro a dezembro de 2026 |
 | Empresa sem folha não aparecia no Contábil | A consulta só olhava folhas iniciadas, afastamentos e ponto | Trabalhador com vínculo no mês e folha não fechada agora bloqueia o fechamento contábil |
 | IRRF de férias R$ 9,07 menor em três meses com reajuste | O terceiro mês ignorava o reajuste já tributado no segundo | O cálculo soma os reajustes dos outros meses. O caso agora resulta em R$ 113,37 |
 | API aceitava pacote ou conta inválidos | A conferência existia só na tela | A gravação individual e em lote confere pacote, regra e contas alterados |
@@ -29,11 +29,10 @@ Revisão de 29/12/2026, feita sobre uma auditoria anterior do mesmo dia. Cada ac
 
 | Prioridade | Item | Depende de |
 |---|---|---|
-| Alta | Pacotes de 2027, fiscais e de folha | Tabelas oficiais e aprovação da equipe fiscal e de pessoal |
-| Alta | Nova versão dos pacotes de teste no banco local, com as regras de entrada | Autorização para gravar no banco |
+| Alta | Pacotes de 2027. Há [rascunhos com fontes](REGRAS_2027.md) | Tabela do INSS, ato do CGSN, Plenário do STF e aprovação das equipes |
 | Alta | Regras de classificação com base legal | Equipe fiscal |
 | Alta | Commit das alterações locais e teste de restauração | Decisão do responsável |
-| Média | ICMS, IPI, ISS, PIS, COFINS e CSLL nos pacotes | Matriz de operações por empresa |
+| Média | ICMS, IPI e ISS nos pacotes. PIS, Cofins e CSLL só estão nos rascunhos de 2027 | Matriz de operações por empresa |
 | Média | IRPJ do Lucro Real não é exigido no fechamento | Definir se a empresa apura por trimestre ou por ano |
 | Média | Acesso de cada funcionário por CNPJ | Desenho das carteiras |
 | Média | Massa de teste com outras UFs, devoluções, remessas, rescisões e horas extras | Novos XMLs e eventos fictícios |
@@ -47,5 +46,7 @@ node scripts/check-sieg-disposable.mjs --close
 ```
 
 Em uma cópia temporária do banco, o teste cria a nova versão dos pacotes, fecha o Fiscal de novembro nas 12 empresas, confirma o alerta de folha ausente e testa o trimestre do Presumido e o IRPJ do Lucro Real.
+
+Em um banco local instalado antes desta revisão, `node scripts/update-demo-packs.mjs` simula a versão 2 dos pacotes de teste. Com `--apply`, grava.
 
 O resultado prova que o fluxo funciona com regras de simulação. Não valida alíquotas, créditos nem o enquadramento de clientes reais.

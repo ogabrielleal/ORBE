@@ -18,7 +18,7 @@ import { batchItems, type BatchDocument } from './fiscal/batch-items.js';
 const money=z.string().regex(/^\d{1,16}$/).optional();
 const selection=z.object({
   competence:z.string().regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/),
-  establishmentId:z.string().uuid().optional(), rbt12Cents:money, fs12Cents:money
+  establishmentId:z.string().uuid().optional(), rbt12Cents:money, fs12Cents:money, sublimitStatus:z.enum(['WITHIN','EXCEEDED']).optional()
 }).strict();
 type Company={id:string;name:string;cnpj:string;state:string;city:string};
 type TaxRow={lines?:unknown[];sources?:unknown;regime?:string;version?:number;id?:string;batch:string|null;code:string|null;status:string;tax:string;credits:string;base:string|null};
@@ -352,7 +352,7 @@ export class DepartmentDashboardController {
       closed,regime:regimeCode,pack:fiscalPack,jurisdictionType,jurisdictionCode,version:null as number|null,
       batches:batches.rows.length,validated:valid.length,documents:valid.reduce((n,b)=>n+b.docs.length,0),
       gross:valid.flatMap(b=>b.docs).reduce((n,d)=>n+BigInt(d.gross),0n).toString(),
-      taxes:saved.rows,needsRevenue:false,needsPayroll:false
+      taxes:saved.rows,needsRevenue:false,needsPayroll:false,needsSublimit:false
     };
     const months=await this.db.query<{competence:string}>(`SELECT competence FROM tax.assessments
         WHERE tenant_id=$1 AND establishment_id=$2 AND status<>'cancelled'
@@ -423,6 +423,7 @@ export class DepartmentDashboardController {
         continue;
       }
       fiscal.needsRevenue ||= rules.some(r=>r.method==='SIMPLES_PROGRESSIVE');
+      fiscal.needsSublimit ||= rules.some(r=>r.sublimitCents!==undefined);
       fiscal.needsPayroll ||= rules.some(r=>r.method==='SIMPLES_PROGRESSIVE' && r.factorR);
       const period=batchRounding(rules)==='PERIOD';
       if(period&&history.some(h=>h.status==='requires_review')){
@@ -440,7 +441,7 @@ export class DepartmentDashboardController {
             base:result.lines.reduce((n,l)=>n+BigInt(l.baseCents),0n).toString()});
         }catch(e){
           const message=e instanceof Error?e.message:'';
-          const cause=message.startsWith('Informe a base específica')?message:
+          const cause=/^Informe (a base específica|se a empresa|o regime do fornecedor|o valor)/.test(message)?message:
             /RBT12|FS12/i.test(message)?'Confira a receita e a folha dos últimos 12 meses.':
             /enquadramento|operação/i.test(message)?'Revise o enquadramento dos documentos.':'Revise os itens e as regras do lote.';
           notices.add(code+' · Lote '+batch.id.slice(0,8)+' · '+cause);

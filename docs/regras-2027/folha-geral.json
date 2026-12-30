@@ -1,0 +1,186 @@
+{
+  "packCode": "TESTE26-FOLHA-GERAL",
+  "versionNumber": 2,
+  "validFrom": "2027-01-01",
+  "validTo": "2027-12-31",
+  "pending": [
+    "Tabela do INSS de 2027 não publicada. Preencha os limites das faixas e o teto, inclusive do pró-labore. Até lá a aprovação é recusada.",
+    "A Receita ainda não publicou a página de 2027. A tabela do IRRF vem das leis em vigor."
+  ],
+  "sourceReferences": [
+    {
+      "title": "Lei 11.482/2007, art. 1º, XII: tabela mensal",
+      "url": "https://www.planalto.gov.br/ccivil_03/_ato2007-2010/2007/lei/l11482.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Lei 15.270/2025: redução mensal",
+      "url": "https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2025/lei/l15270.htm",
+      "checkedAt": "2026-12-29"
+    },
+    {
+      "title": "Receita Federal: tabelas de 2026",
+      "url": "https://www.gov.br/receitafederal/pt-br/assuntos/meu-imposto-de-renda/tabelas/2026",
+      "checkedAt": "2026-12-29"
+    }
+  ],
+  "rules": {
+    "schemaVersion": 1,
+    "currency": "BRL",
+    "baseSalaryIncidences": {
+      "socialSecurity": true,
+      "incomeTax": true,
+      "fgts": true
+    },
+    "vacationProration": "CALENDAR_DAYS",
+    "admissionProration": "CALENDAR_DAYS",
+    "rubrics": [],
+    "socialSecurity": {
+      "method": "MARGINAL_TRUNCATED",
+      "maxBaseCents": null,
+      "bands": [
+        {
+          "upToCents": null,
+          "rateBps": 750
+        },
+        {
+          "upToCents": null,
+          "rateBps": 900
+        },
+        {
+          "upToCents": null,
+          "rateBps": 1200
+        },
+        {
+          "upToCents": null,
+          "rateBps": 1400
+        }
+      ]
+    },
+    "incomeTax": {
+      "bands": [
+        {
+          "upToCents": "242880",
+          "rateBps": 0,
+          "deductionCents": "0"
+        },
+        {
+          "upToCents": "282665",
+          "rateBps": 750,
+          "deductionCents": "18216"
+        },
+        {
+          "upToCents": "375105",
+          "rateBps": 1500,
+          "deductionCents": "39416"
+        },
+        {
+          "upToCents": "466468",
+          "rateBps": 2250,
+          "deductionCents": "67549"
+        },
+        {
+          "upToCents": null,
+          "rateBps": 2750,
+          "deductionCents": "90873"
+        }
+      ],
+      "dependentDeductionCents": "18959",
+      "simplifiedDeductionCents": "60720",
+      "useSimplifiedDeduction": true,
+      "reduction": {
+        "fullUntilCents": "500000",
+        "endCents": "735000",
+        "maximumCents": "31289",
+        "interceptCents": "97862",
+        "slopeMillionths": 133145
+      }
+    },
+    "fgtsRateBps": 800,
+    "employerRates": {
+      "cppBps": 2000,
+      "ratBps": 100,
+      "fapTenThousandths": 10000,
+      "thirdPartyBps": 500
+    },
+    "events": {
+      "proLabore": {
+        "contributionBps": 1100,
+        "maxBaseCents": null,
+        "cppBps": 2000
+      },
+      "thirteenth": {
+        "annualDivisor": 12,
+        "incidences": {
+          "socialSecurity": true,
+          "incomeTax": true,
+          "fgts": true
+        },
+        "advanceRateBps": 5000
+      },
+      "vacation": {
+        "divisor": 30,
+        "additionalFractionDivisor": 3,
+        "baseIncidences": {
+          "socialSecurity": true,
+          "incomeTax": true,
+          "fgts": true
+        },
+        "additionalIncidences": {
+          "socialSecurity": true,
+          "incomeTax": true,
+          "fgts": true
+        }
+      },
+      "terminationProfiles": [
+        {
+          "code": "EXEMPLO_REVISAO",
+          "components": [
+            {
+              "code": "SALDO",
+              "description": "Saldo de salário",
+              "method": "SALARY_BALANCE",
+              "group": "MONTHLY",
+              "incidences": {
+                "socialSecurity": true,
+                "incomeTax": true,
+                "fgts": true
+              },
+              "nature": "EARNING",
+              "daysDivisor": 30
+            },
+            {
+              "code": "DECIMO",
+              "description": "13º proporcional",
+              "method": "THIRTEENTH_PRORATA",
+              "group": "THIRTEENTH",
+              "incidences": {
+                "socialSecurity": true,
+                "incomeTax": true,
+                "fgts": true
+              },
+              "nature": "EARNING",
+              "annualDivisor": 12,
+              "includeAverage": true
+            },
+            {
+              "code": "FERIAS",
+              "description": "Férias indenizadas com terço",
+              "method": "VACATION_PRORATA",
+              "group": "EXEMPT",
+              "incidences": {
+                "socialSecurity": false,
+                "incomeTax": false,
+                "fgts": false
+              },
+              "nature": "EARNING",
+              "daysDivisor": 30,
+              "includeAverage": true,
+              "addThird": true
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

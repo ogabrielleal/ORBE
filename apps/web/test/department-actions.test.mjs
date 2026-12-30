@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { actions, catalogAction, corporateDocumentsAction, decisionActions, ruleReviewAction, departmentRequest } from '../lib/department-actions.ts';
+import { actions, catalogAction, corporateDocumentsAction, decisionActions, ruleReviewAction, departmentRequest, revenueWindow } from '../lib/department-actions.ts';
 import { apiRequest, documentBlob } from '../lib/api.ts';
 
 const id = '10000000-0000-4000-8000-000000000001';
@@ -15,6 +15,11 @@ test('department forms match the methods and paths exposed by the controller', (
   const forms = [...Object.values(actions),catalogAction,ruleReviewAction,corporateDocumentsAction,...Object.values(decisionActions)].map(action => action.method + ' ' + action.path);
   assert.equal(actions.partnerPay.body.runType,'PRO_LABORE');
   assert.deepEqual([...new Set(forms)].sort(), routes.sort());
+});
+
+test('Simples revenue window ends two months before the period from 2027 on', () => {
+  assert.deepEqual(['2026-12','2027-01','2027-03','2028-02'].map(revenueWindow),
+    ['12/2025 a 11/2026','12/2025 a 11/2026','02/2026 a 01/2027','01/2027 a 12/2027']);
 });
 
 test('every department form resolves its parameters and omits GET request bodies', () => {
