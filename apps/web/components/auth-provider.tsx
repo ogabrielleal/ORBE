@@ -12,6 +12,7 @@ import {
 } from 'react';
 import type Keycloak from 'keycloak-js';
 import { createKeycloakClient } from '../lib/keycloak';
+import { forgetClientOnly } from '../lib/client-mode';
 
 type AuthStatus = 'initializing' | 'authenticated' | 'anonymous' | 'error';
 
@@ -35,6 +36,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let mounted = true;
+    // The page of the candidate has no sign-in, and its address must not go to the sign-in service.
+    if (window.location.pathname === '/admissao') { setStatus('anonymous'); return; }
 
     // Keycloak depends on the browser and only allows one init per instance.
     // Strict Mode runs setup twice with the same refs in development.
@@ -96,6 +99,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    forgetClientOnly();
     try {
       await client.current?.logout({ redirectUri: window.location.origin + (['/portal','/billing'].includes(window.location.pathname)?'/portal':'/') });
     } catch {

@@ -43,6 +43,32 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,core,portal AS $
    AND core.has_active_tenant_membership(a.tenant_id);
 $$;
 
+-- Accepting any invitation failed: the output column tenant_id clashed with the column of the tables. Same body, with the conflict resolved.
+CREATE OR REPLACE FUNCTION core.accept_tenant_invitation(p_tenant_id uuid, p_token_hash character, p_user_id uuid)
+ RETURNS TABLE(tenant_id uuid, role_code text, department_code text)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'core'
+AS $function$
+#variable_conflict use_column
+DECLARE inv core.user_invitations%ROWTYPE; usr core.users%ROWTYPE;
+BEGIN
+ IF core.current_user_id() IS NULL OR p_user_id IS DISTINCT FROM core.current_user_id() THEN
+   RAISE EXCEPTION 'invitation must be accepted by the authenticated identity' USING ERRCODE='42501';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM core.tenants WHERE id=p_tenant_id AND status='active') THEN RAISE EXCEPTION 'tenant is not active' USING ERRCODE='42501'; END IF;
+ SELECT * INTO inv FROM core.user_invitations WHERE tenant_id=p_tenant_id AND token_hash=p_token_hash AND status='pending' AND expires_at>now() FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'invitation invalid or expired' USING ERRCODE='P0002'; END IF;
+ SELECT * INTO usr FROM core.users WHERE id=p_user_id AND status='active';
+ IF NOT FOUND OR lower(usr.email)<>lower(inv.email) THEN RAISE EXCEPTION 'identity does not match invitation' USING ERRCODE='42501'; END IF;
+ INSERT INTO core.tenant_memberships(tenant_id,user_id,status,joined_at) VALUES(inv.tenant_id,p_user_id,'active',now())
+ ON CONFLICT(tenant_id,user_id) DO UPDATE SET status='active',joined_at=COALESCE(core.tenant_memberships.joined_at,now());
+ INSERT INTO core.membership_roles(tenant_id,user_id,role_id,department_code)
+ SELECT inv.tenant_id,p_user_id,r.id,inv.department_code FROM core.roles r WHERE r.code=inv.role_code ON CONFLICT DO NOTHING;
+ UPDATE core.user_invitations SET status='accepted',accepted_user_id=p_user_id,token_hash=repeat('0',64) WHERE id=inv.id;
+ INSERT INTO audit.events(tenant_id,actor_user_id,action_code,entity_type,entity_id,details) VALUES(p_tenant_id,p_user_id,'membership.invitation_accepted','user_invitation',inv.id::text,jsonb_build_object('role',inv.role_code,'department',inv.department_code));
+ RETURN QUERY SELECT inv.tenant_id,inv.role_code,inv.department_code;
+END $function$;
 CREATE FUNCTION core.portal_link_invitation() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,core,portal AS $$
 BEGIN
  UPDATE portal.access a SET revoked_at=now(),revoked_by=NEW.accepted_user_id WHERE a.tenant_id=NEW.tenant_id AND a.user_id=NEW.accepted_user_id AND a.revoked_at IS NULL

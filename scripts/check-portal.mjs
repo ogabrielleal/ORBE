@@ -24,6 +24,7 @@ const app=await NestFactory.createApplicationContext(AppModule,{logger:['error']
 const get=async(path,name)=>app.get((await load(path))[name],{strict:false});
 const db=await get('database/tenant-database.service','TenantDatabaseService'),identity=await get('identity/identity.service','IdentityService'),acceptance=await get('admin/invitation-acceptance.service','InvitationAcceptanceService');
 const portal=await get('portal/portal.service','PortalService'),requests=await get('portal/portal-requests.service','PortalRequestsService'),office=await get('portal/portal-office.service','PortalOfficeService'),reporter=await get('portal/portal-reports.service','PortalReportsService');
+const mail=await get('portal/portal-mail.service','PortalMailService'),postman=await get('technology/notification-worker.service','NotificationWorkerService'),{env}=await load('config/env'),{zipSync,strToU8}=need('fflate');
 const engines=await get('engines/engines.service','EnginesService'),production=await get('production/production.service','ProductionService');
 const {CandidateController}=await load('portal/portal.controllers'),candidate=app.get(CandidateController,{strict:false});
 const {addDays}=await load('portal/rules/common');
@@ -136,6 +137,85 @@ async function files({a,ana,caio,bia}){
   console.log('Documentos OK: classificação, repetição, publicação, assinatura única e avisos');
 }
 
+const digit=key=>{let sum=0;for(let i=0;i<43;i++)sum+=Number(key[42-i])*(2+i%8);const rest=sum%11;return key+(rest<2?0:11-rest);};
+/** Fictitious note with a valid key. */
+function note(number,from,to){
+  const key=digit('352701'+from+'55001'+String(number).padStart(9,'0')+'100001234');
+  return `<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe"><NFe><infNFe Id="NFe${key}" versao="4.00"><ide><mod>55</mod><serie>1</serie><nNF>${number}</nNF><dhEmi>2027-01-06T10:00:00-03:00</dhEmi><tpNF>1</tpNF></ide><emit><CNPJ>${from}</CNPJ><xNome>Emitente fictício</xNome></emit><dest><CNPJ>${to}</CNPJ><xNome>Destinatário fictício</xNome></dest><det nItem="1"><prod><cProd>1</cProd><xProd>Item</xProd><NCM>85285200</NCM><CFOP>5102</CFOP><uCom>UN</uCom><qCom>1.0000</qCom><vUnCom>10.00</vUnCom><vProd>10.00</vProd></prod></det><total><ICMSTot><vProd>10.00</vProd><vNF>10.00</vNF></ICMSTot></total></infNFe></NFe></nfeProc>`;
+}
+async function bulk({a,b,ana,bia,caio}){
+  const cnpj=(await boss(()=>rows('SELECT cnpj FROM core.establishments WHERE id=$1',[a])))[0].cnpj,other='11222333000181';
+  const zip=files=>({fileName:'notas.zip',base64:Buffer.from(zipSync(Object.fromEntries(Object.entries(files).map(([name,text])=>[name,strToU8(text)])))).toString('base64')});
+  const mixed=zip({'jan/1.xml':note(101,other,cnpj),'jan/2.xml':note(102,cnpj,other),'jan/copia.xml':note(101,other,cnpj),'jan/quebrado.xml':'<nfeProc><NFe>','leia.pdf':'x'});
+  const got=await as(ana.id,()=>portal.addZip(ana.id,a,mixed));console.log('  ZIP misto:',JSON.stringify(got));
+  assert.deepEqual([got.directions.IN,got.directions.OUT,got.duplicates,got.ignored],[1,1,1,1]);assert.equal(got.added+got.failed.length,3);
+  assert.equal((await as(ana.id,()=>portal.addZip(ana.id,a,mixed))).directions.IN,undefined);
+  assert.deepEqual((await as(ana.id,()=>portal.invoices(a,'2027-01'))).notes.filter(n=>/\b10[12]\b/.test(n.number)).map(n=>n.direction).sort(),['IN','OUT']);
+  await assert.rejects(as(caio.id,()=>portal.addZip(caio.id,a,mixed)),status(403));await assert.rejects(as(bia.id,()=>portal.addZip(bia.id,b,mixed)),status(403));await assert.rejects(as(ana.id,()=>portal.addZip(ana.id,b,mixed)),status(404));
+  await assert.rejects(as(ana.id,()=>portal.addZip(ana.id,a,{fileName:'x.zip',base64:b64('x')})),status(400));
+  const start=performance.now(),many=await as(ana.id,()=>portal.addZip(ana.id,a,zip(Object.fromEntries(Array.from({length:300},(_,i)=>[i+'.xml',note(1000+i,other,cnpj)])))));
+  assert.equal(many.added,300);const zipTime=performance.now()-start,imported=await boss(()=>office.importNotes(staff,a));
+  assert.equal(imported.more,true);assert.ok(imported.imported>0,JSON.stringify(imported.failed.slice(0,3)));assert.equal(imported.imported+imported.failed.length,200);
+  console.log(`Notas em ZIP OK: 300 notas em ${Math.round(zipTime)} ms; ${imported.imported} importadas no Fiscal e ${imported.failed.length} mantidas na lista`);
+}
+async function mailing({a,b,ana,caio}){
+  const publish=(company,n)=>boss(()=>office.upload(staff,company,{fileName:`aviso${n}.txt`,mediaType:'text/plain',base64:b64('aviso fictício '+n),sector:'GENERAL',kind:'OTHER',needs:'none',publish:true})),digests=()=>boss(()=>rows(`SELECT recipient_user_id AS "user",payload FROM notifications.events WHERE event_type='PORTAL_DIGEST'`));
+  const send=async now=>(await boss(()=>mail.queue(now))).clients,settings=()=>boss(()=>mail.settings(staff)),later=minutes=>new Date(Date.now()+minutes*60_000);
+  const first=await settings();assert.deepEqual([first.clients.mode,first.team.mode,first.ready,first.mine],['off','off',false,true]);
+  await publish(a,1);assert.equal(await send(new Date()),0);
+  await boss(()=>mail.setMode(staff,'clients','soon'));assert.equal(await send(new Date()),0,'o que é anterior não sai');
+  await publish(a,2);await mail.automatic(staff);assert.equal((await digests()).length,0,'sem servidor nada entra na fila');
+  // The setting belongs to the office, and a person of the client neither reads it nor writes messages.
+  assert.equal((await as(ana.id,()=>rows('SELECT 1 FROM portal.mail_settings'))).length,0);
+  await assert.rejects(as(ana.id,()=>db.query("INSERT INTO portal.mail_settings(tenant_id,mode,updated_by) VALUES($1,'soon',$2)",[tenant,ana.id])),error=>error.code==='42501');
+  assert.equal((await as(caio.id,()=>mail.preference(caio.id,'clients'))).enabled,true);await as(caio.id,()=>mail.setPreference(caio.id,'clients',false));assert.equal((await as(caio.id,()=>mail.preference(caio.id,'clients'))).enabled,false);
+  assert.equal(await send(new Date()),2);let made=await digests();assert.ok(made.some(d=>d.user===ana.id)&&made.every(d=>d.user!==caio.id));
+  assert.ok(made.every(d=>Object.keys(d.payload).sort().join()==='link,news,office'&&d.payload.news==='Há 1 aviso novo'));
+  assert.equal(await send(later(90)),0,'cada aviso sai uma vez');await publish(a,3);assert.equal(await send(later(30)),0,'no máximo um por hora');assert.equal(await send(later(61)),2);
+  await boss(()=>mail.setMode(staff,'clients','daily'));await publish(a,4);assert.equal(await send(later(62)),0,'um por dia');
+  const tomorrow=new Date(Date.now()+86_400_000).toISOString().slice(0,10);assert.equal(await send(new Date(tomorrow+'T10:00:00Z')),0,'antes das 8h');assert.equal(await send(new Date(tomorrow+'T23:00:00Z')),2);
+  // Delivery through a server that only exists in this process.
+  const {createServer}=await import('node:net'),received=[],server=createServer(socket=>{let data=false,buffer='';const say=text=>socket.write(text+'\r\n');say('220 teste');socket.on('error',()=>{});socket.on('data',chunk=>{buffer+=chunk;
+    for(;;){if(data){const end=buffer.indexOf('\r\n.\r\n');if(end<0)return;received.push(buffer.slice(0,end));buffer=buffer.slice(end+5);data=false;say('250 ok');continue;}
+      const line=buffer.indexOf('\r\n');if(line<0)return;const command=buffer.slice(0,line).toUpperCase();buffer=buffer.slice(line+2);if(command==='DATA'){data=true;say('354 envie');}else if(command==='QUIT'){say('221 fim');socket.end();}else say('250 ok');}});});
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  try{Object.assign(env,{ORBE_SMTP_HOST:'127.0.0.1',ORBE_SMTP_PORT:server.address().port,ORBE_SMTP_FROM:'orbe@example.test'});assert.equal((await settings()).ready,true);await postman.tick();}
+  finally{delete env.ORBE_SMTP_HOST;delete env.ORBE_SMTP_FROM;postman.onModuleDestroy();await new Promise(done=>server.close(done));}
+  const text=received.join('\n').replace(/=\r\n/g,'');assert.equal(received.length,6);assert.ok(text.includes(ana.email)&&!text.includes(caio.email)&&text.includes('/portal'));
+  const company=(await boss(()=>rows('SELECT cnpj,legal_name AS name FROM core.establishments WHERE id=$1',[a])))[0];assert.ok(!text.includes(company.cnpj)&&!text.includes(company.name)&&!text.includes('aviso1')&&!text.includes('aviso2'));
+  await boss(()=>mail.setMode(staff,'clients','off'));console.log('Avisos por e-mail OK: desligado e sem servidor não preparam nada; intervalo, escolha da pessoa e entrega em servidor de teste local');
+}
+
+async function teamMail({a,ana,caio}){
+  const send=async now=>(await boss(()=>mail.queue(now))).team,later=minutes=>new Date(Date.now()+minutes*60_000),mode=value=>boss(()=>mail.setMode(staff,'team',value));
+  const ask=(subject,sector='GENERAL')=>as(ana.id,()=>requests.create(ana.id,a,{kind:'GENERAL',sector,data:{subject,description:'Texto fictício do pedido'},documents:[],submit:true}));
+  const digests=()=>boss(()=>rows(`SELECT recipient_user_id AS "user",payload FROM notifications.events WHERE event_type='PORTAL_TEAM_DIGEST' ORDER BY created_at`));
+  const team=(await boss(()=>rows(`SELECT DISTINCT mr.user_id AS id FROM core.membership_roles mr JOIN core.role_permissions rp ON rp.role_id=mr.role_id JOIN core.permissions p ON p.id=rp.permission_id JOIN core.tenant_memberships m ON m.tenant_id=mr.tenant_id AND m.user_id=mr.user_id AND m.status='active' WHERE mr.tenant_id=$1 AND p.code='portal.client.manage'`,[tenant]))).map(r=>r.id);
+  assert.ok(team.length>1&&team.includes(staff));
+  await ask('Pedido antes de ligar');assert.equal(await send(later(0)),0,'desligado');await mode('soon');assert.equal(await send(later(0)),0,'o que é anterior não sai');
+  const request=await ask('Pedido Sigiloso');await mail.automatic(staff);assert.equal((await digests()).length,0,'sem servidor nada entra na fila');
+  await boss(()=>mail.setPreference(staff,'team',false));assert.equal((await boss(()=>mail.settings(staff))).mine,false);
+  // The same request and its message count once, and the client receives nothing of this.
+  await as(ana.id,()=>requests.message(ana.id,request.id,'Complemento fictício'));
+  assert.equal(await send(later(1)),team.length-1);let made=await digests();assert.ok(made.every(d=>team.includes(d.user)&&d.user!==staff));
+  assert.ok(made.every(d=>Object.keys(d.payload).sort().join()==='link,news,office'&&d.payload.news==='Há 1 solicitação de cliente esperando'&&d.payload.link.endsWith('/atendimento')&&!JSON.stringify(d.payload).includes('Sigiloso')));
+  // Handled before the next message: nobody is called.
+  const second=await ask('Outro pedido');assert.equal(await send(later(30)),0,'no máximo um por hora');await boss(()=>requests.decide(staff,second.id,{decision:'review',revision:1}));assert.equal(await send(later(90)),0,'já em análise');
+  // While the office analyses it, the client still writes, but neither cancels nor changes it.
+  await assert.rejects(as(ana.id,()=>requests.cancel(ana.id,second.id)),status(409));await assert.rejects(as(caio.id,()=>requests.cancel(caio.id,second.id)),status(403));
+  await as(ana.id,()=>requests.message(ana.id,second.id,'Nova mensagem'));assert.equal((await as(ana.id,()=>requests.detail(second.id))).status,'review');assert.equal(await send(later(90)),team.length-1,'mensagem em pedido aberto');
+  // Each person only hears about the chosen sectors. The rest stays unmailed and goes out if the choice is widened.
+  const others=team.filter(id=>id!==staff),limit=list=>Promise.all([]).then(async()=>{for(const id of others)await boss(()=>mail.setSectors(staff,id,list));});
+  const seen=(await as(others[0],()=>mail.settings(others[0]),'portal.client.manage')).people;assert.deepEqual([seen.length,seen.every(p=>p.name&&p.sectors.length===5),seen.find(p=>p.you).id,seen.find(p=>p.id===staff).receives],[team.length,true,others[0],false]);
+  await limit(['FISCAL']);await ask('Assunto do Pessoal','PAYROLL');assert.equal(await send(later(160)),0,'setor fora da escolha');
+  await ask('Assunto do Fiscal','FISCAL');assert.equal(await send(later(160)),others.length);assert.equal((await digests()).at(-1).payload.news,'Há 1 solicitação de cliente esperando');
+  await limit(['PAYROLL','FISCAL','GENERAL','CORPORATE','ACCOUNTING']);assert.equal((await boss(()=>rows('SELECT 1 FROM portal.mail_sectors'))).length,0,'todos é o mesmo que sem escolha');
+  assert.equal(await send(later(230)),others.length,'o que esperava sai');
+  await assert.rejects(boss(()=>mail.setSectors(staff,ana.id,['FISCAL'])),status(404));
+  await boss(()=>mail.setPreference(staff,'team',true));await mode('off');await ask('Depois de desligar');assert.equal(await send(later(300)),0);
+  console.log(`Avisos à equipe OK: ${team.length} pessoas atendem; só pedido que espera resposta e do setor escolhido, uma vez, sem conteúdo`);
+}
+
 async function hiring({a,ana,caio}){
   const cpf='529.982.247-25',data={mode:'urgent',person:{name:'Candidata Fictícia'},contract:{startDate:'2027-02-01',role:'Auxiliar',cbo:'411005',category:'101',salaryCents:'250000',salaryUnit:'5',type:'2',experience:true,endDate:'2027-03-17'},schedule:{},transport:{wants:'no'},benefits:[],examDate:'2027-01-28'};
   const draft=await as(ana.id,()=>requests.create(ana.id,a,{kind:'ADMISSION',data,documents:[],submit:false}));assert.equal(draft.status,'draft');
@@ -166,7 +246,7 @@ async function hiring({a,ana,caio}){
   return done.result.employeeId;
 }
 
-async function payroll({a,ana,bia},hired){
+async function payroll({a,ana,bia,davi},hired){
   const team=await as(ana.id,()=>portal.listEmployees(a)),worker=team.filter(e=>e.id!==hired&&e.status==='active').sort((x,y)=>x.admission<y.admission?-1:1)[0];
   const vacation={startDate:'2027-03-08',days:30,sellDays:0,advance13:false,splitConsent:false,absences:0,restDay:0,justification:'Histórico conferido com o escritório.'};
   if(addDays(worker.admission,366)>'2027-03-08')throw Error('fixture');
@@ -190,6 +270,10 @@ async function payroll({a,ana,bia},hired){
   const entries=await as(ana.id,()=>requests.create(ana.id,a,{kind:'ENTRIES',competence:'2027-01',data:{items},documents:[],submit:true}));
   await assert.rejects(boss(()=>requests.decide(staff,entries.id,{decision:'approved',revision:1})),status(400));
   assert.deepEqual((await boss(()=>requests.decide(staff,entries.id,{decision:'approved',revision:1,apply:false}))).result,{applied:false});
+
+  const before=competence=>()=>requests.previousEntries(a,competence);
+  assert.deepEqual(await as(ana.id,before('2027-02')),{competence:'2027-01',items,left:0});assert.equal((await as(ana.id,before('2027-03'))).items.length,0);
+  await assert.rejects(as(bia.id,before('2027-02')),status(404));await assert.rejects(as(davi.id,before('2027-02')),status(403));
 
   const lines=['Funcionário;Data;Entrada;Saída almoço;Volta;Saída'];
   for(let day='2026-12-01';day<='2026-12-29';day=addDays(day,1))if(![0,6].includes(new Date(day+'T00:00:00Z').getUTCDay())&&day!=='2026-12-25')lines.push([day==='2026-12-01'?worker.name:'',day.split('-').reverse().join('/'),'08:00','12:00','13:00',day==='2026-12-02'?'18:00':'17:00'].join(';'));
@@ -242,6 +326,6 @@ async function leaving({a,ana,davi}){
 }
 try{
   const people=await access();people.bia.company=people.b;
-  await files(people);const hired=await hiring(people);await payroll(people,hired);await reports(people);await leaving(people);
+  await files(people);await bulk(people);await mailing(people);await teamMail(people);const hired=await hiring(people);await payroll(people,hired);await reports(people);await leaving(people);
   console.log('Portal OK.');
 }finally{await app.close();rmSync(storage,{recursive:true,force:true});}

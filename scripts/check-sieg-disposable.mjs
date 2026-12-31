@@ -38,7 +38,7 @@ try{
  if(docker(sql.concat(['-Atc',"SELECT count(*) FROM public.schema_migrations WHERE version='028_product_decisions'"])).toString().trim()==='0'){
    docker(sql,readFileSync('database/migrations/028_product_decisions.sql'));
  }
- for(const version of ['029_monitoring','030_legal_base','031_ai_calls','032_legal_search','033_legal_city','034_client_portal'])
+ for(const version of ['029_monitoring','030_legal_base','031_ai_calls','032_legal_search','033_legal_city','034_client_portal','035_portal_mail','036_portal_team_mail','037_portal_team_sectors'])
    if(docker(sql.concat(['-Atc',"SELECT count(*) FROM public.schema_migrations WHERE version='"+version+"'"])).toString().trim()==='0')
      docker(sql,readFileSync('database/migrations/'+version+'.sql'));
  const access=process.argv.includes('--access'),memory=process.argv.includes('--memory')||process.argv.includes('--setup')||process.argv.includes('--admin')||process.argv.includes('--close')||process.argv.includes('--outside')||process.argv.includes('--bahia')||process.argv.includes('--rag')||process.argv.includes('--ai')||process.argv.includes('--reliability')||process.argv.includes('--portal');

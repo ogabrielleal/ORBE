@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { TenantDatabaseService } from '../database/tenant-database.service.js';
@@ -7,9 +7,10 @@ import { ProductionService } from '../production/production.service.js';
 import { DOCUMENT_STORAGE } from '../production/storage/document-storage.factory.js';
 import type { DocumentStoragePort } from '../production/storage/document-storage.port.js';
 import { decodeText } from './table-file.js';
-import { addDays, addMonths, isDate, monthEnd, nationalHolidays } from './rules/common.js';
+import { addDays, addMonths, isDate, nationalHolidays } from './rules/common.js';
 import { classifyInvoice } from './rules/invoices.js';
 import { openPeriods, vacationPeriods, type Taken } from './rules/vacation.js';
+import { xmlFiles, ZipProblem } from './zip-file.js';
 
 export const sectors = ['GENERAL', 'FISCAL', 'ACCOUNTING', 'PAYROLL', 'CORPORATE'] as const;
 export type Sector = typeof sectors[number];
@@ -20,6 +21,8 @@ export const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Competência i
 export const fileFields = {sector: z.enum(sectors), competence: month.optional(), kind: z.string().regex(/^[A-Z][A-Z0-9_]{1,39}$/), title: z.string().trim().min(1).max(180).optional()};
 export const uploadSchema = z.object({fileName: z.string().min(1).max(180), mediaType: z.string().max(120), base64: z.string().min(1), ...fileFields}).strict();
 export type Upload = z.output<typeof uploadSchema>;
+export const zipSchema = z.object({fileName: z.string().min(1).max(180), base64: z.string().min(1).max(14_000_000)}).strict();
+export const attachmentSchema = z.object({fileName: z.string().min(1).max(180), mediaType: z.string().max(120), base64: z.string().min(1), sector: z.enum(sectors)}).strict();
 const profiles = {owner: sectors as readonly Sector[], hr: ['GENERAL', 'PAYROLL'], finance: ['GENERAL', 'FISCAL', 'ACCOUNTING'], viewer: sectors} as const;
 export const inviteSchema = z.object({email: z.string().trim().max(254).email('E-mail inválido.'), name: z.string().trim().min(2).max(140), profile: z.enum(['owner', 'hr', 'finance', 'viewer']),
   sectors: z.array(z.enum(sectors)).min(1).max(5).optional()}).strict();
@@ -168,6 +171,27 @@ export class PortalService {
     await this.audit('portal.file.added', 'portal_file', id, {kind, sector: input.sector, origin});
     return {id, duplicate: false, title, kind, direction: xml?.direction ?? null, warning: xml?.warning ?? null};
   }
+  /** Notes of a ZIP, each one as if it had been sent alone: a note with a problem does not hold the others. The ZIP itself is not kept. */
+  async addZip(user: string, companyId: string, input: z.output<typeof zipSchema>) {
+    await this.company(companyId, 'FISCAL', true);
+    let content: Awaited<ReturnType<typeof xmlFiles>>;
+    try { content = await xmlFiles(Buffer.from(input.base64, 'base64')); } catch (error) { throw error instanceof ZipProblem ? new BadRequestException(error.message) : error; }
+    const result = {added: 0, duplicates: 0, ignored: content.ignored, directions: {} as Record<string, number>, warnings: [] as {name: string; text: string}[], failed: [] as {name: string; text: string}[]};
+    for (const {name, bytes} of content.files) {
+      try {
+        const file = await this.db.savepoint(() => this.addFile(user, companyId, {fileName: name, mediaType: 'application/xml', base64: bytes.toString('base64'), sector: 'FISCAL', kind: 'OTHER'}));
+        if (file.duplicate) { result.duplicates++; continue; }
+        result.added++; result.directions[file.direction ?? 'OTHER'] = (result.directions[file.direction ?? 'OTHER'] ?? 0) + 1;
+        if (file.warning) result.warnings.push({name, text: file.warning});
+      } catch (error) { if (!(error instanceof HttpException)) throw error; result.failed.push({name, text: error.message}); }
+    }
+    await this.audit('portal.zip.received', 'establishment', companyId, {added: result.added, duplicates: result.duplicates, failed: result.failed.length});
+    return result;
+  }
+  async attach(user: string, companyId: string, {sector, ...file}: z.output<typeof attachmentSchema>) {
+    await this.company(companyId, sector, true);
+    return {id: (await this.production.uploadDocument(user, {...file, departmentCode: sector})).id as string, fileName: file.fileName};
+  }
   async invoices(companyId: string, competence: string) {
     parse(month, competence);
     const company = await this.company(companyId, 'FISCAL');
@@ -280,6 +304,4 @@ export class PortalService {
     await this.audit('portal.access.revoked', 'portal_access', id);
     return {revoked: true};
   }
-  /** Last day of the month in the reports of the portal. */
-  static endOf(competence: string) { return monthEnd(competence); }
 }

@@ -14,17 +14,19 @@ export const modules = {
   expansion:   { title:'Serviços adicionais', href:'/expansion', icon:'briefcase', hint:'Gerencie o financeiro dos clientes, o IRPF e os projetos de consultoria.' },
   technology:  { title:'Tecnologia', href:'/technology', icon:'monitor', hint:'Gerencie integrações, relatórios, manuais e notificações.' },
   plans:       { title:'Planos e assinaturas', href:'/saas', icon:'layers', hint:'Administre planos, assinaturas e cobranças dos escritórios.' },
-  portal:      { title:'Portal do cliente', href:'/portal', icon:'folder', hint:'Envie solicitações, acompanhe protocolos e consulte entregas.' },
+  client:      { title:'Atendimento ao cliente', href:'/atendimento', icon:'people', hint:'Analise solicitações, publique documentos e cuide dos acessos do portal.' },
+  portal:      { title:'Portal do cliente', href:'/portal', icon:'folder', hint:'Pedidos, documentos, notas e prazos da sua empresa.' },
+  orders:      { title:'Protocolos e entregas', href:'/protocolos', icon:'list', hint:'Envie pedidos à produção, acompanhe protocolos e baixe entregas.' },
   billing:     { title:'Assinatura e faturas', href:'/billing', icon:'card', hint:'Consulte seu plano, consumo, faturas e formas de pagamento.' },
   services:    { title:'Serviços e propostas', href:'/servicos', icon:'open', hint:'Conheça os serviços e peça uma proposta.' }
 } as const;
 export type ModuleId = keyof typeof modules;
 export const areas = ['fiscal','accounting','payroll','corporate'] as const;
-export const clientGroup = {title:'Área do cliente', ids:['portal','billing','services']} as const;
+export const clientGroup = {title:'Área do cliente', ids:['portal','orders','billing','services']} as const;
 export const groups = [
   {title:'Trabalho', ids:['home','tasks','departments']},
   {title:'Rotinas', ids:[...areas,'processes','official']},
-  {title:'Escritório', ids:['admin','management','expansion','technology','plans']},
+  {title:'Escritório', ids:['client','admin','management','expansion','technology','plans']},
   clientGroup
 ] as const satisfies readonly {title:string;ids:readonly ModuleId[]}[];
 
@@ -36,7 +38,9 @@ export const views = {
   expansion: {overview:'Visão geral', bpo:'Financeiro de clientes', irpf:'IRPF', projects:'Consultoria e projetos', rules:'Regras do IRPF'},
   official: {xml:'XML fiscal', sped:'SPED fiscal', ecd:'ECD contábil', esocial:'eSocial', others:'Outros sistemas'},
   plans: {overview:'Visão geral', plans:'Planos e preços', subscriptions:'Assinaturas', addons:'Adicionais', invoices:'Faturas', usage:'Consumo', coupons:'Cupons'},
-  portal: {request:'Nova solicitação', notifications:'Notificações', protocols:'Protocolos', deliveries:'Entregas'},
+  client: {requests:'Solicitações', publications:'Publicações', news:'Avisos e calendário', access:'Acessos e empresa'},
+  portal: {home:'Início', people:'Pessoal', documents:'Documentos', invoices:'Notas fiscais', calendar:'Calendário', requests:'Solicitações', access:'Acessos'},
+  orders: {request:'Nova solicitação', notifications:'Notificações', protocols:'Protocolos', deliveries:'Entregas'},
   billing: {subscription:'Assinatura', addons:'Adicionais', invoices:'Faturas', usage:'Consumo', payment:'Formas de pagamento'}
 } as const satisfies Partial<Record<ModuleId,Record<string,string>>>;
 export type WithViews = keyof typeof views;
@@ -66,7 +70,7 @@ const aliases:Partial<Record<ModuleId,string>> = {
   home:'área de trabalho',tasks:'produção workflow PCP',payroll:'DP departamento pessoal',
   official:'integrações oficiais governo',processes:'operações departamentais',admin:'fundação',
   management:'gestão empresarial suporte',technology:'tecnologia e inteligência',expansion:'expansão',
-  portal:'central de solicitações',billing:'faturamento',plans:'gestão SaaS plataforma',corporate:'legalização abrir processo validar checklist'
+  portal:'central do cliente admissão férias rescisão',client:'portal do cliente solicitações admissão avisos',orders:'central de solicitações',billing:'faturamento',plans:'gestão SaaS plataforma',corporate:'legalização abrir processo validar checklist'
 };
 const viewAliases:Partial<{[M in WithViews]:Partial<Record<View<M>,string>>}> = {
   tasks:{documents:'GED arquivo enviar anexar',queue:'produção workflow prazo'},

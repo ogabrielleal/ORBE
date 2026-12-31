@@ -7,11 +7,11 @@ import { EnginesService } from '../engines/engines.service.js';
 import { month, parse, PortalService, sectors, today, uuid, type Employee, type Sector } from './portal.service.js';
 import { decodeText, readCsv, readXlsx } from './table-file.js';
 import { admissionSchema, candidateSchema, checkAdmission } from './rules/admission.js';
-import { addDays, addMonths, block, daysBetween, info, monthEnd, warn, type Check } from './rules/common.js';
+import { addDays, block, daysBetween, info, monthEnd, warn, type Check } from './rules/common.js';
 import { absenceSchema, changeSchema, checkEntries, entriesSchema, entryTypes, generalSchema, type EntryType } from './rules/entries.js';
 import { previewTermination, terminationSchema } from './rules/termination.js';
 import { checkTimesheet, groupDays, mappingSchema, officialFormat, readAej, readAfd, readTable, sameName, shape, signature, suggestMapping, timesheetSchema, type Mapping, type TimeFile } from './rules/timesheet.js';
-import { checkVacation, vacationSchema } from './rules/vacation.js';
+import { checkVacation, openPeriods, vacationPeriods, vacationSchema } from './rules/vacation.js';
 
 export const kinds = ['GENERAL', 'ADMISSION', 'VACATION', 'TERMINATION', 'ENTRIES', 'TIMESHEET', 'ABSENCE', 'CHANGE'] as const;
 export type Kind = typeof kinds[number];
@@ -87,6 +87,8 @@ export class PortalRequestsService {
     if (input.kind === 'TERMINATION') {
       const data = parse(terminationSchema, input.data), competence = data.date.slice(0, 7);
       const {checks, ...preview} = previewTermination(data, {admission: person.admission, salaryCents: BigInt(person.salaryCents), today: day}, await this.payrollPack(companyId, competence));
+      const open = openPeriods(vacationPeriods(person.admission, preview.projectedDate, facts.vacations), facts.vacations).list.reduce((sum, p) => sum + p.left, 0);
+      if (data.overdueDays < open) checks.push(warn('OVERDUE', `Pelo cadastro há ${open} dias de férias completas não tiradas, e o pedido informa ${data.overdueDays}. Confira antes de enviar.`));
       if (facts.leaves.some(l => l.startsOn <= data.date && l.endsOn >= data.date)) checks.push(warn('ON_LEAVE', 'Há férias ou afastamento registrado na data do desligamento.'));
       return {data, checks, result: {preview}, subject: person.name, competence, sector};
     }
@@ -113,6 +115,15 @@ export class PortalRequestsService {
     if (data.effectiveDate < person.admission) checks.push(block('ADMISSION', 'A data é anterior à admissão.'));
     return {data, checks, result: {}, subject: person.name, competence: data.effectiveDate.slice(0, 7), sector};
   }
+  /** What was launched in the month before, to start the new one. People who left are counted, not copied. */
+  async previousEntries(companyId: string, competence: string) {
+    await this.portal.company(companyId, 'PAYROLL', true);
+    const previous = addDays(competence + '-01', -1).slice(0, 7), active = new Set((await this.portal.employees(companyId)).map(e => e.id));
+    const rows = (await this.db.query<{payload: Buffer}>(`SELECT payload_ciphertext AS payload FROM portal.requests WHERE tenant_id=$1 AND establishment_id=$2 AND kind='ENTRIES' AND competence=$3 AND status IN ('sent','review','information','approved') ORDER BY sent_at`,
+      [this.tenant, companyId, previous])).rows, all = rows.flatMap(r => this.unseal<{data: {items: {employeeId: string; type: EntryType; value: number; note?: string}[]}}>(r.payload).data.items), items = all.filter(i => active.has(i.employeeId));
+    await this.portal.audit('portal.entries.repeated', 'establishment', companyId, {competence: previous, items: items.length});
+    return {competence: previous, items, left: all.length - items.length};
+  }
   private ready(checks: Check[], data: Record<string, unknown>) {
     const stop = checks.filter(c => c.level === 'block');
     if (stop.length) throw new BadRequestException({message: stop[0]!.text, checks});
@@ -136,6 +147,11 @@ export class PortalRequestsService {
   async load(id: string, lock = false): Promise<Request> {
     const row = (await this.db.query<Omit<Request, 'subject' | 'payload'> & {subject: Buffer; payload: Buffer}>(`SELECT id,code,establishment_id AS "establishmentId",kind,sector,employee_id AS "employeeId",competence,status,revision,created_by AS "createdBy",
       subject_ciphertext AS subject,payload_ciphertext AS payload,result FROM portal.requests WHERE tenant_id=$1 AND id=$2 ${lock ? 'FOR UPDATE' : ''}`, [this.tenant, parse(uuid, id)])).rows[0];
+    if (!row && lock) {
+      // The database only lets a client change what the office has not started to analyse. Reading it is still allowed.
+      const seen = await this.load(id); await this.portal.company(seen.establishmentId, seen.sector, true);
+      throw new ConflictException('O escritório já está analisando esta solicitação. Envie uma mensagem para pedir a mudança.');
+    }
     if (!row) throw new NotFoundException('Solicitação não encontrada.');
     return {...row, subject: this.portal.pii.decrypt(row.subject), payload: this.unseal(row.payload)};
   }
@@ -193,10 +209,10 @@ export class PortalRequestsService {
     return {id, code: request.code, status, revision: request.revision + 1, checks: checked.checks};
   }
   async message(user: string, id: string, text: string) {
-    const request = await this.load(id, true), company = await this.portal.company(request.establishmentId, request.sector, true);
+    const request = await this.load(id), company = await this.portal.company(request.establishmentId, request.sector, true);
     if (['draft', 'cancelled'].includes(request.status)) throw new ConflictException('Envie a solicitação antes de escrever ao escritório.');
-    const answered = company.client && request.status === 'information', status = answered ? 'sent' : request.status;
-    if (answered) await this.db.query(`UPDATE portal.requests SET status='sent',updated_at=now(),revision=revision+1 WHERE tenant_id=$1 AND id=$2`, [this.tenant, id]);
+    const answered = company.client && request.status === 'information' && (await this.db.query(`UPDATE portal.requests SET status='sent',updated_at=now(),revision=revision+1 WHERE tenant_id=$1 AND id=$2 AND status='information'`, [this.tenant, id])).rowCount === 1;
+    const status = answered ? 'sent' : request.status;
     await this.event(id, status, user, company.client, text);
     if (company.client) await this.portal.notifyOffice('PORTAL_MESSAGE', `${company.name}: nova mensagem`, `Solicitação ${request.code}`, 'portal_request', id);
     else await this.notify(request, 'O escritório respondeu');
@@ -408,4 +424,3 @@ export function columnPrompt(rows: string[][]) {
 const columnSchema = {type: 'object', additionalProperties: false, required: ['headerRow', 'person', 'personKind', 'date', 'dateOrder', 'marks'], properties: {headerRow: {type: 'integer'}, person: {type: 'integer'},
   personKind: {type: 'string', enum: ['cpf', 'code', 'name']}, date: {type: 'integer'}, dateOrder: {type: 'string', enum: ['dmy', 'mdy', 'ymd']}, marks: {type: 'array', items: {type: 'integer'}}}} as const;
 export const requestLabels = labels;
-export const nextMonth = (competence: string) => addMonths(competence + '-01', 1).slice(0, 7);

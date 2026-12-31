@@ -124,6 +124,7 @@ export class TenantDatabaseService implements OnModuleDestroy {
   /** Isolates a step whose failure is handled by the caller. Without it, one failed statement aborts the whole transaction,
    * including the record of the failure. Steps must run one at a time. */
   async savepoint<T>(work: () => Promise<T>): Promise<T> {
+    const undo = this.context.getStore()?.undo, before = undo?.length ?? 0;
     await this.query('SAVEPOINT step');
     try {
       const result = await work();
@@ -132,6 +133,8 @@ export class TenantDatabaseService implements OnModuleDestroy {
     } catch (error) {
       await this.query('ROLLBACK TO SAVEPOINT step');
       await this.query('RELEASE SAVEPOINT step');
+      // What the step left outside PostgreSQL goes too, even if the rest of the transaction is saved.
+      for (const revert of undo?.splice(before).reverse() ?? []) await revert().catch(failure => console.error('[ORBE undo]', failure instanceof Error ? failure.message : 'failure'));
       throw error;
     }
   }

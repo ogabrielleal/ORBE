@@ -11,6 +11,9 @@ import { checkVacation, openPeriods, vacationPeriods } from '../src/portal/rules
 import { columnPrompt } from '../src/portal/portal-requests.service.js';
 import { reais, reportPdf } from '../src/portal/pdf.js';
 import { readCsv, readXlsx } from '../src/portal/table-file.js';
+import { xmlFiles, zipLimits, ZipProblem } from '../src/portal/zip-file.js';
+import { builtInMail } from '../src/technology/mail-templates.js';
+import { escapeHtml, renderTemplate } from '../src/technology/notification-worker.service.js';
 
 const codes = (checks: {level: string; code: string}[], level: string) => checks.filter(c => c.level === level).map(c => c.code);
 const cpf = '529.982.247-25';
@@ -72,6 +75,8 @@ test('rescisão: avos, aviso, multa e o que falta', () => {
   assert.equal(result.projectedDate, '2027-02-17'); assert.equal(line('THIRTEENTH'), '50000');
   assert.equal(result.netCents, null); assert.equal(result.fgtsFineCents, null); assert.ok(result.missing.some(m => m.includes('saldo do FGTS')));
   assert.equal(result.payBy, '2027-01-25');
+  const turn = previewTermination({...input, date: '2026-12-31'}, {admission: '2025-06-02', salaryCents: 300000n, today: '2026-12-30'});
+  assert.deepEqual(turn.lines.filter(l => l.code === 'THIRTEENTH').map(l => [l.label, l.detail, l.amountCents]), [['13º de 2026', '12/12', '300000'], ['13º de 2027', '1/12', '25000']]);
   const cause = previewTermination({...input, reason: 'CAUSE', notice: 'waived', overdueDays: 30}, {admission: '2025-06-02', salaryCents: 300000n, today: '2027-01-10'});
   assert.deepEqual(cause.lines.map(l => l.code), ['SALARY', 'OVERDUE']); assert.equal(cause.lines[1]!.amountCents, '400000');
   assert.ok(codes(previewTermination({...input, impediment: 'yes'}, {admission: '2025-06-02', salaryCents: 300000n, today: '2027-01-10'}).checks, 'block').includes('STABILITY'));
@@ -104,6 +109,7 @@ test('ponto: planilha sem padrão, com nome só na primeira linha e horário em 
 test('ponto: turno que passa da meia-noite, tolerância e feriado', () => {
   const punch = (date: string, time: string) => ({person: 'a', kind: 'name' as const, date, time});
   assert.deepEqual(groupDays([punch('2027-01-04', '22:00'), punch('2027-01-05', '05:00')]), [{date: '2027-01-04', marks: ['22:00', '05:00']}]);
+  assert.equal(groupDays([punch('2027-01-04', '17:00'), punch('2027-01-05', '08:00')]).length, 2);
   assert.equal(worked(['22:00', '05:00']), 420); assert.equal(worked(['08:00']), null);
   const rules = {journeyMinutes: 480, workdays: [1, 2, 3, 4, 5], holidays: new Set(['2027-01-01'])};
   const day = (date: string, marks: string[], note?: 'ABSENCE') => ({date, marks, note});
@@ -133,10 +139,31 @@ test('notas: entrada, saída, evento e nota de outra empresa', () => {
 test('PDF: mesmo conteúdo gera os mesmos bytes, com páginas e valores', () => {
   const report = {title: 'Resumo', subtitle: ['Empresa (fictícia)'], columns: [{label: 'Nome', width: 70}, {label: 'Valor', width: 30, right: true}], rows: Array.from({length: 90}, (_, i) => [`Pessoa ${i} – José`, reais(i * 100)]), total: ['Total', '1,00'], footer: 'ORBE'};
   const pdf = reportPdf(report), text = pdf.toString('latin1');
-  assert.ok(pdf.equals(reportPdf(report))); assert.ok(text.startsWith('%PDF-1.4')); assert.match(text, /\/Count 2/); assert.ok(text.includes('Empresa \\(fictícia\\)'));
+  assert.ok(pdf.equals(reportPdf(report))); assert.ok(text.startsWith('%PDF-1.4')); assert.match(text, /\/Count 3/); assert.ok(text.includes('Empresa \\(fictícia\\)'));
   const start = Number(/startxref\n(\d+)/.exec(text)![1]); assert.equal(text.slice(start, start + 4), 'xref');
   assert.equal(reais(-123456789n), '-1.234.567,89'); assert.equal(reais(5), '0,05');
 });
 test('feriados nacionais móveis e fixos', () => {
   assert.ok(nationalHolidays(2027).has('2027-03-26')); assert.ok(nationalHolidays(2026).has('2026-04-03')); assert.ok(nationalHolidays(2026).has('2026-11-20'));
+});
+
+test('ZIP de notas: usa só os XMLs, pelo nome, e recusa o que não é seguro abrir', async () => {
+  const zip = (files: Record<string, string>) => Buffer.from(zipSync(Object.fromEntries(Object.entries(files).map(([name, text]) => [name, strToU8(text)]))));
+  const read = await xmlFiles(zip({'dezembro/nota1.XML': '<a/>', 'nota2.xml': '<b/>', 'leia.txt': 'x', 'outro.zip': 'x', '__MACOSX/._nota1.xml': 'x'}));
+  assert.deepEqual(read.files.map(f => [f.name, f.bytes.toString()]), [['nota1.XML', '<a/>'], ['nota2.xml', '<b/>']]); assert.equal(read.ignored, 2);
+  const refuse = (raw: Buffer, text: RegExp) => assert.rejects(xmlFiles(raw), error => error instanceof ZipProblem && text.test(error.message));
+  await refuse(zip({'leia.txt': 'x'}), /nenhum XML/); await refuse(Buffer.from('isto não é um zip'), /danificado/); await refuse(zip({'../../fora.xml': '<a/>'}), /danificado/);
+  await refuse(zip({'grande.xml': 'x'.repeat(zipLimits.fileBytes + 1)}), /grandes demais/);
+  await refuse(zip(Object.fromEntries(Array.from({length: zipLimits.notes + 1}, (_, i) => [`${i}.xml`, '<a/>']))), /mais de 500/);
+  // Bit 0 of the flags marks a file with password, in the local header and in the central one.
+  const locked = zip({'nota.xml': '<a/>'}); locked[6]! |= 1; locked[locked.indexOf(Buffer.from('PK\x01\x02', 'latin1')) + 8]! |= 1; await refuse(locked, /senha/);
+  // A size that lies about the content stops the reading.
+  const lying = zip({'nota.xml': '<a/>'.repeat(5000)}); lying.writeUInt32LE(10, lying.indexOf(Buffer.from('PK\x01\x02', 'latin1')) + 24); await refuse(lying, /danificado/);
+});
+test('e-mail do portal: só chama de volta, sem conteúdo do documento, e escapa o nome do escritório', () => {
+  for (const code of ['PORTAL_DIGEST', 'PORTAL_TEAM_DIGEST']) {
+  const {subject, body} = builtInMail[code]!, html = renderTemplate(body, {news: 'Há 2 avisos novos', office: 'A & B <x>', link: 'https://orbe.example/portal'}, escapeHtml);
+  assert.ok(html.includes('A &amp; B &lt;x&gt;') && html.includes('href="https://orbe.example/portal"') && !html.includes('{{')); assert.ok(!/\{\{/.test(subject));
+  assert.deepEqual([...body.matchAll(/{{(\w+)}}/g)].map(m => m[1]), ['news', 'office', 'link']);
+  }
 });

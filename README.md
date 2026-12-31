@@ -62,7 +62,8 @@ O ORBE reúne em um só sistema a rotina de um escritório de contabilidade: not
 | **Escritório** | Comercial, contratos, implantação, carteira, atendimento, qualidade e equipe |
 | **Serviços adicionais** | Financeiro de clientes, IRPF, consultoria, auditoria e projetos |
 | **Tecnologia** | Monitoramento, alertas, base de leis, integrações e relatórios |
-| **Área do cliente** | Solicitações, protocolos, entregas, plano e faturas |
+| **Portal do cliente** | Admissão, férias, rescisão, ponto e lançamentos da folha, documentos em pastas, notas, calendário e notícias |
+| **Atendimento ao cliente** | Análise dos pedidos, publicação de documentos e relatórios, avisos e acessos |
 
 O [catálogo](docs/modules/catalog.json) descreve os 25 módulos e o estágio de cada um. Alguns ainda são parciais.
 
@@ -80,6 +81,7 @@ flowchart LR
     API -. opcional .-> AV[ClamAV]
 ```
 
+- **Cliente separado por empresa.** Quem é da empresa cliente só lê as empresas e os setores liberados, também por regra do banco.
 - **Isolamento em duas camadas.** A API confere o vínculo da pessoa com o escritório, e o PostgreSQL aplica a regra de novo em cada linha (RLS).
 - **Cálculo determinístico.** Os motores usam pacotes de regras versionados, com aprovação e fontes. As mesmas entradas geram o mesmo resultado.
 - **Revisão independente.** Etapas sensíveis exigem aprovação de uma segunda pessoa.
@@ -179,6 +181,7 @@ Use `npx --yes pnpm@12.26.0` no lugar de `pnpm`. Os scripts de infraestrutura ta
 | `pnpm test:sql` | Consultas estáticas no banco migrado |
 | `pnpm test:departments` | Fluxos dos quatro departamentos, com reversão no banco local |
 | `pnpm test:ui` | Login, rotas, abas, consultas e saída, com as aplicações ativas |
+| `pnpm test:portal` | Acesso entre empresas, pedidos e relatórios do portal, em banco temporário |
 | `pnpm test:rag` | Busca nas leis e proteções da IA, em banco temporário |
 | `pnpm homologate:p0-p3` | Validação integrada local, com as portas das aplicações livres |
 | `pnpm backup` | Backup cifrado com teste de restauração |
@@ -191,12 +194,13 @@ Os testes de departamentos usam a API compilada. Os de interface usam o Chrome n
 |---|---|
 | Usar as telas e os menus | [Interface](docs/INTERFACE_E_PAGINA_INICIAL.md) · [Menus e portal](docs/MENUS_E_PORTAL.md) |
 | Configurar empresas por lista, notas ou CNPJ | [Configuração das empresas](docs/CONFIGURACAO_EMPRESAS.md) |
+| Usar o portal e atender os pedidos | [Portal do cliente](docs/PORTAL_DO_CLIENTE.md) |
 | Conferir os códigos das notas | [Análise fiscal por item](docs/ANALISE_FISCAL.md) |
 | Entender os cálculos | [Guia de cálculo](docs/GUIA_CALCULOS.md) · [Regras de 2027](docs/REGRAS_2027.md) · [Aprovação de 2027](docs/APROVACAO_2027.md) · [Auditoria dos motores](docs/AUDITORIA_MOTORES.md) · [Auditoria operacional](docs/AUDITORIA_OPERACIONAL.md) · [Auditoria do código](docs/AUDITORIA_TECNICA.md) |
 | Acompanhar o desempenho, pesquisar leis ou preparar a IA | [Monitoramento, legislação e IA](docs/IA_E_MONITORAMENTO.md) |
 | Fechar uma competência | [Fechamentos](docs/FECHAMENTOS.md) · [Painéis departamentais](docs/PAINEIS_DEPARTAMENTAIS.md) |
 | Conhecer a arquitetura | [Visão geral](docs/architecture/overview.md) · [Decisões](docs/adr) |
-| Revisar acesso e isolamento | [Acesso e carga](docs/ACESSO_E_CARGA.md) · [Matriz das 513 rotas](docs/PERMISSOES_API.tsv) · [Isolamento](docs/security/tenant-isolation.md) |
+| Revisar acesso e isolamento | [Acesso e carga](docs/ACESSO_E_CARGA.md) · [Matriz das 573 rotas](docs/PERMISSOES_API.tsv) · [Isolamento](docs/security/tenant-isolation.md) |
 | Integrar com terceiros | [SIEG Hub](docs/SIEG_HUB.md) · [Pix](docs/PIX_E_HOMOLOGACAO.md) |
 | Homologar obrigações oficiais | [Checklist](docs/official-layouts/P3_OFFICIAL_HOMOLOGATION_CHECKLIST.md) · [Homologação 2026](docs/HOMOLOGACAO_2026.md) |
 | Saber o que falta | [Plano de melhorias](docs/PLANO_MELHORIAS_ORBE.md) · [Limites da validação](docs/VALIDACAO_LOCAL.md) |

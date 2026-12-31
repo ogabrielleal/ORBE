@@ -1,7 +1,10 @@
 Método	Rota	Escopo	Permissões	Plano	Arquivo	Controlador	Função
 DELETE	/modules/:module/:resource/:id	tenant	modules.delete		modules/modules.controller.ts	ModulesController	remove
 DELETE	/tenants/current/client-accounts/:id	tenant	portfolio.delete		portfolio/client-accounts.controller.ts	ClientAccountsController	remove
+DELETE	/tenants/current/client-portal/people/:id	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	revoke
 DELETE	/tenants/current/establishments/:id	tenant	portfolio.delete		portfolio/establishments.controller.ts	EstablishmentsController	remove
+DELETE	/tenants/current/portal-office/events/:id	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	removeEvent
+DELETE	/tenants/current/portal-office/news/:id	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	removeNews
 GET	/admin/platform/integration-settings	platform			admin/platform-admin.controller.ts	PlatformAdminController	settings
 GET	/admin/platform/service-inquiries	platform			admin/platform-admin.controller.ts	PlatformAdminController	inquiries
 GET	/admin/platform/tenants	platform			admin/platform-admin.controller.ts	PlatformAdminController	list
@@ -81,6 +84,23 @@ GET	/tenants/current/calculation-defaults	tenant	engine.rules.read	engine.rules	
 GET	/tenants/current/calculation-defaults/:id/suggestions	tenant	documents.read,engine.rules.read,fiscal.documents.read	department.fiscal,engine.rules	production/company-setup.ts	CompanySetupController	suggestions
 GET	/tenants/current/calculation-defaults/options	tenant	engine.rules.read	engine.rules	engines/calculation-defaults.controller.ts	CalculationDefaultsController	options
 GET	/tenants/current/client-accounts	tenant	portfolio.read		portfolio/client-accounts.controller.ts	ClientAccountsController	list
+GET	/tenants/current/client-portal	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	context
+GET	/tenants/current/client-portal/companies/:company/benefits	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	benefits
+GET	/tenants/current/client-portal/companies/:company/calendar	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	calendar
+GET	/tenants/current/client-portal/companies/:company/employees	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	employees
+GET	/tenants/current/client-portal/companies/:company/files	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	files
+GET	/tenants/current/client-portal/companies/:company/home	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	home
+GET	/tenants/current/client-portal/companies/:company/invoices	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	invoices
+GET	/tenants/current/client-portal/companies/:company/people	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	people
+GET	/tenants/current/client-portal/companies/:company/previous-entries	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	previous
+GET	/tenants/current/client-portal/companies/:company/requests	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	list
+GET	/tenants/current/client-portal/documents/:id/content	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	document
+GET	/tenants/current/client-portal/files/:id/content	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	open
+GET	/tenants/current/client-portal/invoices/:id	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	invoice
+GET	/tenants/current/client-portal/mail	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	mailChoice
+GET	/tenants/current/client-portal/notifications	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	notifications
+GET	/tenants/current/client-portal/requests/:id	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	detail
+GET	/tenants/current/client-portal/requests/:id/candidate	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	candidate
 GET	/tenants/current/company-lookup	tenant	portfolio.write		portfolio/company-lookup.ts	CompanyLookupController	status
 GET	/tenants/current/company-lookup/:cnpj	tenant	portfolio.write		portfolio/company-lookup.ts	CompanyLookupController	find
 GET	/tenants/current/contracts	tenant	contracts.read	contracts.core	admin/foundation.controller.ts	FoundationController	contracts
@@ -168,6 +188,14 @@ GET	/tenants/current/onboarding/go-live-approvals	tenant	onboarding.read	onboard
 GET	/tenants/current/onboarding/projects	tenant	onboarding.read	onboarding.core	admin/foundation.controller.ts	FoundationController	projects
 GET	/tenants/current/onboarding/projects/:id/checklist	tenant	onboarding.read	onboarding.core	admin/foundation.controller.ts	FoundationController	checklist
 GET	/tenants/current/onboarding/projects/:id/migration-batches	tenant	onboarding.read	onboarding.core	admin/foundation.controller.ts	FoundationController	migrationBatches
+GET	/tenants/current/portal-office/companies/:company/settings	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	settings
+GET	/tenants/current/portal-office/events	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	events
+GET	/tenants/current/portal-office/files	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	files
+GET	/tenants/current/portal-office/mail	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	mailSettings
+GET	/tenants/current/portal-office/news	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	news
+GET	/tenants/current/portal-office/publication-rules	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	rules
+GET	/tenants/current/portal-office/requests	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	queue
+GET	/tenants/current/portal-office/requests/:id/options	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	options
 GET	/tenants/current/portal/intake	tenant	portal.intake.read	portal.access	production/portal.controller.ts	PortalController	list
 GET	/tenants/current/portal/intake-options	tenant	portal.intake.read,portfolio.read	portal.access	production/portal.controller.ts	PortalController	options
 GET	/tenants/current/portal/notifications	tenant	portal.intake.read	portal.access	production/portal.controller.ts	PortalController	notifications
@@ -212,6 +240,8 @@ PATCH	/tenants/current/memberships/:userId/status	tenant	identity.manage		admin/
 PATCH	/tenants/current/onboarding/checklist/:id	tenant	onboarding.write	onboarding.core	admin/foundation.controller.ts	FoundationController	updateChecklist
 PATCH	/tenants/current/onboarding/migration-batches/:id	tenant	onboarding.write	onboarding.core	admin/foundation.controller.ts	FoundationController	updateMigrationBatch
 PATCH	/tenants/current/onboarding/projects/:id	tenant	onboarding.write	onboarding.core	admin/foundation.controller.ts	FoundationController	updateProject
+PATCH	/tenants/current/portal-office/benefits/:id	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	toggle
+PATCH	/tenants/current/portal-office/files/:id	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	change
 PATCH	/tenants/current/quality/nonconformities/:id	tenant	quality.nc.write	quality.controls	management/management.controller.ts	QualityController	updateNc
 PATCH	/tenants/current/quality/risks/:id	tenant	quality.risk.write	quality.controls	management/management.controller.ts	QualityController	updateRisk
 PATCH	/tenants/current/settings	tenant	tenant.settings.write		admin/foundation.controller.ts	FoundationController	updateSettings
@@ -312,6 +342,8 @@ POST	/platform/technology/notifications/:id/read	platform			technology/technolog
 POST	/platform/technology/notifications/enqueue	platform			technology/technology.controller.ts	TechnologyController	enqueue
 POST	/platform/technology/notifications/preferences	platform			technology/technology.controller.ts	TechnologyController	preference
 POST	/platform/technology/notifications/templates	platform			technology/technology.controller.ts	TechnologyController	createTemplate
+POST	/public/admission/open	public			portal/portal.controllers.ts	CandidateController	open
+POST	/public/admission/submit	public			portal/portal.controllers.ts	CandidateController	submit
 POST	/public/saas/webhooks/mercado-pago	public			saas/saas-billing.controller.ts	SaasWebhookController	mercadoPago
 POST	/public/service-inquiries	public			admin/service-inquiries.controller.ts	ServiceInquiriesController	submit
 POST	/tenants/current/billing/addons	tenant	billing.manage		saas/saas-billing.controller.ts	SaasPartnerController	addAddon
@@ -324,6 +356,19 @@ POST	/tenants/current/billing/payment-methods/:id/revoke	tenant	billing.manage		
 POST	/tenants/current/billing/pix/cancel	tenant	billing.manage		saas/saas-billing.controller.ts	SaasPartnerController	stopPix
 POST	/tenants/current/billing/usage	tenant	billing.usage.write		saas/saas-billing.controller.ts	SaasPartnerController	usageEvent
 POST	/tenants/current/client-accounts	tenant	portfolio.write		portfolio/client-accounts.controller.ts	ClientAccountsController	create
+POST	/tenants/current/client-portal/companies/:company/attachments	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	attach
+POST	/tenants/current/client-portal/companies/:company/check	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	check
+POST	/tenants/current/client-portal/companies/:company/files	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	upload
+POST	/tenants/current/client-portal/companies/:company/people	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	invite
+POST	/tenants/current/client-portal/companies/:company/requests	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	create
+POST	/tenants/current/client-portal/companies/:company/time-file	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	timeFile
+POST	/tenants/current/client-portal/companies/:company/time-file/suggestion	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	suggest
+POST	/tenants/current/client-portal/companies/:company/zip	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	zip
+POST	/tenants/current/client-portal/files/:id/actions	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	act
+POST	/tenants/current/client-portal/notifications/:id/read	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	read
+POST	/tenants/current/client-portal/requests/:id/cancel	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	cancel
+POST	/tenants/current/client-portal/requests/:id/candidate	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	link
+POST	/tenants/current/client-portal/requests/:id/messages	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	message
 POST	/tenants/current/contracts	tenant	contracts.write	contracts.core	admin/foundation.controller.ts	FoundationController	createContract
 POST	/tenants/current/contracts/:id/establishments	tenant	contracts.write	contracts.core	admin/foundation.controller.ts	FoundationController	linkEstablishment
 POST	/tenants/current/contracts/:id/services	tenant	contracts.write	contracts.core	admin/foundation.controller.ts	FoundationController	addContractService
@@ -486,6 +531,14 @@ POST	/tenants/current/onboarding/go-live-approvals/:id/decision	tenant	onboardin
 POST	/tenants/current/onboarding/projects	tenant	onboarding.write	onboarding.core	admin/foundation.controller.ts	FoundationController	createProject
 POST	/tenants/current/onboarding/projects/:id/go-live	tenant	onboarding.write	onboarding.core	admin/foundation.controller.ts	FoundationController	requestGoLive
 POST	/tenants/current/onboarding/projects/:id/migration-batches	tenant	onboarding.write	onboarding.core	admin/foundation.controller.ts	FoundationController	migrationBatch
+POST	/tenants/current/portal-office/companies/:company/benefits	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	addBenefit
+POST	/tenants/current/portal-office/companies/:company/files	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	upload
+POST	/tenants/current/portal-office/companies/:company/import-notes	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	importNotes
+POST	/tenants/current/portal-office/events	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	addEvent
+POST	/tenants/current/portal-office/files/:id/import	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	importNote
+POST	/tenants/current/portal-office/news	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	addNews
+POST	/tenants/current/portal-office/reports	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	generate
+POST	/tenants/current/portal-office/requests/:id/decision	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	decide
 POST	/tenants/current/portal/intake	tenant	portal.intake.write	portal.access	production/portal.controller.ts	PortalController	create
 POST	/tenants/current/portal/notifications/:id/read	tenant	portal.intake.read	portal.access	production/portal.controller.ts	PortalController	markRead
 POST	/tenants/current/quality/actions	tenant	quality.actions.write	quality.controls	management/management.controller.ts	QualityController	action
@@ -509,6 +562,13 @@ POST	/tenants/current/workflow/tasks/:id/dependencies	tenant	workflow.dependency
 POST	/tenants/current/workflow/tasks/:id/transitions	tenant	workflow.transition	workflow.core	production/workflow.controller.ts	WorkflowController	transition
 PUT	/tenants/current/calculation-defaults	tenant	engine.rules.read	engine.rules	engines/calculation-defaults.controller.ts	CalculationDefaultsController	save
 PUT	/tenants/current/calculation-defaults/batch	tenant	engine.rules.read	engine.rules	engines/calculation-defaults.controller.ts	CalculationDefaultsController	saveBatch
+PUT	/tenants/current/client-portal/mail	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	setMailChoice
+PUT	/tenants/current/client-portal/requests/:id	tenant	portal.client.use	portal.access	portal/portal.controllers.ts	ClientPortalController	update
 PUT	/tenants/current/establishments/:id/accounting-profile	tenant	portfolio.write		portfolio/profiles.controller.ts	ProfilesController	accounting
 PUT	/tenants/current/establishments/:id/payroll-profile	tenant	portfolio.write		portfolio/profiles.controller.ts	ProfilesController	payroll
 PUT	/tenants/current/establishments/:id/tax-profile	tenant	portfolio.write		portfolio/profiles.controller.ts	ProfilesController	tax
+PUT	/tenants/current/portal-office/companies/:company/settings	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	setSettings
+PUT	/tenants/current/portal-office/mail	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	setMail
+PUT	/tenants/current/portal-office/mail/mine	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	setMyMail
+PUT	/tenants/current/portal-office/mail/people/:user	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	setMailSectors
+PUT	/tenants/current/portal-office/publication-rules	tenant	portal.client.manage	portal.access	portal/portal.controllers.ts	PortalOfficeController	setRule

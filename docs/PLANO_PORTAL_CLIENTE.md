@@ -1,6 +1,6 @@
 # Plano do portal do cliente
 
-Planejamento de 30/12/2026. Nada deste plano foi implementado. As regras trabalhistas precisam da validação da equipe de Pessoal; o tratamento de dados pessoais, de Segurança, Jurídico e Compliance.
+Planejamento de 30/12/2026. As cinco etapas foram implementadas no mesmo dia, e depois as notas em ZIP, a repetição do mês anterior e os avisos por e-mail aos clientes e à equipe; o [guia do portal](PORTAL_DO_CLIENTE.md) descreve o que existe e o que ficou de fora. A tabela **Ponto de partida** mostra a situação anterior. As regras trabalhistas precisam da validação da equipe de Pessoal; o tratamento de dados pessoais, de Segurança, Jurídico e Compliance.
 
 ## Ponto de partida
 

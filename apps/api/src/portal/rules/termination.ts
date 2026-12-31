@@ -59,8 +59,11 @@ export function previewTermination(input: Termination, facts: {admission: string
     add('SALARY', 'Saldo de salário', `${worked} dias`, salaryBalance(salary, worked, 30, monthDays), 'MONTHLY', all);
     if (paid) add('NOTICE', 'Aviso-prévio indenizado', deal ? `metade de ${paid} dias` : `${paid} dias`, roundRatio(salary * BigInt(paid), deal ? 60n : 30n), 'MONTHLY', {...none, fgts: true});
     if (reason !== 'CAUSE') {
-      const year = end.slice(0, 4) + '-01-01', months = thirteenthMonths(facts.admission > year ? facts.admission : year, projected);
-      add('THIRTEENTH', '13º proporcional', `${months}/12`, roundRatio(salary * BigInt(months), 12n), 'THIRTEENTH', all);
+      // The notice may end in the next year, which opens a second 13th salary.
+      for (let year = Number(end.slice(0, 4)); year <= Number(projected.slice(0, 4)); year++) {
+        const from = `${year}-01-01`, to = `${year}-12-31`, months = thirteenthMonths(facts.admission > from ? facts.admission : from, projected < to ? projected : to);
+        add('THIRTEENTH', `13º de ${year}`, `${months}/12`, roundRatio(salary * BigInt(months), 12n), 'THIRTEENTH', all);
+      }
       const vacation = vacationMonths(facts.admission, projected);
       add('VACATION', 'Férias proporcionais + 1/3', `${vacation}/12`, roundRatio(salary * BigInt(vacation) * 4n, 36n), 'EXEMPT', none);
     }

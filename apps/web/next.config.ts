@@ -15,7 +15,8 @@ const nextConfig: NextConfig = {
     ]}];
   },
   async redirects(){
-    return [{source:'/',has:[{type:'query',key:'modules',value:'all'}],destination:'/inicio?modules=all',permanent:false}];
+    return [{source:'/portal',has:[{type:'query',key:'view',value:'(request|notifications|protocols|deliveries)'}],destination:'/protocolos',permanent:false},
+      {source:'/',has:[{type:'query',key:'modules',value:'all'}],destination:'/inicio?modules=all',permanent:false}];
   },
   transpilePackages: ['@orbe/contracts', '@orbe/ui']
 };

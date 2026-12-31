@@ -9,7 +9,7 @@ process.loadEnvFile(resolve(root, '.env'));
 const app = resolve(root, 'apps/web/app');
 const routes = readdirSync(app, {recursive:true})
   .filter(file => file.endsWith('page.tsx'))
-  .map(file => '/' + relative(app, dirname(resolve(app, file))).replaceAll('\\','/')).sort();
+  .map(file => '/' + relative(app, dirname(resolve(app, file))).replaceAll('\\','/')).filter(route => route !== '/admissao').sort(); // the candidate page has no menu or sign-in: check-portal-ui.mjs
 const origin = 'http://localhost:3000';
 const api = 'http://localhost:3001/api/v1';
 const channel = process.env.ORBE_BROWSER || (existsSync('C:/Program Files/Google/Chrome/Application/chrome.exe') ? 'chrome' : undefined);

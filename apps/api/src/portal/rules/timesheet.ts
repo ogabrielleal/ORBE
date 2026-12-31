@@ -89,7 +89,7 @@ export function suggestMapping(rows: string[][]): Mapping | null {
   const header = rows[top]!.map(flat), find = (pattern: RegExp) => header.findIndex(h => pattern.test(h));
   const byCpf = find(/\bcpf\b/), byCode = find(/\b(matricula|codigo|cod|chapa|registro)\b/), byName = find(/\b(nome|funcionario|colaborador|empregado)\b/);
   const person = byCpf >= 0 ? byCpf : byCode >= 0 ? byCode : byName, date = find(/\b(data|dia)\b/);
-  const marks = header.flatMap((h, i) => i !== date && i !== person && /\b(entrada|saida|ent|sai|hora|horario|batida|batidas|marcacao|marcacoes|e\d|s\d)\b/.test(h) && !/\b(total|extra|extras|falta|faltas|atraso|saldo|noturn\w*|trabalhad\w*|previst\w*|normais)\b/.test(h) ? [i] : []);
+  const marks = header.flatMap((h, i) => i !== date && i !== person && /\b(entrada|saida|volta|retorno|almoco|ent|sai|hora|horario|batida|batidas|marcacao|marcacoes|e\d|s\d)\b/.test(h) && !/\b(total|extra|extras|falta|faltas|atraso|saldo|noturn\w*|trabalhad\w*|previst\w*|normais)\b/.test(h) ? [i] : []);
   if (person < 0 || date < 0) return null;
   const both = marks.length ? marks : [date];
   return {headerRow: top, person, personKind: person === byCpf ? 'cpf' : person === byCode ? 'code' : 'name', date,
@@ -142,7 +142,7 @@ export const timesheetSchema = z.object({
 export type Timesheet = z.output<typeof timesheetSchema>;
 export type Day = z.output<typeof daySchema>;
 
-/** Groups the clock-ins by day. A shift that ends after midnight stays on the day it started. */
+/** Groups the clock-ins by day. A shift that ends after midnight stays on the day it started, unless the gap is too long to be a shift. */
 export function groupDays(punches: Punch[]): Day[] {
   const days = new Map<string, string[]>();
   for (const {date, time} of punches) { const list = days.get(date) ?? []; if (!list.includes(time)) list.push(time); days.set(date, list); }
@@ -150,7 +150,7 @@ export function groupDays(punches: Punch[]): Day[] {
   for (const date of sorted) {
     const list = days.get(date)!; list.sort();
     const next = days.get(addDays(date, 1)); next?.sort();
-    if (list.length % 2 && next && next.length % 2 && next[0]! < '12:00' && minutes(list.at(-1)!) >= 16 * 60) list.push(next.shift()!);
+    if (list.length % 2 && next && next.length % 2 && next[0]! < '12:00' && minutes(list.at(-1)!) >= 16 * 60 && minutes(next[0]!) + 1440 - minutes(list.at(-1)!) <= 12 * 60) list.push(next.shift()!);
   }
   return sorted.map(date => ({date, marks: days.get(date)!})).filter(day => day.marks.length);
 }

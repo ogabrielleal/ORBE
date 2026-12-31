@@ -8,6 +8,8 @@
   },
   "scripts": {
     "test:access": "pnpm --filter @orbe/api build && node scripts/check-sieg-disposable.mjs --access",
+    "test:portal": "pnpm --filter @orbe/api build && node scripts/check-sieg-disposable.mjs --portal",
+    "test:portal:ui": "node scripts/check-portal-ui.mjs",
     "test:rag": "pnpm --filter @orbe/api build && node scripts/check-sieg-disposable.mjs --rag",
     "test:monitoring:ui": "node scripts/check-monitoring-ui.mjs",
     "ai:trial": "pnpm --filter @orbe/api build && node scripts/check-sieg-disposable.mjs --ai",

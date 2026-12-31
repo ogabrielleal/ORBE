@@ -3,10 +3,12 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { apiRequest } from '../lib/api';
 import { useAuth } from './auth-provider';
+import { noteMemberships } from '../lib/client-mode';
 
-type Membership = { tenantId:string; legalName:string };
+export type Membership = { tenantId:string; legalName:string; client?:boolean };
 
-export function ProductionWorkspace({children, switchDisabled=false, confirmSwitch}: {children:(tenant:string)=>ReactNode;switchDisabled?:boolean;confirmSwitch?:()=>boolean}) {
+/** `quiet` hides the office when there is only one, and `empty` replaces the message shown without any office. */
+export function ProductionWorkspace({children, switchDisabled=false, confirmSwitch, quiet, empty}: {children:(tenant:string)=>ReactNode;switchDisabled?:boolean;confirmSwitch?:()=>boolean;quiet?:boolean;empty?:ReactNode}) {
   const auth = useAuth();
   const [members, setMembers] = useState<Membership[] | null>(null);
   const [tenant, setTenant] = useState('');
@@ -18,6 +20,7 @@ export function ProductionWorkspace({children, switchDisabled=false, confirmSwit
       try {
         const me = await apiRequest<{memberships:Membership[]}>('/me', await auth.getAccessToken());
         if (active) {
+          noteMemberships(me.memberships);
           setMembers(me.memberships);
           const saved = localStorage.getItem('orbe.activeTenant');
           setTenant(me.memberships.find(m => m.tenantId === saved)?.tenantId ?? me.memberships[0]?.tenantId ?? '');
@@ -32,10 +35,10 @@ export function ProductionWorkspace({children, switchDisabled=false, confirmSwit
 
   if (error) return <p className="production-error" role="alert">{error}</p>;
   if (!members) return <p role="status">Carregando escritórios…</p>;
-  if (!members.length) return <p>Nenhum escritório vinculado ao usuário.</p>;
+  if (!members.length) return <>{empty ?? <p>Nenhum escritório vinculado ao usuário.</p>}</>;
 
   return <>
-    <section className="production-toolbar">
+    {(!quiet || members.length > 1) && <section className="production-toolbar">
       <label>Escritório
         <select value={tenant} disabled={switchDisabled} onChange={event => {
           if (switchDisabled || (confirmSwitch && !confirmSwitch())) return;
@@ -45,7 +48,7 @@ export function ProductionWorkspace({children, switchDisabled=false, confirmSwit
           {members.map(member => <option key={member.tenantId} value={member.tenantId}>{member.legalName}</option>)}
         </select>
       </label>
-    </section>
+    </section>}
     {/* A new office must start with clean forms, results and file inputs. */}
     <Fragment key={tenant}>{children(tenant)}</Fragment>
   </>;

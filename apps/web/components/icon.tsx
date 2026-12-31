@@ -21,9 +21,15 @@ const paths = {
   search:'M17.5 10.5a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM16 16l5 5',
   close:'M6 6l12 12M18 6 6 18',
   exit:'M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5',
+  calendar:'M4 5h16v16H4zM4 10h16M8 3v4m8-4v4M8 14h2m4 0h2m-8 3h2',
+  bell:'M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2Zm4 5h4',
+  upload:'M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4',
+  clock:'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+  back:'m15 6-6 6 6 6',
   check:'m4 6 2 2 4-4m3 3h7M4 16l2 2 4-4m3 3h7',
   settings:'M4 7h4m5 0h7M4 17h7m5 0h4M13 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm3 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z'
 };
-export function Icon({name,size=19}:{name:keyof typeof paths;size?:number}){
+export type IconName=keyof typeof paths;
+export function Icon({name,size=19}:{name:IconName;size?:number}){
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>;
 }

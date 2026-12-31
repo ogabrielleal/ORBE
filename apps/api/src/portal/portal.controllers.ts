@@ -10,9 +10,10 @@ import type { AuthenticatedRequest } from '../common/interfaces/authenticated-re
 import { DATABASE_POOL } from '../database/database.constants.js';
 import { PayrollPiiCryptoService } from '../engines/payroll/pii-crypto.service.js';
 import { ProductionService } from '../production/production.service.js';
-import { inviteSchema, month, parse, PortalService, uploadSchema, uuid } from './portal.service.js';
+import { attachmentSchema, inviteSchema, month, parse, PortalService, sectors, uploadSchema, uuid, zipSchema } from './portal.service.js';
 import { changeRequestSchema, checkSchema, draftSchema, PortalRequestsService } from './portal-requests.service.js';
 import { benefitSchema, eventSchema, fileChangeSchema, generateSchema, newsSchema, PortalOfficeService, publishSchema, ruleSchema } from './portal-office.service.js';
+import { PortalMailService } from './portal-mail.service.js';
 import { candidateSchema } from './rules/admission.js';
 
 type User = AuthenticatedRequest;
@@ -26,14 +27,19 @@ const content = (file: {fileName: string; mediaType: string; sha256: string; byt
 @RequireFeatures('portal.access')
 @Controller('tenants/current/client-portal')
 export class ClientPortalController {
-  constructor(private readonly portal: PortalService, private readonly requests: PortalRequestsService, private readonly production: ProductionService) {}
+  constructor(private readonly portal: PortalService, private readonly requests: PortalRequestsService, private readonly production: ProductionService, private readonly mail: PortalMailService) {}
   @Get() @RequirePermissions('portal.client.use') context() { return this.portal.context(); }
   @Get('notifications') @RequirePermissions('portal.client.use') notifications() { return this.production.listNotifications(50); }
   @Post('notifications/:id/read') @RequirePermissions('portal.client.use') read(@Param('id') id: string) { return this.production.markNotificationRead(parse(uuid, id)); }
+  @Get('mail') @RequirePermissions('portal.client.use') mailChoice(@Req() req: User) { return this.mail.preference(req.user!.id, 'clients'); }
+  @Put('mail') @RequirePermissions('portal.client.use') setMailChoice(@Req() req: User, @Body() body: unknown) { return this.mail.setPreference(req.user!.id, 'clients', parse(z.object({enabled: z.boolean()}).strict(), body).enabled); }
   @Get('companies/:company/home') @RequirePermissions('portal.client.use') home(@Param('company') company: string) { return this.portal.home(company); }
   @Get('companies/:company/calendar') @RequirePermissions('portal.client.use') calendar(@Param('company') company: string, @Query('from') from: string, @Query('to') to: string) { return this.portal.calendar(company, from, to); }
   @Get('companies/:company/files') @RequirePermissions('portal.client.use') files(@Param('company') company: string, @Query('year') year?: string) { return this.portal.files(company, {year: year || undefined}); }
   @Post('companies/:company/files') @RequirePermissions('portal.client.use') upload(@Req() req: User, @Param('company') company: string, @Body() body: unknown) { return this.portal.addFile(req.user!.id, company, parse(uploadSchema, body)); }
+  @Post('companies/:company/zip') @RequirePermissions('portal.client.use') zip(@Req() req: User, @Param('company') company: string, @Body() body: unknown) { return this.portal.addZip(req.user!.id, company, parse(zipSchema, body)); }
+  /** Attachment of a request. It only appears in the request, not in the folders. */
+  @Post('companies/:company/attachments') @RequirePermissions('portal.client.use') attach(@Req() req: User, @Param('company') company: string, @Body() body: unknown) { return this.portal.attach(req.user!.id, company, parse(attachmentSchema, body)); }
   @Get('files/:id/content') @RequirePermissions('portal.client.use') async open(@Req() req: User, @Param('id') id: string) { return content(await this.portal.openFile(req.user!.id, id)); }
   @Post('files/:id/actions') @RequirePermissions('portal.client.use') act(@Req() req: User, @Param('id') id: string, @Body() body: unknown) { return this.portal.act(req.user!.id, id, parse(act, body)); }
   @Get('documents/:id/content') @RequirePermissions('portal.client.use') async document(@Param('id') id: string) { return content(await this.portal.openDocument(id)); }
@@ -46,6 +52,7 @@ export class ClientPortalController {
   @Post('companies/:company/check') @RequirePermissions('portal.client.use') async check(@Param('company') company: string, @Body() body: unknown) {
     const {checks, result} = await this.requests.check(company, parse(checkSchema, body)); return {checks, details: result};
   }
+  @Get('companies/:company/previous-entries') @RequirePermissions('portal.client.use') previous(@Param('company') company: string, @Query('competence') competence: string) { return this.requests.previousEntries(company, parse(month, competence)); }
   @Post('companies/:company/time-file') @RequirePermissions('portal.client.use') timeFile(@Param('company') company: string, @Body() body: unknown) { return this.requests.readTime(company, parse(timeFile, body)); }
   @Post('companies/:company/time-file/suggestion') @RequirePermissions('portal.client.use') suggest(@Param('company') company: string, @Body() body: unknown) { return this.requests.suggestTime(company, parse(timeFile, body).documentId); }
   @Get('companies/:company/people') @RequirePermissions('portal.client.use') people(@Param('company') company: string) { return this.portal.people(company); }
@@ -62,7 +69,12 @@ export class ClientPortalController {
 @RequireFeatures('portal.access')
 @Controller('tenants/current/portal-office')
 export class PortalOfficeController {
-  constructor(private readonly office: PortalOfficeService, private readonly requests: PortalRequestsService) {}
+  constructor(private readonly office: PortalOfficeService, private readonly requests: PortalRequestsService, private readonly mail: PortalMailService) {}
+  @Get('mail') @RequirePermissions('portal.client.manage') mailSettings(@Req() req: User) { return this.mail.settings(req.user!.id); }
+  @Put('mail') @RequirePermissions('portal.client.manage') setMail(@Req() req: User, @Body() body: unknown) { const {audience, mode} = parse(z.object({audience: z.enum(['clients', 'team']), mode: z.enum(['off', 'soon', 'daily'])}).strict(), body); return this.mail.setMode(req.user!.id, audience, mode); }
+  @Put('mail/people/:user') @RequirePermissions('portal.client.manage') setMailSectors(@Req() req: User, @Param('user') user: string, @Body() body: unknown) { return this.mail.setSectors(req.user!.id, parse(uuid, user), parse(z.object({sectors: z.array(z.enum(sectors)).min(1, 'Escolha pelo menos um setor.').max(5)}).strict(), body).sectors); }
+  /** Choice of the person who is signed in, only about the messages to the team. */
+  @Put('mail/mine') @RequirePermissions('portal.client.manage') setMyMail(@Req() req: User, @Body() body: unknown) { return this.mail.setPreference(req.user!.id, 'team', parse(z.object({enabled: z.boolean()}).strict(), body).enabled); }
   @Get('requests') @RequirePermissions('portal.client.manage') queue(@Query('status') status?: string) { return this.requests.queue(status ? parse(z.enum(['sent', 'review', 'information', 'approved', 'rejected', 'cancelled']), status) : undefined); }
   @Get('requests/:id/options') @RequirePermissions('portal.client.manage') options(@Param('id') id: string) { return this.requests.options(id); }
   @Post('requests/:id/decision') @RequirePermissions('portal.client.manage') decide(@Req() req: User, @Param('id') id: string, @Body() body: unknown) { return this.requests.decide(req.user!.id, id, parse(decision, body)); }
@@ -79,6 +91,7 @@ export class PortalOfficeController {
   @Post('companies/:company/files') @RequirePermissions('portal.client.manage') upload(@Req() req: User, @Param('company') company: string, @Body() body: unknown) { return this.office.upload(req.user!.id, company, parse(publishSchema, body)); }
   @Patch('files/:id') @RequirePermissions('portal.client.manage') change(@Req() req: User, @Param('id') id: string, @Body() body: unknown) { return this.office.change(req.user!.id, id, parse(fileChangeSchema, body)); }
   @Post('files/:id/import') @RequirePermissions('portal.client.manage') importNote(@Req() req: User, @Param('id') id: string) { return this.office.importNote(req.user!.id, id); }
+  @Post('companies/:company/import-notes') @RequirePermissions('portal.client.manage') importNotes(@Req() req: User, @Param('company') company: string) { return this.office.importNotes(req.user!.id, company); }
   @Get('companies/:company/settings') @RequirePermissions('portal.client.manage') settings(@Param('company') company: string) { return this.office.settings(company); }
   @Put('companies/:company/settings') @RequirePermissions('portal.client.manage') setSettings(@Req() req: User, @Param('company') company: string, @Body() body: unknown) { return this.office.setPayrollDay(req.user!.id, company, parse(z.object({payrollDay: z.number().int().min(1).max(28)}).strict(), body).payrollDay); }
   @Post('companies/:company/benefits') @RequirePermissions('portal.client.manage') addBenefit(@Req() req: User, @Param('company') company: string, @Body() body: unknown) { return this.office.addBenefit(req.user!.id, company, parse(benefitSchema, body)); }

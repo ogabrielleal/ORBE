@@ -2,6 +2,7 @@ import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import nodemailer, { type Transporter } from 'nodemailer';
 import { TenantDatabaseService } from '../database/tenant-database.service.js';
 import { env } from '../config/env.js';
+import { builtInMail } from './mail-templates.js';
 
 interface Delivery { id: string; event_id: string; channel: 'email' | 'in_app'; attempts: number }
 interface Message { to: string; subject: string; html: string }
@@ -91,11 +92,11 @@ export class NotificationWorkerService implements OnModuleInit, OnModuleDestroy 
     if (!env.ORBE_SMTP_HOST || !env.ORBE_SMTP_FROM || !event.email) throw new Error('SMTP or recipient email is not configured.');
     const template = event.template_code ? (await this.db.query<{ subject_template: string | null; body_template: string | null }>(
       `SELECT subject_template,body_template FROM notifications.templates WHERE code=$1 AND channel='email' AND active=true`, [event.template_code])).rows[0] : undefined;
-    const payload = event.payload ?? {};
+    const payload = event.payload ?? {}, standard = builtInMail[event.template_code ?? ''], subject = template?.subject_template ?? standard?.subject, body = template?.body_template ?? standard?.body;
     return {
       to: event.email,
-      subject: template?.subject_template ? renderTemplate(template.subject_template, payload) : `ORBE: ${event.event_type}`,
-      html: template?.body_template ? renderTemplate(template.body_template, payload, escapeHtml) : '<p>Você possui uma nova notificação no ORBE.</p>'
+      subject: subject ? renderTemplate(subject, payload) : `ORBE: ${event.event_type}`,
+      html: body ? renderTemplate(body, payload, escapeHtml) : '<p>Você possui uma nova notificação no ORBE.</p>'
     };
   }
 

@@ -2,12 +2,13 @@
 
 import { Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from './auth-provider';
 import { Icon } from './icon';
 import { activeModule, clientGroup, groups, hasViews, modules, selectedView, views,
   type ModuleId, type WithViews, type View } from '../lib/navigation';
 import { enterScreen, leaveScreen } from '../lib/web-times';
+import { useClientOnly } from '../lib/client-mode';
 import { ModuleSearch } from './module-search';
 import s from './workspace.module.css';
 
@@ -57,7 +58,10 @@ function Navigation({children}:{children:ReactNode}){
   const search=useRef<HTMLDialogElement>(null);
   const [open,setOpen]=useState(false);
   const current=activeModule(path,query);
-  const customer=current==='portal'||current==='billing';
+  const customer=current==='portal'||current==='billing'||current==='orders';
+  // Someone of a client company only has the portal: no internal menu, search or start page.
+  const clientOnly=useClientOnly()&&auth.authenticated, router=useRouter();
+  useEffect(()=>{if(clientOnly&&current&&current!=='portal'&&current!=='services')router.replace(modules.portal.href);},[clientOnly,current,router]);
   const department=current==='fiscal'||current==='accounting'||current==='payroll';
   const close=()=>{drawer.current?.close();search.current?.close();};
   // Before the effects of the page, which start the first requests.
@@ -86,29 +90,29 @@ function Navigation({children}:{children:ReactNode}){
     return ()=>window.removeEventListener('keydown',keys);
   },[]);
   if(!auth.authenticated)return <>{children}</>;
-  return <div className={department?s.full:s.layout}>
+  return <div className={department||clientOnly?s.full:s.layout}>
     <a className={s.skip} href="#main-area">Ir ao conteúdo</a>
     <header className={s.bar}>
-      <Link className={s.logo} href={customer?'/portal':modules.home.href} aria-label={customer?'ORBE · Portal do cliente':'ORBE · Início'}>
+      <Link className={s.logo} href={customer||clientOnly?'/portal':modules.home.href} aria-label={customer?'ORBE · Portal do cliente':'ORBE · Início'}>
         <img width="98" height="40" alt="ORBE" src="/orbe-logo.png"/>
       </Link>
-      <button className={s.toggle} aria-expanded={open} aria-controls="modules" onClick={()=>{drawer.current?.showModal();setOpen(true);}}>
+      {!clientOnly&&<><button className={s.toggle} aria-expanded={open} aria-controls="modules" onClick={()=>{drawer.current?.showModal();setOpen(true);}}>
         <Icon name="menu"/>Módulos
       </button>
       <button className={s.search} aria-label="Buscar módulo ou ação" aria-haspopup="dialog" onClick={()=>search.current?.showModal()}>
         <Icon name="search"/><span>Buscar módulo ou ação</span><kbd>Ctrl K</kbd>
       </button>
-      {(department||customer)&&<Link href={modules.home.href} className={s.start}><Icon name="home" size={17}/>Início</Link>}
+      {(department||customer)&&<Link href={modules.home.href} className={s.start}><Icon name="home" size={17}/>Início</Link>}</>}
       <button className={s.exit} onClick={()=>void auth.logout()}><Icon name="exit" size={18}/>Sair</button>
     </header>
-    {!department&&<aside className={s.rail}><Menu customer={customer} current={current}/></aside>}
+    {!department&&!clientOnly&&<aside className={s.rail}><Menu customer={customer} current={current}/></aside>}
     <dialog ref={drawer} id="modules" className={s.drawer} aria-label="Módulos" onClose={()=>setOpen(false)}
       onClick={e=>{if(e.target===drawer.current)close();}}>
       <div><div className={s.drawerHead}>Módulos{customer&&<Link className={s.back} onClick={close} href={modules.home.href}>Início</Link>}<button onClick={close} aria-label="Fechar menu"><Icon name="close"/></button></div>
         {open&&<Menu customer={customer} current={current} close={close}/>}
       </div>
     </dialog>
-    <ModuleSearch dialog={search} customer={customer}/>
+    {!clientOnly&&<ModuleSearch dialog={search} customer={customer}/>}
     <div className={s.content} id="main-area" tabIndex={-1}>{children}</div>
   </div>;
 }

@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
 import { OfficialIntegrationsService } from '../official/official-integrations.service.js';
 import { isDate } from './rules/common.js';
@@ -121,6 +121,18 @@ export class PortalOfficeService {
     const result = await this.official.importFiscalXml(user, {establishmentId: file.establishmentId, sourceDocumentId: file.documentId}) as Record<string, unknown>;
     await this.db.query('UPDATE portal.files SET imported_at=now() WHERE tenant_id=$1 AND id=$2', [this.tenant, id]);
     return {imported: true, status: result.status ?? null};
+  }
+
+  /** Every note of the company still waiting. One with a problem stays in the list, with the reason. */
+  async importNotes(user: string, companyId: string) {
+    await this.portal.company(companyId);
+    const waiting = (await this.db.query<{id: string; title: string}>(`SELECT id,title FROM portal.files WHERE tenant_id=$1 AND establishment_id=$2 AND sector='FISCAL' AND origin='client' AND kind IN ('NFE','NFCE','NFSE','CTE') AND removed_at IS NULL AND imported_at IS NULL ORDER BY created_at,id LIMIT 201`, [this.tenant, companyId])).rows;
+    let imported = 0; const failed: {name: string; text: string}[] = [];
+    for (const note of waiting.slice(0, 200)) {
+      try { await this.db.savepoint(() => this.importNote(user, note.id)); imported++; }
+      catch (error) { if (!(error instanceof HttpException)) throw error; failed.push({name: note.title, text: error.message}); }
+    }
+    return {imported, failed, more: waiting.length > 200};
   }
 
   async settings(companyId: string) {

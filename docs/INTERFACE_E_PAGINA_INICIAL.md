@@ -6,9 +6,9 @@
 |---|---|
 | [Página inicial](http://localhost:3000/) e [Serviços](http://localhost:3000/servicos) | Conhecer o ORBE, ver as demonstrações e pedir uma proposta. |
 | [Início do ERP](http://localhost:3000/inicio) | Acessar os departamentos, a busca e o fechamento com a conta do escritório. |
-| [Portal do cliente](http://localhost:3000/portal) | Enviar solicitações e acompanhar protocolos e entregas. |
+| [Portal do cliente](http://localhost:3000/portal) | Pedidos do Pessoal, documentos, notas, calendário e notícias da empresa. Veja o [guia](PORTAL_DO_CLIENTE.md). |
 
-O botão **Entrar** leva ao ERP. O favorito antigo `/?modules=all` redireciona para `/inicio?modules=all`. O [mapa de menus](MENUS_E_PORTAL.md) e o [inventário](INVENTARIO_TELAS.md) detalham as 14 rotas.
+O botão **Entrar** leva ao ERP. O favorito antigo `/?modules=all` redireciona para `/inicio?modules=all`. O [mapa de menus](MENUS_E_PORTAL.md) e o [inventário](INVENTARIO_TELAS.md) detalham as rotas.
 
 ## Como trabalhar nas telas
 
@@ -17,7 +17,7 @@ O botão **Entrar** leva ao ERP. O favorito antigo `/?modules=all` redireciona p
 | Localizar um cliente | Em **Administração → Carteira de clientes**, pesquise parte do nome, combine com **Situação** quando houver mais de uma e clique na linha. O popup mostra todos os dados e o botão **Alterar**. |
 | Localizar um processo | Em **Todos os processos**, escolha a área ou **Todos**. Digite palavras como `rescisao ferias` em **Buscar processo**. Confira o formulário antes de executar. |
 | Informar um arquivo | Em **Obrigações oficiais**, escolha o estabelecimento e o documento disponível. Ao mudar a empresa, selecione o arquivo novamente. **Informar ID** permite preencher a referência diretamente. |
-| Confirmar uma entrega | Em **Portal do cliente → Entregas**, confira o arquivo e a solicitação antes da confirmação. Use **ID do documento** para consultar a referência técnica. |
+| Confirmar uma entrega | Em **Protocolos e entregas → Entregas**, confira o arquivo e a solicitação antes da confirmação. Use **ID do documento** para consultar a referência técnica. |
 | Conferir uma competência | Nos painéis Fiscal, Contábil e Pessoal, escolha empresa, competência e rotina. Use **Relatórios**, aplique a busca e confira a seleção antes de imprimir ou exportar. |
 
 Os campos têm rótulos, foco visível e indicação de erro. A ação principal vem primeiro e o cancelamento descarta a edição local. Nas tabelas de cadastro, os cabeçalhos ordenam os dados e **Limpar filtros** recupera a ordem inicial. A busca aceita várias palavras fora de ordem, ignora acentos e considera os registros carregados. As listas comuns paginam de dez em dez. Os relatórios preservam a ordem contábil, os totais e a paginação de doze linhas. O CSV contempla todas as linhas filtradas.

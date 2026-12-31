@@ -24,7 +24,7 @@ A verificação recusa políticas ausentes ou conflitantes. Os requisitos de cla
 
 ## Isolamento e operações
 
-O escritório é o limite da autorização já definido no ORBE. Uma empresa é um estabelecimento da carteira. Selecionar uma empresa delimita as consultas que recebem a seleção. A opção de consultar a carteira completa continua disponível para os perfis do escritório. Esta entrega não atribui funcionários a CNPJs individuais. Restrições nominais por CNPJ ainda dependem da definição da carteira permitida por usuário e da cobertura de todas as rotas por esse cadastro.
+O escritório é o limite da autorização já definido no ORBE. Uma empresa é um estabelecimento da carteira. Selecionar uma empresa delimita as consultas que recebem a seleção. A opção de consultar a carteira completa continua disponível para os perfis do escritório. Esta entrega não atribui funcionários do escritório a CNPJs individuais. As pessoas das empresas clientes são limitadas por empresa e setor no [portal](PORTAL_DO_CLIENTE.md). Restrições nominais por CNPJ ainda dependem da definição da carteira permitida por usuário e da cobertura de todas as rotas por esse cadastro.
 
 - **Escritórios.** Um usuário de controle com dois vínculos foi colocado no contexto do segundo escritório. As contas do primeiro ficaram invisíveis, a atualização não atingiu linhas e o PostgreSQL recusou gravar no escritório alheio.
 - **Empresas.** A seleção passou a acompanhar os indicadores, projetos, IRPF e detalhes de lotes de pagamento. Testes cruzados usaram dois estabelecimentos com saldos diferentes. As listas e detalhes de IRPF e projetos foram conferidos separadamente. Os dados gerais de IRPF e BPO no painel respeitam os recursos contratados.

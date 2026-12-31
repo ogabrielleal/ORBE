@@ -34,6 +34,14 @@ async function request(path: string, token: string, options: RequestOptions, bin
   return response;
 }
 
+/** Page without sign-in: nothing of the session goes along. */
+export async function publicRequest<T>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(API_URL + path, {method: 'POST', headers: {'Content-Type': 'application/json', Accept: 'application/json'}, body: JSON.stringify(body), cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer'});
+  const payload = await response.json().catch(() => null) as T & {message?: string | string[]} | null;
+  if (!response.ok) throw new Error([payload?.message ?? 'Não foi possível concluir. Tente de novo.'].flat().join(', '));
+  return payload as T;
+}
+
 export async function documentBlob(id: string, token: string, tenantId: string, signal?: AbortSignal) {
   if (!tenantId || !id || !token) throw new Error('Selecione o escritório e o documento.');
   const path = `/tenants/current/documents/${encodeURIComponent(id)}/download`;

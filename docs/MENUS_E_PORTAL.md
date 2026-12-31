@@ -12,8 +12,8 @@ No [Início](http://localhost:3000/inicio), use **Todos os módulos** para ver o
 |---|---|
 | Trabalho | Início, Tarefas e documentos, Departamentos |
 | Rotinas | Fiscal, Contábil, Pessoal, Societário, Todos os processos, Obrigações oficiais |
-| Escritório | Administração, Gestão interna, Serviços adicionais, Tecnologia, Planos e assinaturas |
-| Área do cliente | Portal do cliente, Assinatura e faturas, Serviços e propostas |
+| Escritório | Atendimento ao cliente, Administração, Gestão interna, Serviços adicionais, Tecnologia, Planos e assinaturas |
+| Área do cliente | Portal do cliente, Protocolos e entregas, Assinatura e faturas, Serviços e propostas |
 
 ## Nomes e percursos
 
@@ -25,7 +25,7 @@ No [Início](http://localhost:3000/inicio), use **Todos os módulos** para ver o
 | [Pessoal](http://localhost:3000/departments/operations?module=payroll) | Funcionários e admissão, folha mensal, adiantamento salarial, férias, afastamentos, 13º, rescisão, pró-labore, impostos e encargos, jornada, sindicatos e convenções. |
 | [Contábil](http://localhost:3000/departments/operations?module=accounting) | Lançamentos, plano de contas, balancete e razão, balanço, DRE, DFC, conciliação, imobilizado e integrações. |
 | [Fiscal](http://localhost:3000/departments/operations?module=fiscal) | Documentos, lotes, apurações, tributos, obrigações e fechamento. Selecione um tributo para abrir a composição dos valores. |
-| [Societário](http://localhost:3000/departments/operations?view=corporateValidate) | Selecione o processo para validar, abrir e acompanhar casos, documentos e protocolos. **Todos os processos** permite filtrar 78 operações por área, incluindo Regras. |
+| [Societário](http://localhost:3000/departments/operations?view=corporateValidate) | Selecione o processo para validar, abrir e acompanhar casos, documentos e protocolos. **Todos os processos** permite filtrar 79 operações por área, incluindo Regras. |
 | [Obrigações oficiais](http://localhost:3000/departments/official) | XML fiscal, SPED fiscal, ECD contábil, eSocial e outros sistemas. A troca de sistema limpa o documento de origem e o resultado e volta ao ambiente de homologação. Confira estabelecimento, competência e ambiente antes da execução. |
 | [Tarefas e documentos](http://localhost:3000/operations) | A fila abre os detalhes da tarefa. **Enviar documento para esta tarefa** mostra o vínculo e a finalidade. **Cancelar envio** retira o arquivo ainda não enviado. **Desmarcar tarefa** permite um envio avulso. |
 | [Gestão interna](http://localhost:3000/management) | Atendimento, Qualidade, Financeiro interno, Equipe e Suporte de TI. |
@@ -34,14 +34,16 @@ No [Início](http://localhost:3000/inicio), use **Todos os módulos** para ver o
 | [Tecnologia](http://localhost:3000/technology) | Visão geral, Manutenção, Integrações, Indicadores e relatórios, Manuais e Notificações. |
 | [Assinatura e faturas](http://localhost:3000/billing) | Assinatura, adicionais, faturas, consumo e formas de pagamento. A fatura corresponde ao serviço contratado com o ORBE. |
 | [Planos e assinaturas](http://localhost:3000/saas) | Visão geral, planos, assinaturas, adicionais, faturas, consumo e cupons. |
-| [Portal do cliente](http://localhost:3000/portal) | Nova solicitação, Notificações, Protocolos e Entregas. |
+| [Portal do cliente](http://localhost:3000/portal) | Início, Pessoal, Documentos, Notas fiscais, Calendário, Solicitações e Acessos. Veja o [guia do portal](PORTAL_DO_CLIENTE.md). |
+| [Protocolos e entregas](http://localhost:3000/protocolos) | Nova solicitação, Notificações, Protocolos e Entregas dos serviços contratados. |
+| [Atendimento ao cliente](http://localhost:3000/atendimento) | Solicitações, Publicações, Avisos e calendário, Acessos e empresa. |
 | [Serviços e propostas](http://localhost:3000/servicos) | Departamentos disponíveis para proposta, dúvidas e acesso ao portal. |
 
 As [39 seções departamentais](PAINEIS_DEPARTAMENTAIS.md) detalham os relatórios e controles comuns. **Todas as empresas** compara os estabelecimentos ativos do escritório na competência. Os padrões são salvos por estabelecimento. Cada painel mostra seu conjunto de campos. O [editor geral](http://localhost:3000/departments/operations?defaults=open) reúne os três conjuntos.
 
 ## Análise dos fluxos e padrão adotado
 
-A revisão abrange as 14 rotas do sistema. A prioridade foi corrigir destinos, agrupar módulos por finalidade e usar uma mesma navegação em todas as páginas autenticadas. Os painéis mantêm a lateral para as rotinas. A página pública usa os nomes comuns nas áreas disponíveis para proposta e mantém a entrada no portal separada da contratação.
+A revisão abrange as rotas do sistema. A prioridade foi corrigir destinos, agrupar módulos por finalidade e usar uma mesma navegação em todas as páginas autenticadas. Os painéis mantêm a lateral para as rotinas. A página pública usa os nomes comuns nas áreas disponíveis para proposta e mantém a entrada no portal separada da contratação.
 
 | Atrito encontrado | Caminho adotado | Como conferir |
 |---|---|---|
@@ -76,11 +78,11 @@ O painel de Pessoal e o Contábil não consultam o endpoint fiscal. A demonstra�
 
 1. Na [página de serviços](http://localhost:3000/servicos), explore as três áreas e escolha os departamentos de interesse no pedido. Informe escritório, e-mail e quantidade de empresas. O aceite de contato é obrigatório. Guarde o protocolo gerado.
 2. Administradores da plataforma consultam [Administração → Comercial → Pedidos de proposta do site](http://localhost:3000/admin/foundation?view=CRM). O pedido é global, anterior à contratação. Pode ser filtrado, marcado como contatado, encerrado ou reaberto. Essas ações não enviam mensagens nem criam um contrato.
-3. No [portal](http://localhost:3000/portal), escolha **Entrar no portal** e autentique-se pelo Keycloak. Uma sessão ativa leva diretamente à central. Use o escritório e o CNPJ correspondentes à demanda.
-4. **Nova solicitação** lista serviços de contratos ativos e assinados, com vínculo vigente e processo de entrada publicado. **Geral** permite solicitar atendimento geral. A API reconfere a cobertura ao registrar uma demanda departamental. Se não houver CNPJ ativo, o portal orienta a solicitar o cadastro.
+3. No [portal](http://localhost:3000/portal), escolha **Entrar no portal** e autentique-se pelo Keycloak. Uma sessão ativa leva diretamente à central. Escolha a empresa. No primeiro acesso, informe o código do convite.
+4. Em **Protocolos e entregas**, **Nova solicitação** lista serviços de contratos ativos e assinados, com vínculo vigente e processo de entrada publicado. **Geral** permite solicitar atendimento geral. A API reconfere a cobertura ao registrar uma demanda departamental. Se não houver CNPJ ativo, o portal orienta a solicitar o cadastro.
 5. **Protocolos** mostra a situação dos pedidos. **Notificações** permite marcar avisos como lidos. **Entregas** permite baixar arquivos autorizados e confirmar recebimento.
 
-As abas de Portal do cliente, Tarefas e documentos e Assinatura e faturas mantêm os rascunhos ao alternar painéis. Use setas laterais, Home ou End para navegar entre elas. A troca de escritório do portal reinicia o formulário. A implementação usa como referências o [padrão de abas](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/), as orientações para [conteúdo ao passar o mouse ou focar](https://www.w3.org/WAI/WCAG22/Understanding/content-on-hover-or-focus.html), [autenticação](https://www.w3.org/WAI/WCAG22/Understanding/accessible-authentication-minimum.html) e [respostas dos formulários](https://www.w3.org/WAI/tutorials/forms/notifications/) do W3C.
+As abas de Protocolos e entregas, Tarefas e documentos e Assinatura e faturas mantêm os rascunhos ao alternar painéis. Use setas laterais, Home ou End para navegar entre elas. A troca de escritório nessa tela reinicia o formulário. A implementação usa como referências o [padrão de abas](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/), as orientações para [conteúdo ao passar o mouse ou focar](https://www.w3.org/WAI/WCAG22/Understanding/content-on-hover-or-focus.html), [autenticação](https://www.w3.org/WAI/WCAG22/Understanding/accessible-authentication-minimum.html) e [respostas dos formulários](https://www.w3.org/WAI/tutorials/forms/notifications/) do W3C.
 
 ## Validação e limites
 

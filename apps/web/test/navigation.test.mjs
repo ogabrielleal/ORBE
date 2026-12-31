@@ -12,7 +12,7 @@ test('todas as páginas e módulos têm um único destino principal',()=>{
   const pages=resolve(import.meta.dirname,'../app');
   const paths=readdirSync(pages,{recursive:true}).filter(p=>p.endsWith('page.tsx'))
     .map(p=>'/'+relative(pages,dirname(resolve(pages,p))).replaceAll('\\','/'));
-  assert.deepEqual(new Set(paths.filter(path=>path!=="/")),new Set(Object.values(modules).map(m=>local(m.href).pathname)));
+  assert.deepEqual(new Set(paths.filter(path=>path!=="/"&&path!=="/admissao")),new Set(Object.values(modules).map(m=>local(m.href).pathname)));
   assert.equal(active("/"),"services");
   assert.deepEqual(groups.flatMap(g=>g.ids).sort(),Object.keys(modules).sort());
   for(const [id,module] of Object.entries(modules))assert.equal(active(module.href),id);

@@ -24,4 +24,8 @@ Migrations 029 to 033 add:
 - 032: reading policy of the public law passages, so that the search can use its index.
 - 033: city of a municipal law, which only answers a question that names that city.
 
+Migration 034 adds the client portal (schema `portal`): companies and sectors released to each client person, requests, files, news, events and the candidate link. It also closes every office table to client people. **A later table with office data must repeat its closed-policy block**, otherwise a client could read it. It corrects `core.accept_tenant_invitation`, which failed for every invitation.
+
+Migration 035 adds the e-mail notices of the portal: the choice of each office (off by default, closed to client people) and the mark that keeps a notice from entering two e-mails. Migration 036 adds a separate choice for the team of the office, also off. Migration 037 adds the sectors each person of the team is told about; no row means every sector.
+
 Do not edit an already applied migration. Create a new numbered migration for subsequent changes.

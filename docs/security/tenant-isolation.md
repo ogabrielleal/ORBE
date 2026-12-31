@@ -33,6 +33,10 @@
 8. Test cross-tenant read/write/export attempts before production.
 9. Keep role assignments tenant-scoped; a membership alone does not grant every business permission.
 
+## Client people
+
+A person with only the `portal-client` role is restricted by a second layer of policies (migration 034) to the establishments and sectors released to them. Office tables are closed by default. A table created later must repeat the closed-policy block. `pnpm test:portal` reads every tenant table as four client people and fails on any row of another company or sector.
+
 ## RLS smoke test plan
 
 Create two tenants, two users and one membership per tenant. Authenticate each user and test:

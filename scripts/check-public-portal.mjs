@@ -1,4 +1,5 @@
 import {chromium} from 'playwright';
+import { actions } from '../apps/web/lib/department-actions.ts';
 import assert from 'node:assert/strict';
 import {existsSync} from 'node:fs';
 import {resolve} from 'node:path';
@@ -112,6 +113,8 @@ try{
   await page.locator('#username').fill(process.env.ORBE_DEV_USER_EMAIL);
   await page.locator('#password').fill(process.env.ORBE_DEV_USER_PASSWORD);
   await page.locator('#kc-login').click();
+  await page.getByRole('heading',{name:'O que você precisa?'}).waitFor();
+  await page.goto(home+'/protocolos');
   const tab=page.getByRole('tab',{name:'Nova solicitação'});
   await tab.waitFor();
   await check('portal-mobile');
@@ -189,7 +192,7 @@ try{
   }
   await filters.getByRole('button',{name:'Todos'}).click();
   await filters.getByRole('button',{name:'Todos',pressed:true}).waitFor();
-  assert.equal(await options.count(),78);
+  assert.equal(await options.count(),Object.keys(actions).length);
   const processSearch=page.getByRole('searchbox',{name:'Buscar processo'});
   await processSearch.fill('rescisao ferias');
   await page.locator('.process-options').getByRole('button',{name:/13º/}).click();
